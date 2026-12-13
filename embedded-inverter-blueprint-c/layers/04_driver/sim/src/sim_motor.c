@@ -37,6 +37,8 @@ static void sim_set_pwm_voltage(void *ctx, float voltage_v, float freq_hz)
     m->gate_on = true;
 }
 
+/* HAL のコールバック型 float (*)(void *) に合わせるため ctx は非 const のまま */
+/* cppcheck-suppress constParameterCallback */
 static float sim_read_current_a(void *ctx)
 {
     const SimMotor *m = (const SimMotor *)ctx;

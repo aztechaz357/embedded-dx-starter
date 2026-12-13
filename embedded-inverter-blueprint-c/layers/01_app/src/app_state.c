@@ -100,8 +100,7 @@ void app_tick(AppContext *app, float dt_s)
     app->current_a = app->hal->read_current_a(app->hal->ctx);
 
     /* 過電流保護は全状態に優先する */
-    if (app->state != INV_STATE_FAULT &&
-        vf_is_overcurrent(&app->vf.cfg, app->current_a)) {
+    if (app->state != INV_STATE_FAULT && vf_is_overcurrent(&app->vf.cfg, app->current_a)) {
         app->state = INV_STATE_FAULT;
         app->run_cmd = false;
         vf_reset(&app->vf);

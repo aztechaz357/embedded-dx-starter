@@ -1,0 +1,75 @@
+# 設計書（Doxygen）・カバレッジ（gcovr）・シミュレーション波形を GitHub Pages に公開する
+# 初回のみ: Settings → Pages → Build and deployment → Source を「GitHub Actions」に設定
+name: Publish docs & coverage to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 同時実行は 1 本に制限（進行中のデプロイは中断しない）
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: embedded-inverter-blueprint-c
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain (GCC / CMake / Doxygen / Graphviz)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake doxygen graphviz
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install just
+        run: |
+          uv tool install rust-just
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Coverage (build + test + gcovr)
+        run: just cov
+
+      - name: Simulation waveform
+        run: just wave
+
+      - name: Design documents (Doxygen)
+        run: just docs
+
+      - name: Assemble _site
+        run: |
+          just site
+          ls -R _site | head -n 40
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: embedded-inverter-blueprint-c/_site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

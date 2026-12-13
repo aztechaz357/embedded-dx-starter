@@ -19,12 +19,12 @@ extern "C" {
 
 /** @brief 模擬モータの状態 */
 typedef struct SimMotor {
-    float r_ohm;      /**< 巻線抵抗（負荷相当）[Ω] */
-    float l_h;        /**< インダクタンス [H] */
-    float current_a;  /**< 電流 [A] */
-    float voltage_v;  /**< 印加電圧 [V] */
-    float freq_hz;    /**< 出力周波数 [Hz]（記録用） */
-    bool gate_on;     /**< ゲート有効フラグ */
+    float r_ohm;     /**< 巻線抵抗（負荷相当）[Ω] */
+    float l_h;       /**< インダクタンス [H] */
+    float current_a; /**< 電流 [A] */
+    float voltage_v; /**< 印加電圧 [V] */
+    float freq_hz;   /**< 出力周波数 [Hz]（記録用） */
+    bool gate_on;    /**< ゲート有効フラグ */
 } SimMotor;
 
 /**

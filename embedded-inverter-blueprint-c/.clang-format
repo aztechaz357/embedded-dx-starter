@@ -1,0 +1,26 @@
+# embedded-inverter-blueprint-c コーディングスタイル（clang-format 18 で検証）
+# LLVM スタイルをベースに 4 スペースインデント・関数ブレース改行（Linux 系）
+BasedOnStyle: LLVM
+Language: Cpp
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 100
+BreakBeforeBraces: Linux
+PointerAlignment: Right
+IndentCaseLabels: false
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AlignConsecutiveMacros: Consecutive
+AlignTrailingComments: true
+AlignAfterOpenBracket: Align
+BinPackParameters: true
+SpaceAfterCStyleCast: false
+IncludeBlocks: Preserve
+SortIncludes: CaseSensitive
+ReflowComments: false
+MaxEmptyLinesToKeep: 1
+KeepEmptyLinesAtTheStartOfBlocks: false
+InsertNewlineAtEOF: true

@@ -13,10 +13,10 @@
 #include "app_state.h"
 #include "sim_motor.h"
 
-#define SIM_DT_S        0.01f /**< 制御周期 [s] */
-#define SIM_STEPS       250   /**< 2.5 s / 10 ms */
-#define SIM_START_STEP  10    /**< 0.1 s で運転開始 */
-#define SIM_LOAD_STEP   150   /**< 1.5 s で負荷急変 */
+#define SIM_DT_S       0.01f /**< 制御周期 [s] */
+#define SIM_STEPS      250   /**< 2.5 s / 10 ms */
+#define SIM_START_STEP 10    /**< 0.1 s で運転開始 */
+#define SIM_LOAD_STEP  150   /**< 1.5 s で負荷急変 */
 
 int main(void)
 {

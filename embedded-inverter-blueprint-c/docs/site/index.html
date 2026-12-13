@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>embedded-inverter-blueprint-c</title>
+  <style>
+    :root {
+      --bg: #f7f8fa; --card: #ffffff; --text: #1d2330; --muted: #5b6577;
+      --border: #e2e6ee; --accent: #2457d6; --accent-text: #ffffff;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #12151b; --card: #1b2029; --text: #e6e9ef; --muted: #9aa3b2;
+        --border: #2b3240; --accent: #5b8cff; --accent-text: #0d1117;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+      line-height: 1.6;
+    }
+    main { max-width: 1040px; margin: 0 auto; padding: 40px 20px 56px; }
+    h1 { margin: 0 0 4px; font-size: 1.8rem; letter-spacing: .01em; }
+    .lead { margin: 0 0 28px; color: var(--muted); }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 32px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px;
+      border-radius: 8px; border: 1px solid var(--border); background: var(--card);
+      color: var(--text); text-decoration: none; font-weight: 600;
+    }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+    .btn:hover { filter: brightness(1.06); }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 20px; margin-bottom: 24px;
+    }
+    .card h2 { margin: 0 0 4px; font-size: 1.15rem; }
+    .card p { margin: 0 0 14px; color: var(--muted); font-size: .95rem; }
+    .card img { width: 100%; height: auto; border-radius: 6px; background: #fff; display: block; }
+    ul.layers { margin: 0; padding-left: 1.2em; color: var(--muted); }
+    ul.layers code { color: var(--text); }
+    footer { color: var(--muted); font-size: .85rem; margin-top: 8px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>embedded-inverter-blueprint-c</h1>
+  <p class="lead">汎用インバータ模擬ソフトウェア ― 4層レイヤード / DIP / TDD による組込み C 開発 DX のモデルケース</p>
+
+  <div class="actions">
+    <a class="btn primary" href="docs/index.html">📘 設計書を見る</a>
+    <a class="btn" href="coverage/index.html">✅ カバレッジレポートを見る</a>
+  </div>
+
+  <section class="card">
+    <h2>最新シミュレーション波形（過電流トリップ検証）</h2>
+    <p>0.1 s で 50 Hz 運転開始 → 1.5 s で負荷抵抗を 20 Ω → 5 Ω に急減 → 15 A 超過で FAULT ＆ ゲート遮断</p>
+    <a href="metrics/waveform.png"><img src="metrics/waveform.png" alt="Inverter simulation waveform: frequency, voltage and current with overcurrent trip"></a>
+  </section>
+
+  <section class="card">
+    <h2>アーキテクチャ</h2>
+    <ul class="layers">
+      <li><code>01_app</code> 状態遷移（STOP / RUN / FAULT）・制御ループ統括</li>
+      <li><code>02_middleware</code> 加減速ランプ・V/f 一定制御・過電流判定（純粋ロジック）</li>
+      <li><code>03_hal</code> ハードウェア抽象化インタフェース（関数ポインタ + ctx）</li>
+      <li><code>04_driver/sim</code> RL 一次遅れ模擬モータ（PC 用ドライバ）</li>
+    </ul>
+  </section>
+
+  <footer>GitHub Actions により main ブランチへの push ごとに自動生成されています。</footer>
+</main>
+</body>
+</html>

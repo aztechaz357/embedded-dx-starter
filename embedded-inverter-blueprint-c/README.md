@@ -51,6 +51,10 @@ app_main/main.c      DI とシミュレーション実行のみ
 | Doxygen | 設計書生成 | GPL-2.0（生成ドキュメントに制約なし） |
 | Graphviz | 呼び出し / include グラフ | EPL-1.0 |
 | Mermaid v11 | 構造図・状態遷移図・シーケンス図 | MIT |
+| clang-format (LLVM) | コードフォーマッタ | Apache-2.0 with LLVM Exception |
+| Cppcheck | 静的解析 | GPL-3.0（解析対象コードに制約なし） |
+| matplotlib | 波形グラフ生成（`uv run` で自動導入） | PSF 互換（matplotlib License） |
+| GitHub Actions / Pages | 設計書・カバレッジの自動公開 | 公開リポジトリは無料 |
 | VS Code + Coverage Gutters | エディタ上のカバレッジ表示 | MIT |
 
 ## セットアップ
@@ -58,7 +62,7 @@ app_main/main.c      DI とシミュレーション実行のみ
 ### WSL2 (Ubuntu)
 
 ```bash
-sudo apt install -y build-essential cmake doxygen graphviz
+sudo apt install -y build-essential cmake doxygen graphviz clang-format cppcheck
 curl -LsSf https://astral.sh/uv/install.sh | sh   # uv / uvx
 uv tool install rust-just                          # just
 ```
@@ -67,7 +71,7 @@ uv tool install rust-just                          # just
 
 ```bash
 # MSYS2 UCRT64 シェルで
-pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,doxygen,graphviz,just}
+pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,doxygen,graphviz,just,clang-tools-extra,cppcheck}
 ```
 
 PowerShell から使う場合は `C:\msys64\ucrt64\bin` を PATH に追加し、
@@ -77,12 +81,17 @@ uv（`winget install astral-sh.uv`）を導入してください。Windows で�
 ## 実行手順
 
 ```bash
-just run    # ビルドして模擬インバータを実行（CSV を標準出力）
-just test   # GoogleTest をビルド・実行
-just cov    # カバレッジ計測 → build-cov/html/index.html, build-cov/lcov.info
-just docs   # 設計書生成 → build-docs/html/index.html
-just all    # test → cov → docs
-just clean  # build / build-cov / build-docs を削除
+just run        # ビルドして模擬インバータを実行（CSV を標準出力）
+just test       # GoogleTest をビルド・実行
+just cov        # カバレッジ計測 → build-cov/html/index.html, build-cov/lcov.info
+just wave       # シミュレーション波形 → docs/metrics/waveform.png
+just docs       # 設計書生成 → build-docs/html/index.html
+just fmt        # clang-format で layers/ と app_main/ を整形
+just fmt-check  # フォーマット違反の検知（違反があれば失敗）
+just lint       # cppcheck による静的解析（警告があれば失敗）
+just site       # GitHub Pages 用の _site/ を組み立て（cov / wave / docs の後）
+just all        # fmt-check → lint → test → cov → wave → docs
+just clean      # build / build-cov / build-docs / _site を削除
 ```
 
 `just run` の出力例（`time_s,state,freq_hz,voltage_v,current_a`）:
@@ -93,6 +102,41 @@ just clean  # build / build-cov / build-docs を削除
 1.51,RUN,50.00,200.00,13.000    # 1.5 s 負荷急変（20 Ω → 5 Ω）
 1.52,FAULT,0.00,0.00,15.700     # 過電流 → FAULT ＆ ゲート遮断
 ```
+
+## シミュレーション波形（過電流トリップ検証）
+
+`just wave` が `sim_inv` の CSV を [scripts/plot_waveform.py](scripts/plot_waveform.py)
+（PEP 723 インラインメタデータ付き。`uv run` が matplotlib を自動導入）に渡して生成します。
+上段は周波数と出力電圧（2軸）、下段は電流と過電流しきい値 15 A（赤破線）で、
+FAULT 区間は背景を薄い赤で表示しています。
+
+![シミュレーション波形](docs/metrics/waveform.png)
+
+## 品質ゲート（フォーマット・静的解析）
+
+- `.clang-format`：LLVM スタイルベース、4 スペースインデント、関数ブレース改行（clang-format 18 で検証）
+- `just fmt-check` / `just lint` は違反があると非 0 で終了するため、CI やコミット前チェックにそのまま使えます
+- ツールのパスは環境変数 `CLANG_FORMAT` / `CPPCHECK` で差し替えられます
+
+## GitHub Pages への自動公開
+
+`main` ブランチへの push（または手動実行）で
+[.github/workflows/pages.yml](../.github/workflows/pages.yml) が
+`just cov` → `just wave` → `just docs` → `just site` を実行し、次の構成で公開します。
+
+| パス | 内容 |
+|---|---|
+| `/` | ランディングページ（設計書・カバレッジへのリンクと最新波形） |
+| `/docs/` | Doxygen 設計書 |
+| `/coverage/` | gcovr カバレッジレポート |
+| `/metrics/` | 波形などのチャート画像 |
+
+**初期設定（初回のみ）**
+
+1. GitHub のリポジトリで **Settings → Pages** を開く
+2. **Build and deployment → Source** を **GitHub Actions** に切り替える
+3. `main` へ push するか、**Actions → Publish docs & coverage to GitHub Pages → Run workflow** で手動実行する
+4. 完了後、`https://<ユーザー名>.github.io/<リポジトリ名>/` で閲覧できます
 
 VS Code では [Coverage Gutters](https://marketplace.visualstudio.com/items?itemName=ryanluker.vscode-coverage-gutters)
 拡張が `build-cov/lcov.info` を自動監視し、ガターとルーラーにカバレッジを色分け表示します。

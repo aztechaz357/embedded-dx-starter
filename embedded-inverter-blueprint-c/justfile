@@ -8,6 +8,10 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 default_generator := if os_family() == "windows" { "Ninja" } else { "Unix Makefiles" }
 export CMAKE_GENERATOR := env_var_or_default("CMAKE_GENERATOR", default_generator)
 
+# 静的解析ツール（環境変数で実行ファイルを差し替え可）
+clang_format := env_var_or_default("CLANG_FORMAT", "clang-format")
+cppcheck := env_var_or_default("CPPCHECK", "cppcheck")
+
 # 既定: レシピ一覧
 default:
     @just --list
@@ -33,14 +37,41 @@ cov:
     cmake -E make_directory build-cov/html
     uvx gcovr --root . --object-directory build-cov --filter layers/01_app/ --filter layers/02_middleware/ --exclude-unreachable-branches --txt-metric branch --html-details build-cov/html/index.html --html-title "embedded-inverter-blueprint-c coverage" --lcov build-cov/lcov.info --print-summary
 
+# layers/ と app_main/ の .c/.h を clang-format で整形
+fmt:
+    cmake -DMODE=fix -DCLANG_FORMAT={{clang_format}} -P cmake/run_clang_format.cmake
+
+# フォーマット違反を検知（違反があれば失敗）
+fmt-check:
+    cmake -DMODE=check -DCLANG_FORMAT={{clang_format}} -P cmake/run_clang_format.cmake
+
+# cppcheck による静的解析（警告があれば失敗）
+lint:
+    {{cppcheck}} --enable=warning,style,performance,portability --error-exitcode=1 --std=c11 --inline-suppr --quiet -I layers/01_app/include -I layers/02_middleware/include -I layers/03_hal/include -I layers/04_driver/sim/include layers/ app_main/
+
+# シミュレーション波形を docs/metrics/waveform.png に出力
+wave: build
+    cmake -E make_directory docs/metrics
+    ./build/bin/sim_inv > build/sim.csv
+    uv run scripts/plot_waveform.py build/sim.csv -o docs/metrics/waveform.png
+
 # Doxygen で設計書を生成（build-docs/html/index.html）
 docs:
     cmake -E make_directory build-docs
     doxygen Doxyfile
 
-# test → cov → docs を一括実行
-all: test cov docs
+# GitHub Pages 用に _site/ を組み立てる（事前に cov / wave / docs を実行しておくこと）
+site:
+    cmake -E rm -rf _site
+    cmake -E make_directory _site/docs _site/coverage _site/metrics
+    cmake -E copy_directory build-docs/html _site/docs
+    cmake -E copy_directory build-cov/html _site/coverage
+    cmake -E copy_directory docs/metrics _site/metrics
+    cmake -E copy docs/site/index.html _site/index.html
+
+# fmt-check → lint → test → cov → wave → docs を一括実行
+all: fmt-check lint test cov wave docs
 
 # 生成物を削除
 clean:
-    cmake -E rm -rf build build-cov build-docs
+    cmake -E rm -rf build build-cov build-docs _site

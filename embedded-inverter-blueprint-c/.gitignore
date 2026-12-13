@@ -5,6 +5,7 @@ build-cov/
 build-docs/
 out/
 _deps/
+_site/
 
 # Coverage artifacts
 *.gcda
