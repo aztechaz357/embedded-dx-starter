@@ -1,0 +1,40 @@
+# USDM: ソフトウェア構造（非機能要求、全制御方式に共通）
+group: ARCH
+title: ソフトウェア構造
+control_modes: [common]
+summary: >-
+  制御ロジックをハードウェアや制御方式から切り離し、再利用・追加・検証をしやすくする。
+
+requirements:
+  - id: REQ-ARCH-01
+    text: ハードウェアを交換しても制御ロジックをそのまま再利用できること
+    reason: マイコンやパワー回路を変更するたびに制御ソフトを作り直す工数とリスクをなくすため
+    description: >-
+      PC 上の模擬モータと実機ドライバを差し替えられる構造にする。
+      同じ仕組みで、単体テストではハードウェアの代わりにテストダブルを注入する。
+    status: implemented
+    since: 0.1.0
+    specs:
+      - id: SPEC-ARCH-001
+        text: ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断）経由に限る
+        verification:
+          - method: test
+            by: Fake HAL を注入した app 層の単体テストで、ハードウェアなしに全状態遷移を検証する
+            targets: [c, rs]
+
+  - id: REQ-ARCH-02
+    text: 層の依存関係が崩れないことを機械的に保証すること
+    reason: 依存関係はレビューだけでは守り続けられず、崩れると移植性とテスト容易性が失われるため
+    status: implemented
+    since: 0.1.0
+    specs:
+      - id: SPEC-ARCH-002
+        text: 層の依存方向を app → middleware、app → hal、driver → hal に限り、違反はビルドエラーにする
+        kind: constraint
+        verification:
+          - method: inspection
+            by: 禁止した依存（app から driver）を書くとビルドが失敗することを確認する（テスト設計書 AT-02）
+            targets: [c, rs]
+      - id: SPEC-ARCH-003
+        text: 上位 3 層（app・middleware・hal）は OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std）
+        kind: constraint

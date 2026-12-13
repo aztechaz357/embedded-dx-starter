@@ -50,7 +50,8 @@
     import { marked } from "https://cdn.jsdelivr.net/npm/marked@15/lib/marked.esm.js";
     import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
 
-    const docs = ["architecture-design", "test-design"];
+    // 切り替えられる文書は nav の data-doc から決める
+    const docs = [...document.querySelectorAll("nav a[data-doc]")].map(a => a.dataset.doc);
     // GitHub 上での設計書フォルダ（相対リンクの解決に使う）
     const repoDocBase = "https://github.com/aztechaz357/embedded-dx-starter/blob/main/"
       + document.querySelector('meta[name="repo-doc-path"]').content;

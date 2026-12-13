@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# Trace: SPEC-ARCH-002
 # App 層が参照できるのは middleware と hal のみ（inv_driver_sim は参照不可）
 [dependencies]
 inv_middleware = { path = "../02_middleware" }

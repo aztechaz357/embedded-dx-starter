@@ -1,0 +1,57 @@
+# USDM: PC シミュレーション（検証環境）
+group: SIM
+title: PC シミュレーション
+control_modes: [common]
+summary: >-
+  実機がなくても PC 上で制御の振る舞いを検証できるようにする。
+
+parameters:
+  - name: motor_r_ohm
+    value: 20.0 → 5.0
+    unit: Ω
+    text: 模擬モータの巻線抵抗（負荷相当）。1.5 s で 5 Ω に急減させる
+  - name: motor_l_h
+    value: 0.5
+    unit: H
+    text: 模擬モータのインダクタンス
+
+requirements:
+  - id: REQ-SIM-01
+    text: 実機がなくても PC 上で制御の振る舞いを確認できること
+    reason: 実機の準備前から開発・テストを進め、危険な異常系（過電流）も安全に再現するため
+    status: implemented
+    since: 0.1.0
+    specs:
+      - id: SPEC-SIM-001
+        text: 模擬モータを RL 一次遅れ回路とし、i ← i + dt × (V − R·i) / L で積分する。ゲート遮断中は V = 0 とする
+        params: [motor_r_ohm, motor_l_h]
+        verification:
+          - method: test
+            by: just parity（Rust 版との CSV 完全一致。Rust 版の justfile で実行）
+            targets: [c]
+      - id: SPEC-SIM-002
+        text: 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する
+        verification:
+          - method: test
+            by: just parity（Rust 版との CSV 完全一致。Rust 版の justfile で実行）
+            targets: [c]
+
+  - id: REQ-SIM-02
+    text: シミュレーション結果を他のツールで分析できること
+    reason: 波形グラフの作成や、実装（C 版・Rust 版）間の比較を自動化するため
+    status: implemented
+    since: 0.1.0
+    specs:
+      - id: SPEC-SIM-003
+        text: 結果を CSV（time_s,state,freq_hz,voltage_v,current_a）で標準出力に出す。時刻・周波数・電圧は小数 2 桁、電流は小数 3 桁とする
+        verification:
+          - method: test
+            by: just parity（Rust 版との CSV 完全一致。Rust 版の justfile で実行）
+            targets: [c]
+      - id: SPEC-SIM-004
+        text: C 版と Rust 版の CSV は、同じシナリオでバイト単位で一致する
+        kind: constraint
+        verification:
+          - method: test
+            by: just parity（Rust 版との CSV 完全一致。CI の rust ジョブで毎回実行）
+            targets: [c]

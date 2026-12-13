@@ -6,6 +6,7 @@
 #   inv_app ──▶ inv_middleware
 #      └──────▶ inv_hal ◀── inv_driver_sim
 #   app_main ──▶ inv_app + inv_driver_sim（DI の組み立てのみ）
+# Trace: SPEC-ARCH-002
 [workspace]
 resolver = "2"
 members = [

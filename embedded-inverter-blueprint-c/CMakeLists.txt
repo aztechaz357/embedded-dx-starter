@@ -45,6 +45,7 @@ endfunction()
 
 # =============================================================================
 # Layers（依存方向は下記の target_link_libraries のみで許可される）
+# @trace SPEC-ARCH-002
 #
 #   01_app ──▶ 02_middleware
 #      └─────▶ 03_hal ◀── 04_driver/sim

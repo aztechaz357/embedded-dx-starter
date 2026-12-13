@@ -6,9 +6,13 @@
 //! - `#![no_std]`・外部依存ゼロ（trait 定義のみ）
 //! - C 言語版の `HalInverter`（関数ポインタ + `void *ctx`）に相当する。
 //!   Rust 版ではジェネリクスによる **静的ディスパッチ** になり、`ctx` の型安全性もコンパイラが保証する。
+//!
+//! Trace: SPEC-ARCH-003（`no_std`）
 #![cfg_attr(not(test), no_std)]
 
 /// インバータのハードウェア抽象化インタフェース
+///
+/// Trace: SPEC-ARCH-001
 pub trait HalInverter {
     /// 出力電圧指令を PWM に反映する（ゲートが遮断中なら再有効化する）
     ///

@@ -42,6 +42,8 @@
 //!     Run --> Fault : 過電流検出（最優先）/ gate_shutdown()
 //!     Fault --> Stop : reset_fault()
 //! ```
+//!
+//! Trace: SPEC-ARCH-003（`no_std`）
 #![cfg_attr(not(test), no_std)]
 
 use inv_hal::HalInverter;
@@ -63,6 +65,8 @@ pub enum InverterState {
 
 impl InverterState {
     /// CSV / ログ用の状態名（C 言語版の `app_state_name()` と同じ表記）
+    ///
+    /// Trace: SPEC-CMD-008
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Stop => "STOP",
@@ -85,6 +89,8 @@ pub struct InverterApp<H: HalInverter> {
 
 impl<H: HalInverter> InverterApp<H> {
     /// HAL を注入して生成する（`Stop` 状態から開始）
+    ///
+    /// Trace: SPEC-CMD-001
     pub const fn new(hal: H, cfg: ControlConfig) -> Self {
         Self {
             hal,
@@ -97,6 +103,8 @@ impl<H: HalInverter> InverterApp<H> {
     }
 
     /// 運転指令を与える（`Fault` 中は無視）
+    ///
+    /// Trace: SPEC-CMD-002, SPEC-PROT-006
     pub fn start(&mut self, target_hz: f64) {
         if self.state == InverterState::Fault {
             return;
@@ -106,12 +114,16 @@ impl<H: HalInverter> InverterApp<H> {
     }
 
     /// 停止指令を与える（減速して 0 Hz で `Stop` へ遷移）
+    ///
+    /// Trace: SPEC-CMD-005
     pub fn stop(&mut self) {
         self.run_cmd = false;
         self.vf.set_target(0.0);
     }
 
     /// `Fault` をリセットして `Stop` へ戻す（`Fault` 以外では何もしない）
+    ///
+    /// Trace: SPEC-PROT-008
     pub fn reset_fault(&mut self) {
         if self.state != InverterState::Fault {
             return;
@@ -152,6 +164,8 @@ impl<H: HalInverter> InverterApp<H> {
     ///         end
     ///     end
     /// ```
+    ///
+    /// Trace: SPEC-CMD-002, SPEC-CMD-003, SPEC-CMD-004, SPEC-PROT-001, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-007
     pub fn tick(&mut self, dt_s: f64) {
         self.current_a = self.hal.read_current_a();
 
@@ -179,6 +193,8 @@ impl<H: HalInverter> InverterApp<H> {
     }
 
     /// `Run` 状態の処理（ランプ → V/f 出力 → 0 Hz 到達で `Stop`）
+    ///
+    /// Trace: SPEC-CMD-003, SPEC-CMD-006, SPEC-VF-004
     fn handle_run(&mut self, dt_s: f64) {
         let freq_hz = self.vf.ramp_step(dt_s);
         if !self.run_cmd && freq_hz <= 0.0 {
@@ -191,27 +207,37 @@ impl<H: HalInverter> InverterApp<H> {
     }
 
     /// 出力を停止し、ゲートを遮断する
+    ///
+    /// Trace: SPEC-CMD-006, SPEC-PROT-003
     fn shutdown_output(&mut self) {
         self.voltage_v = 0.0;
         self.hal.gate_shutdown();
     }
 
     /// 現在の状態
+    ///
+    /// Trace: SPEC-CMD-007
     pub const fn state(&self) -> InverterState {
         self.state
     }
 
     /// 出力周波数 \[Hz\]
+    ///
+    /// Trace: SPEC-CMD-007
     pub const fn freq_hz(&self) -> f64 {
         self.vf.freq_hz()
     }
 
     /// 出力電圧指令 \[V\]
+    ///
+    /// Trace: SPEC-CMD-007
     pub const fn voltage_v(&self) -> f64 {
         self.voltage_v
     }
 
     /// 直近の計測電流 \[A\]
+    ///
+    /// Trace: SPEC-CMD-007
     pub const fn current_a(&self) -> f64 {
         self.current_a
     }
@@ -235,8 +261,8 @@ mod tests {
     //! - 共通の前提: 標準パラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s、開始時は `Stop`・電流 0 A
     //! - 浮動小数の比較: `assert_close`（|実測 − 期待| < 1e-9）
     //! - 技法: 状態遷移テスト（T0〜T7）とデシジョンテーブル（R1〜R7）（テスト設計書 4.2・4.3 節）
-    //! - テストケース ID（UT-xx-nn）と要求 ID（REQ-xx）は `docs/design/test-design.md` と対応する。
-    //! - 各テストの doc コメントに、目的・要求 / 技法・前提・手順・期待値を書く。
+    //! - テストケース ID（UT-xx-nn）は `docs/design/test-design.md`、仕様 ID（SPEC-xx-nnn）は `spec/usdm/*.yaml` と対応する。
+    //! - 各テストの doc コメントに、目的・技法・前提・手順・期待値と、検証する仕様（Verifies）を書く。
 
     use super::*;
 
@@ -301,11 +327,12 @@ mod tests {
     /// UT-APP-01 生成直後は Stop・0 Hz
     ///
     /// - **目的**: 起動直後に運転状態にならない（安全側で始まる）ことを確認する。
-    /// - **要求 / 技法**: REQ-01 / 状態遷移テスト（初期状態）
+    /// - **技法**: 状態遷移テスト（初期状態）
     /// - **前提**: `app()` 直後
     /// - **期待値**:
     ///   - `state()` = `Stop`
     ///   - `freq_hz()` = 0.0 Hz
+    /// - **Verifies**: SPEC-CMD-001
     #[test]
     fn initial_state_is_stop() {
         let a = app();
@@ -316,13 +343,14 @@ mod tests {
     /// UT-APP-02 運転指令がなければ Stop のまま PWM を出さない
     ///
     /// - **目的**: 運転指令なしに出力が出ないことを確認する。
-    /// - **要求 / 技法**: REQ-01 / 状態遷移テスト（T0: Stop → Stop）・デシジョンテーブル R3
+    /// - **技法**: 状態遷移テスト（T0: Stop → Stop）・デシジョンテーブル R3
     /// - **前提**: Stop、電流 0 A、運転指令なし
     /// - **手順**:
     ///   1. 5 周期進める
     /// - **期待値**:
     ///   - `state()` = `Stop`
     ///   - `pwm_calls` = 0
+    /// - **Verifies**: SPEC-CMD-004
     #[test]
     fn stop_without_command_does_nothing() {
         let mut a = app();
@@ -335,7 +363,7 @@ mod tests {
     /// UT-APP-03 運転指令を受けた周期のうちに Run になり V/f 出力を始める
     ///
     /// - **目的**: Stop → Run の遷移と、同じ周期にランプ・V/f 演算・PWM 出力まで行うこと（ADR-5）を確認する。
-    /// - **要求 / 技法**: REQ-01、REQ-03 / 状態遷移テスト（T1: Stop → Run）・デシジョンテーブル R4
+    /// - **技法**: 状態遷移テスト（T1: Stop → Run）・デシジョンテーブル R4
     /// - **前提**: Stop
     /// - **手順**:
     ///   1. `start(50.0)`
@@ -344,6 +372,7 @@ mod tests {
     ///   - `state()` = `Run`、`freq_hz()` = 0.5 Hz
     ///   - `last_voltage_v` = 2.0 V（0.5 Hz × 4 V/Hz）
     ///   - `voltage_v()` = 2.0 V
+    /// - **Verifies**: SPEC-CMD-002, SPEC-CMD-003, SPEC-CMD-007, SPEC-VF-004
     #[test]
     fn start_transitions_to_run_and_outputs_vf() {
         let mut a = app();
@@ -358,7 +387,7 @@ mod tests {
     /// UT-APP-04 目標周波数に到達し、電圧は上限でクリップされる
     ///
     /// - **目的**: 加速完了後の定速運転で、周波数が目標を保ち、電圧が 200 V に制限されることを確認する。
-    /// - **要求 / 技法**: REQ-02、REQ-03 / 状態遷移テスト（T2: Run → Run）・デシジョンテーブル R5
+    /// - **技法**: 状態遷移テスト（T2: Run → Run）・デシジョンテーブル R5
     /// - **前提**: Stop、`start(50.0)`
     /// - **手順**:
     ///   1. 120 周期進める（到達に必要な 100 周期より多い）
@@ -366,6 +395,7 @@ mod tests {
     ///   - `state()` = `Run`、`freq_hz()` = 50.0 Hz
     ///   - `last_voltage_v` = 200.0 V
     ///   - `shutdown_calls` = 0
+    /// - **Verifies**: SPEC-VF-002, SPEC-VF-004, SPEC-VF-005
     #[test]
     fn run_reaches_target_with_clipped_voltage() {
         let mut a = app();
@@ -380,12 +410,13 @@ mod tests {
     /// UT-APP-05 電流は毎周期 HAL から読み出される
     ///
     /// - **目的**: 過電流保護の前提として、電流がどの状態でも周期ごとに計測されることを確認する。
-    /// - **要求 / 技法**: REQ-08 / 正常系
+    /// - **技法**: 正常系
     /// - **前提**: Stop、Fake の電流 = 3.5 A
     /// - **手順**:
     ///   1. 1 周期進める
     /// - **期待値**:
     ///   - `current_a()` = 3.5 A
+    /// - **Verifies**: SPEC-PROT-001, SPEC-CMD-007
     #[test]
     fn current_is_sampled_every_tick() {
         let mut a = app();
@@ -398,7 +429,7 @@ mod tests {
     /// UT-APP-06 停止指令で減速し、0 Hz 到達で Stop になってゲートを遮断する
     ///
     /// - **目的**: 停止指令ですぐに出力を切らず減速すること、0 Hz に達した周期で Stop とゲート遮断を行うことを確認する。
-    /// - **要求 / 技法**: REQ-04 / 状態遷移テスト（T2 減速中、T3: Run → Stop）・デシジョンテーブル R6、R7
+    /// - **技法**: 状態遷移テスト（T2 減速中、T3: Run → Stop）・デシジョンテーブル R6、R7
     /// - **前提**: `start(10.0)` で 20 周期運転し、10 Hz に到達済み
     /// - **手順**:
     ///   1. `stop()`
@@ -407,6 +438,7 @@ mod tests {
     /// - **期待値**:
     ///   - 手順 2 の後: `Run`、9.5 Hz、`shutdown_calls` = 0
     ///   - 手順 3 の後: `Stop`、0.0 Hz、`voltage_v()` = 0.0 V、`shutdown_calls` = 1
+    /// - **Verifies**: SPEC-CMD-005, SPEC-CMD-006
     #[test]
     fn stop_command_decelerates_then_stops_with_gate_shutdown() {
         let mut a = app();
@@ -430,7 +462,7 @@ mod tests {
     /// UT-APP-07 停止後に再び運転を開始できる
     ///
     /// - **目的**: Run → Stop → Run の往復で、内部状態（run_cmd・ランプ）が残らず再起動できることを確認する。
-    /// - **要求 / 技法**: REQ-01、REQ-04 / 状態遷移テスト（T1 → T3 → T1 の遷移列）
+    /// - **技法**: 状態遷移テスト（T1 → T3 → T1 の遷移列）
     /// - **前提**: `start(1.0)` で 2 周期（1.0 Hz）
     /// - **手順**:
     ///   1. `stop()` して 2 周期（0 Hz に到達し Stop）
@@ -438,6 +470,7 @@ mod tests {
     /// - **期待値**:
     ///   - 手順 1 の後: `Stop`
     ///   - 手順 2 の後: `Run`
+    /// - **Verifies**: SPEC-CMD-002, SPEC-CMD-006
     #[test]
     fn can_restart_after_stop() {
         let mut a = app();
@@ -456,7 +489,7 @@ mod tests {
     /// UT-APP-08 運転中の過電流で即座に Fault になり、同じ周期に PWM を出さない
     ///
     /// - **目的**: 過電流を検出した周期のうちにゲートを遮断し、その周期に PWM 指令を出さないこと（保護処理が状態別処理より優先されること）を確認する。安全上もっとも重要なケース。
-    /// - **要求 / 技法**: REQ-05 / 状態遷移テスト（T5: Run → Fault）・デシジョンテーブル R1
+    /// - **技法**: 状態遷移テスト（T5: Run → Fault）・デシジョンテーブル R1
     /// - **前提**: `start(50.0)` で 10 周期運転（5 Hz）。この時点の `pwm_calls` を記録
     /// - **手順**:
     ///   1. Fake の電流を 20 A にする
@@ -466,6 +499,7 @@ mod tests {
     ///   - `shutdown_calls` = 1
     ///   - `pwm_calls` が増えていない
     ///   - `voltage_v()` = 0.0 V、`freq_hz()` = 0.0 Hz（ランプはリセット）
+    /// - **Verifies**: SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005
     #[test]
     fn overcurrent_trips_immediately_with_gate_shutdown() {
         let mut a = app();
@@ -485,7 +519,7 @@ mod tests {
     /// UT-APP-09 負方向の過電流でもトリップする
     ///
     /// - **目的**: 電流の符号によらず（絶対値で）保護が働くことを、アプリ層の結合で確認する。
-    /// - **要求 / 技法**: REQ-05 / 状態遷移テスト（T5: Run → Fault）・同値分割（負の過電流）
+    /// - **技法**: 状態遷移テスト（T5: Run → Fault）・同値分割（負の過電流）
     /// - **前提**: `start(50.0)` で 5 周期運転
     /// - **手順**:
     ///   1. Fake の電流を −20 A にする
@@ -493,6 +527,7 @@ mod tests {
     /// - **期待値**:
     ///   - `state()` = `Fault`
     ///   - `shutdown_calls` = 1
+    /// - **Verifies**: SPEC-PROT-002, SPEC-PROT-003
     #[test]
     fn negative_overcurrent_also_trips() {
         let mut a = app();
@@ -507,7 +542,7 @@ mod tests {
     /// UT-APP-10 停止中の過電流でもトリップする
     ///
     /// - **目的**: 運転していない Stop でも過電流を検出して Fault にすることを確認する。
-    /// - **要求 / 技法**: REQ-05 / 状態遷移テスト（T4: Stop → Fault）・デシジョンテーブル R1
+    /// - **技法**: 状態遷移テスト（T4: Stop → Fault）・デシジョンテーブル R1
     /// - **前提**: Stop、運転指令なし
     /// - **手順**:
     ///   1. Fake の電流を 16 A にする
@@ -515,6 +550,7 @@ mod tests {
     /// - **期待値**:
     ///   - `state()` = `Fault`
     ///   - `shutdown_calls` = 1
+    /// - **Verifies**: SPEC-PROT-003
     #[test]
     fn overcurrent_in_stop_also_trips() {
         let mut a = app();
@@ -527,13 +563,14 @@ mod tests {
     /// UT-APP-11 しきい値ちょうど（15.0 A）ではトリップしない
     ///
     /// - **目的**: 判定が「>」であることをアプリ層の結合でも確認し、しきい値ちょうどでの誤トリップを防ぐ（C 言語版にはないケース）。
-    /// - **要求 / 技法**: REQ-05 / 境界値分析（しきい値ちょうど）・状態遷移テスト（T0: Stop → Stop）
+    /// - **技法**: 境界値分析（しきい値ちょうど）・状態遷移テスト（T0: Stop → Stop）
     /// - **前提**: Stop、運転指令なし
     /// - **手順**:
     ///   1. Fake の電流を 15.0 A にする
     ///   2. 1 周期進める
     /// - **期待値**:
     ///   - `state()` = `Stop` のまま
+    /// - **Verifies**: SPEC-PROT-002
     #[test]
     fn current_at_threshold_does_not_trip() {
         let mut a = app();
@@ -545,7 +582,7 @@ mod tests {
     /// UT-APP-12 Fault 中は運転指令を無視し、出力停止を維持する
     ///
     /// - **目的**: 異常リセットなしに再起動できないこと、Fault 中に PWM を出さず、遮断も重複して呼ばないことを確認する。
-    /// - **要求 / 技法**: REQ-06 / 状態遷移テスト（T6: Fault → Fault、無効遷移: Fault 中の `start`）・デシジョンテーブル R2
+    /// - **技法**: 状態遷移テスト（T6: Fault → Fault、無効遷移: Fault 中の `start`）・デシジョンテーブル R2
     /// - **前提**: 電流 20 A で 1 周期進めて Fault（`shutdown_calls` = 1）
     /// - **手順**:
     ///   1. Fake の電流を 0 A に戻す
@@ -555,6 +592,7 @@ mod tests {
     ///   - `state()` = `Fault` のまま
     ///   - `pwm_calls` = 0
     ///   - `shutdown_calls` = 1 のまま（重複して呼ばない）
+    /// - **Verifies**: SPEC-PROT-006, SPEC-PROT-007
     #[test]
     fn fault_holds_output_off_and_ignores_start() {
         let mut a = app();
@@ -573,7 +611,7 @@ mod tests {
     /// UT-APP-13 異常リセットで Stop に戻り、再び運転できる
     ///
     /// - **目的**: Fault → Stop の復帰と、復帰後にランプが 0 Hz から正常に再開することを確認する。
-    /// - **要求 / 技法**: REQ-07 / 状態遷移テスト（T4 → T7 → T1 の遷移列）
+    /// - **技法**: 状態遷移テスト（T4 → T7 → T1 の遷移列）
     /// - **前提**: 電流 20 A で 1 周期進めて Fault、その後電流を 0 A に戻す
     /// - **手順**:
     ///   1. `reset_fault()`
@@ -581,6 +619,7 @@ mod tests {
     /// - **期待値**:
     ///   - 手順 1 の後: `Stop`
     ///   - 手順 2 の後: `Run`、0.5 Hz（0 Hz から再加速）
+    /// - **Verifies**: SPEC-PROT-008
     #[test]
     fn reset_fault_returns_to_stop() {
         let mut a = app();
@@ -600,13 +639,14 @@ mod tests {
     /// UT-APP-14 Fault 以外での異常リセットは何もしない
     ///
     /// - **目的**: 運転中に誤って異常リセットを呼んでも、運転状態やランプが乱れないことを確認する。
-    /// - **要求 / 技法**: REQ-07 / 状態遷移テスト（無効遷移: Run 中の `reset_fault`）
+    /// - **技法**: 状態遷移テスト（無効遷移: Run 中の `reset_fault`）
     /// - **前提**: `start(50.0)` で 10 周期運転（5 Hz）
     /// - **手順**:
     ///   1. `reset_fault()`
     /// - **期待値**:
     ///   - `state()` = `Run` のまま
     ///   - `freq_hz()` = 5.0 Hz のまま（ランプがリセットされない）
+    /// - **Verifies**: SPEC-PROT-008
     #[test]
     fn reset_fault_is_ignored_when_not_faulted() {
         let mut a = app();
@@ -621,11 +661,12 @@ mod tests {
     /// UT-APP-15 状態名は C 言語版と同じ表記
     ///
     /// - **目的**: シミュレーション CSV の state 列を C 言語版と一致させる（`just parity` の前提）。範囲外の値は enum のため存在せず、テスト不要。
-    /// - **要求 / 技法**: REQ-09 / 同値分割（有効な 3 状態）
+    /// - **技法**: 同値分割（有効な 3 状態）
     /// - **手順**:
     ///   1. `as_str()` を `Stop`、`Run`、`Fault` で呼ぶ
     /// - **期待値**:
     ///   - `"STOP"`、`"RUN"`、`"FAULT"`
+    /// - **Verifies**: SPEC-CMD-008
     #[test]
     fn state_names_match_c_version() {
         assert_eq!(InverterState::Stop.as_str(), "STOP");

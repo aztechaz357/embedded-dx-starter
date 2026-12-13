@@ -1,0 +1,63 @@
+# USDM: V/f 制御（制御方式 vf）
+group: VF
+title: V/f 制御
+control_modes: [vf]
+summary: >-
+  出力電圧を周波数に比例させてモータを駆動する、最も基本的な制御方式。
+  速度センサや電流制御を使わない。
+
+parameters:
+  - name: v_per_hz
+    value: 4.0
+    unit: V/Hz
+    text: V/f 比（定格電圧 200 V ÷ 定格周波数 50 Hz）
+  - name: max_voltage_v
+    value: 200.0
+    unit: V
+    text: 出力電圧の上限（インバータの定格出力電圧）
+  - name: accel_rate_hz_s
+    value: 50.0
+    unit: Hz/s
+    text: 加減速レート（加速・減速で共通）
+  - name: control_period_s
+    value: 0.01
+    unit: s
+    text: 制御周期
+
+requirements:
+  - id: REQ-VF-01
+    text: モータに加える電圧を周波数に比例させること（V/f 一定）
+    reason: モータの磁束をほぼ一定に保ち、速度によらず必要なトルクを確保するため
+    description: >-
+      誘導モータの磁束は電圧 ÷ 周波数に比例する。V/f を一定にすると、
+      低速で磁束が飽和したり、高速で不足したりするのを防げる。
+    status: implemented
+    since: 0.1.0
+    specs:
+      - id: SPEC-VF-001
+        text: 出力電圧を v_per_hz × 出力周波数 とする
+        params: [v_per_hz]
+      - id: SPEC-VF-002
+        text: 出力電圧の上限を max_voltage_v とする（上限を超える周波数では max_voltage_v に固定する）
+        params: [max_voltage_v]
+      - id: SPEC-VF-003
+        text: 出力電圧の下限を 0 V とする（負の周波数が与えられても負の電圧を指令しない）
+      - id: SPEC-VF-004
+        text: RUN 中は、算出した出力電圧と出力周波数を制御周期ごとに PWM へ指令する
+
+  - id: REQ-VF-02
+    text: 出力周波数を急変させず、なめらかに加減速すること
+    reason: 周波数の急変はモータに突入電流を流して過電流トリップの原因となり、機械にも衝撃を与えるため
+    status: implemented
+    since: 0.1.0
+    specs:
+      - id: SPEC-VF-005
+        text: 出力周波数が目標より低いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ増やす
+        params: [accel_rate_hz_s, control_period_s]
+      - id: SPEC-VF-006
+        text: 出力周波数が目標より高いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ減らす
+        params: [accel_rate_hz_s, control_period_s]
+      - id: SPEC-VF-007
+        text: 加減速の結果が目標を行き過ぎる場合は、出力周波数を目標周波数に一致させる
+      - id: SPEC-VF-008
+        text: 出力周波数が目標と一致しているときは出力周波数を変えない

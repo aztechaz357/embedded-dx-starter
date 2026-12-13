@@ -33,12 +33,14 @@ typedef struct VfController {
  * @brief 制御器を初期化する（周波数・目標とも 0 Hz）
  * @param vf  制御器
  * @param cfg 制御パラメータ（コピーされる）
+ * @trace SPEC-CMD-001
  */
 void vf_init(VfController *vf, const VfConfig *cfg);
 
 /**
  * @brief 周波数・目標を 0 Hz に戻す（パラメータは保持）
  * @param vf 制御器
+ * @trace SPEC-PROT-005
  */
 void vf_reset(VfController *vf);
 
@@ -46,6 +48,7 @@ void vf_reset(VfController *vf);
  * @brief 目標周波数を設定する
  * @param vf        制御器
  * @param target_hz 目標周波数 [Hz]
+ * @trace SPEC-CMD-002 SPEC-CMD-005
  */
 void vf_set_target(VfController *vf, float target_hz);
 
@@ -56,6 +59,7 @@ void vf_set_target(VfController *vf, float target_hz);
  * @param vf   制御器
  * @param dt_s 制御周期 [s]
  * @return 更新後の出力周波数 [Hz]
+ * @trace SPEC-VF-005 SPEC-VF-006 SPEC-VF-007 SPEC-VF-008
  */
 float vf_ramp_step(VfController *vf, float dt_s);
 
@@ -66,6 +70,7 @@ float vf_ramp_step(VfController *vf, float dt_s);
  * @param cfg     制御パラメータ
  * @param freq_hz 出力周波数 [Hz]
  * @return 出力電圧 [V]
+ * @trace SPEC-VF-001 SPEC-VF-002 SPEC-VF-003
  */
 float vf_calc_voltage(const VfConfig *cfg, float freq_hz);
 
@@ -74,6 +79,7 @@ float vf_calc_voltage(const VfConfig *cfg, float freq_hz);
  * @param cfg       制御パラメータ
  * @param current_a 計測電流 [A]
  * @return `|current_a| > oc_threshold_a` なら true
+ * @trace SPEC-PROT-002
  */
 bool vf_is_overcurrent(const VfConfig *cfg, float current_a);
 
@@ -81,6 +87,7 @@ bool vf_is_overcurrent(const VfConfig *cfg, float current_a);
  * @brief 現在の出力周波数を取得する
  * @param vf 制御器
  * @return 出力周波数 [Hz]
+ * @trace SPEC-CMD-007
  */
 float vf_get_freq_hz(const VfController *vf);
 

@@ -23,21 +23,28 @@
 
 ## 2. 要求事項
 
-本書とテスト設計書は、以下の要求 ID で互いに追跡する。
+要求と仕様は USDM 形式で `spec/usdm/*.yaml` に書き、C 言語版と Rust 版で共有する。本書・テスト設計書・ソースコードは、以下の要求 ID（`REQ-…`）と仕様 ID（`SPEC-…`）で互いに追跡する。
 
-| ID | 区分 | 要求 |
-|---|---|---|
-| REQ-01 | 機能 | 運転指令を受けると `STOP` から `RUN` に遷移し、目標周波数に向けて加速する |
-| REQ-02 | 機能 | 加減速は `accel_rate_hz_s × dt` ずつ行い、目標を行き過ぎない |
-| REQ-03 | 機能 | 出力電圧は V/f 一定（`v_per_hz × freq_hz`）とし、`[0, max_voltage_v]` にクリップする |
-| REQ-04 | 機能 | 停止指令で減速し、0 Hz に到達したら `STOP` に遷移してゲートを遮断する |
-| REQ-05 | 安全 | `\|電流\| > oc_threshold_a` を検出したら、どの状態からでも同じ周期で `FAULT` に遷移してゲートを遮断する。その周期は PWM を出力しない |
-| REQ-06 | 安全 | `FAULT` 中は運転指令を無視し、出力停止を維持する |
-| REQ-07 | 機能 | 異常リセットで `FAULT` から `STOP` に戻る。`FAULT` 以外では何もしない |
-| REQ-08 | 機能 | 出力電流は制御周期ごとに計測する |
-| REQ-09 | 機能 | 状態名は `STOP` / `RUN` / `FAULT` と表記する |
-| REQ-10 | 構造 | 層間の依存方向を守り、上位 3 層（app / middleware / hal）は `<stdbool.h>` 以外の標準ヘッダに依存しない |
-| REQ-11 | 出力 | シミュレーション結果を CSV（`time_s,state,freq_hz,voltage_v,current_a`）で標準出力に出す |
+<!-- usdm:requirements:start -->
+| ID | 要求 | 仕様 | 状態 |
+|---|---|---|---|
+| REQ-CMD-01 | インバータは、上位からの指令に従ってモータを運転・停止できること | — | ✅ 実装済 0.1.0 |
+| 　REQ-CMD-01-01 | 運転指令を受けたら運転を開始すること | SPEC-CMD-001, SPEC-CMD-002, SPEC-CMD-003, SPEC-CMD-004 | ✅ 実装済 0.1.0 |
+| 　REQ-CMD-01-02 | 停止指令を受けたら減速して停止すること | SPEC-CMD-005, SPEC-CMD-006 | ✅ 実装済 0.1.0 |
+| REQ-CMD-02 | インバータの運転状態を外部から把握できること | SPEC-CMD-007, SPEC-CMD-008, SPEC-CMD-009 | ✅ 実装済 0.1.0 |
+| REQ-VF-01 | モータに加える電圧を周波数に比例させること（V/f 一定） | SPEC-VF-001, SPEC-VF-002, SPEC-VF-003, SPEC-VF-004 | ✅ 実装済 0.1.0 |
+| REQ-VF-02 | 出力周波数を急変させず、なめらかに加減速すること | SPEC-VF-005, SPEC-VF-006, SPEC-VF-007, SPEC-VF-008 | ✅ 実装済 0.1.0 |
+| REQ-PROT-01 | 過電流からインバータとモータを保護すること | SPEC-PROT-001, SPEC-PROT-002, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005 | ✅ 実装済 0.1.0 |
+| REQ-PROT-02 | 異常停止の後、意図せず運転を再開しないこと | — | ✅ 実装済 0.1.0 |
+| 　REQ-PROT-02-01 | 異常停止の状態を維持すること | SPEC-PROT-006, SPEC-PROT-007 | ✅ 実装済 0.1.0 |
+| 　REQ-PROT-02-02 | 操作者が明示的に解除したときだけ復帰すること | SPEC-PROT-008 | ✅ 実装済 0.1.0 |
+| REQ-ARCH-01 | ハードウェアを交換しても制御ロジックをそのまま再利用できること | SPEC-ARCH-001 | ✅ 実装済 0.1.0 |
+| REQ-ARCH-02 | 層の依存関係が崩れないことを機械的に保証すること | SPEC-ARCH-002, SPEC-ARCH-003 | ✅ 実装済 0.1.0 |
+| REQ-SIM-01 | 実機がなくても PC 上で制御の振る舞いを確認できること | SPEC-SIM-001, SPEC-SIM-002 | ✅ 実装済 0.1.0 |
+| REQ-SIM-02 | シミュレーション結果を他のツールで分析できること | SPEC-SIM-003, SPEC-SIM-004 | ✅ 実装済 0.1.0 |
+
+要求・理由・説明・仕様の全文は [要求仕様書（USDM）](../../../spec/generated/requirements-spec.md)、仕様ごとの実装・検証の対応は [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` から自動生成している。
+<!-- usdm:requirements:end -->
 
 ## 3. 設計方針
 
@@ -186,7 +193,7 @@ stateDiagram-v2
         handle_run を実行する
     end note
     note right of FAULT
-        app_start は無視（REQ-06）
+        app_start は無視（SPEC-PROT-006）
         過電流判定は FAULT 中には行わない
     end note
 ```
@@ -374,7 +381,7 @@ sequenceDiagram
     participant App as AppContext
     participant VF as control_vf
     User->>App: app_start(50)（FAULT 中）
-    Note over App: 無視（REQ-06）
+    Note over App: 無視（SPEC-PROT-006）
     User->>App: app_reset_fault()
     App->>VF: vf_reset()
     Note over App: state = STOP, run_cmd = false, voltage_v = 0
@@ -489,7 +496,7 @@ embedded-inverter-blueprint-c/
 
 1. `include_directories()` で全体に include パスを足すことはしない。各層の `include/` は、`target_link_libraries` でリンクしたターゲットにだけ伝わる。
    - 例: `layer_app` で `#include "sim_motor.h"` と書くと、include パスがないためコンパイルエラーになる。
-2. ctest の `arch.no_stdlib_in_upper_layers` で、上位 3 層が `<stdbool.h>` 以外の標準ヘッダを使っていないことを検査する（REQ-10）。
+2. ctest の `arch.no_stdlib_in_upper_layers` で、上位 3 層が `<stdbool.h>` 以外の標準ヘッダを使っていないことを検査する（SPEC-ARCH-003）。
 3. コンパイラ警告は `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror` とし、警告を 1 件も残さない。
 
 ## 11. パラメータ
@@ -513,6 +520,6 @@ embedded-inverter-blueprint-c/
 | ID | 判断 | 理由 | 代わりの案 |
 |---|---|---|---|
 | ADR-1 | HAL は関数ポインタ構造体 ＋ `void *ctx` にする | 実行時に差し替えられ、テストで Fake を注入できる | リンク時に差し替える（弱シンボル）: テストのたびにビルド構成が増える |
-| ADR-2 | 過電流判定を状態別処理より先に行う | どの状態でも同じ周期のうちに遮断できる（REQ-05） | 状態ごとに判定する: 判定漏れの危険がある |
+| ADR-2 | 過電流判定を状態別処理より先に行う | どの状態でも同じ周期のうちに遮断できる（SPEC-PROT-004） | 状態ごとに判定する: 判定漏れの危険がある |
 | ADR-3 | `STOP → RUN` へ遷移した周期にランプも実行する | 運転指令から出力までの遅れを 1 周期減らす | 次の周期から実行する |
 | ADR-4 | `float` を使う | FPU を持つ MCU（Cortex-M4F など）で効率よく動く | `double`: Rust 版では仕様に従い `f64` を採用。出力 CSV は一致する |

@@ -57,10 +57,12 @@ docs:
 
 # no_std 層（app / middleware / hal）がベアメタル Cortex-M4F 向けにビルドできることを確認
 #   事前に: rustup target add thumbv7em-none-eabihf
+# Verifies: SPEC-ARCH-003
 nostd:
     cargo build -p inv_app -p inv_middleware -p inv_hal --target thumbv7em-none-eabihf
 
 # C 言語版と Rust 版のシミュレーション CSV が 1 バイト残らず一致することを確認
+# Verifies: SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-004
 parity: build
     cmake -S ../embedded-inverter-blueprint-c -B target/c-parity -DCMAKE_BUILD_TYPE=Release
     cmake --build target/c-parity --target sim_inv

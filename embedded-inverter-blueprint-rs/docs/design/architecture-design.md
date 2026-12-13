@@ -23,21 +23,28 @@
 
 ## 2. 要求事項
 
-要求 ID は C 言語版と共通である。REQ-10 と REQ-11 には Rust 版での実現方法を書き添える。
+要求と仕様は C 言語版と共通で、USDM 形式で `spec/usdm/*.yaml` に書いている。Rust 版での実現方法が C 言語版と異なるのは、REQ-ARCH-02（上位 3 クレートを `no_std` とする。10 章）と REQ-SIM-02（CSV が C 言語版とバイト単位で一致する。テスト設計書の ST-07）である。SPEC-CMD-009（範囲外の状態値）は、Rust では列挙型の値が範囲外にならないため対象外とする。
 
-| ID | 区分 | 要求 |
-|---|---|---|
-| REQ-01 | 機能 | 運転指令を受けると `Stop` から `Run` に遷移し、目標周波数に向けて加速する |
-| REQ-02 | 機能 | 加減速は `accel_rate_hz_s × dt` ずつ行い、目標を行き過ぎない |
-| REQ-03 | 機能 | 出力電圧は V/f 一定（`v_per_hz × freq_hz`）とし、`[0, max_voltage_v]` にクリップする |
-| REQ-04 | 機能 | 停止指令で減速し、0 Hz に到達したら `Stop` に遷移してゲートを遮断する |
-| REQ-05 | 安全 | `\|電流\| > oc_threshold_a` を検出したら、どの状態からでも同じ周期で `Fault` に遷移してゲートを遮断する。その周期は PWM を出力しない |
-| REQ-06 | 安全 | `Fault` 中は運転指令を無視し、出力停止を維持する |
-| REQ-07 | 機能 | 異常リセットで `Fault` から `Stop` に戻る。`Fault` 以外では何もしない |
-| REQ-08 | 機能 | 出力電流は制御周期ごとに計測する |
-| REQ-09 | 機能 | 状態名は `STOP` / `RUN` / `FAULT` と表記する（C 言語版と同じ） |
-| REQ-10 | 構造 | 層間の依存方向を守る。上位 3 クレート（app / middleware / hal）は `no_std` とし、ベアメタル環境（Cortex-M4F）でビルドできる |
-| REQ-11 | 出力 | CSV（`time_s,state,freq_hz,voltage_v,current_a`）を標準出力に出す。内容は C 言語版とバイト単位で一致する |
+<!-- usdm:requirements:start -->
+| ID | 要求 | 仕様 | 状態 |
+|---|---|---|---|
+| REQ-CMD-01 | インバータは、上位からの指令に従ってモータを運転・停止できること | — | ✅ 実装済 0.1.0 |
+| 　REQ-CMD-01-01 | 運転指令を受けたら運転を開始すること | SPEC-CMD-001, SPEC-CMD-002, SPEC-CMD-003, SPEC-CMD-004 | ✅ 実装済 0.1.0 |
+| 　REQ-CMD-01-02 | 停止指令を受けたら減速して停止すること | SPEC-CMD-005, SPEC-CMD-006 | ✅ 実装済 0.1.0 |
+| REQ-CMD-02 | インバータの運転状態を外部から把握できること | SPEC-CMD-007, SPEC-CMD-008, SPEC-CMD-009 | ✅ 実装済 0.1.0 |
+| REQ-VF-01 | モータに加える電圧を周波数に比例させること（V/f 一定） | SPEC-VF-001, SPEC-VF-002, SPEC-VF-003, SPEC-VF-004 | ✅ 実装済 0.1.0 |
+| REQ-VF-02 | 出力周波数を急変させず、なめらかに加減速すること | SPEC-VF-005, SPEC-VF-006, SPEC-VF-007, SPEC-VF-008 | ✅ 実装済 0.1.0 |
+| REQ-PROT-01 | 過電流からインバータとモータを保護すること | SPEC-PROT-001, SPEC-PROT-002, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005 | ✅ 実装済 0.1.0 |
+| REQ-PROT-02 | 異常停止の後、意図せず運転を再開しないこと | — | ✅ 実装済 0.1.0 |
+| 　REQ-PROT-02-01 | 異常停止の状態を維持すること | SPEC-PROT-006, SPEC-PROT-007 | ✅ 実装済 0.1.0 |
+| 　REQ-PROT-02-02 | 操作者が明示的に解除したときだけ復帰すること | SPEC-PROT-008 | ✅ 実装済 0.1.0 |
+| REQ-ARCH-01 | ハードウェアを交換しても制御ロジックをそのまま再利用できること | SPEC-ARCH-001 | ✅ 実装済 0.1.0 |
+| REQ-ARCH-02 | 層の依存関係が崩れないことを機械的に保証すること | SPEC-ARCH-002, SPEC-ARCH-003 | ✅ 実装済 0.1.0 |
+| REQ-SIM-01 | 実機がなくても PC 上で制御の振る舞いを確認できること | SPEC-SIM-001, SPEC-SIM-002 | ✅ 実装済 0.1.0 |
+| REQ-SIM-02 | シミュレーション結果を他のツールで分析できること | SPEC-SIM-003, SPEC-SIM-004 | ✅ 実装済 0.1.0 |
+
+要求・理由・説明・仕様の全文は [要求仕様書（USDM）](../../../spec/generated/requirements-spec.md)、仕様ごとの実装・検証の対応は [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` から自動生成している。
+<!-- usdm:requirements:end -->
 
 ## 3. 設計方針
 
@@ -200,7 +207,7 @@ stateDiagram-v2
         handle_run を実行する
     end note
     note right of Fault
-        start は無視（REQ-06）
+        start は無視（SPEC-PROT-006）
         過電流判定は Fault 中には行わない
     end note
 ```
@@ -389,7 +396,7 @@ sequenceDiagram
     participant App as InverterApp
     participant VF as ControlVf
     User->>App: start(50.0)（Fault 中）
-    Note over App: 無視（REQ-06）
+    Note over App: 無視（SPEC-PROT-006）
     User->>App: reset_fault()
     App->>VF: reset()
     Note over App: state = Stop, run_cmd = false, voltage_v = 0
@@ -502,7 +509,7 @@ embedded-inverter-blueprint-rs/
 
 1. Cargo は `[dependencies]` に書いたクレートしかリンクしない。
    - 例: `inv_app` で `use inv_driver_sim::SimMotor;` と書くと `error[E0432]: unresolved import` になる。
-2. `just nostd` で、上位 3 クレートを `thumbv7em-none-eabihf`（Cortex-M4F、OS なし）向けにビルドする。`std` を使うとビルドに失敗する（REQ-10）。
+2. `just nostd` で、上位 3 クレートを `thumbv7em-none-eabihf`（Cortex-M4F、OS なし）向けにビルドする。`std` を使うとビルドに失敗する（SPEC-ARCH-003）。
 3. `cargo clippy -- -D warnings` と `unsafe_code = "forbid"` で、警告と unsafe を 1 件も残さない。
 
 ## 11. パラメータ
@@ -530,4 +537,4 @@ embedded-inverter-blueprint-rs/
 | ADR-2 | HAL を所有する（ムーブ） ＋ `hal_mut()` | 寿命の注釈が要らず、借用規則で同時アクセスを防げる | `&'a mut H` を保持する: シミュレーションのループで借用が衝突する |
 | ADR-3 | `f64` を使う | プロンプト（仕様）の指定。M4F では倍精度の演算がソフトウェア処理になるため、実機では `f32` を再検討する | `f32`: C 言語版と同じ精度になる |
 | ADR-4 | `ControlConfig` を `inv_app` から再エクスポートする | `app_main` の依存を app と driver の 2 つだけにする | `app_main` が middleware にも依存する |
-| ADR-5 | 過電流判定は状態別処理より先、`Stop → Run` の周期にランプも実行 | C 言語版と同じ振る舞いにし、CSV を一致させる（REQ-11） | — |
+| ADR-5 | 過電流判定は状態別処理より先、`Stop → Run` の周期にランプも実行 | C 言語版と同じ振る舞いにし、CSV を一致させる（SPEC-SIM-004） | — |

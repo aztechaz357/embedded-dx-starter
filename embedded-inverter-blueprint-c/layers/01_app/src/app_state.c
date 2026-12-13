@@ -4,14 +4,20 @@
  */
 #include "app_state.h"
 
-/** @brief 出力を停止し、ゲートを遮断する */
+/**
+ * @brief 出力を停止し、ゲートを遮断する
+ * @trace SPEC-CMD-006 SPEC-PROT-003
+ */
 static void app_shutdown_output(AppContext *app)
 {
     app->voltage_v = 0.0f;
     app->hal->gate_shutdown(app->hal->ctx);
 }
 
-/** @brief RUN 状態の処理（ランプ → V/f 出力 → 0 Hz 到達で STOP） */
+/**
+ * @brief RUN 状態の処理（ランプ → V/f 出力 → 0 Hz 到達で STOP）
+ * @trace SPEC-CMD-003 SPEC-CMD-006 SPEC-VF-004
+ */
 static void app_handle_run(AppContext *app, float dt_s)
 {
     float freq_hz;

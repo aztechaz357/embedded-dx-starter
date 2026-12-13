@@ -20,6 +20,7 @@ const SIM_START_STEP: u32 = 10;
 /// 1.5 s で負荷急変
 const SIM_LOAD_STEP: u32 = 150;
 
+/// Trace: SPEC-SIM-002, SPEC-SIM-003
 fn main() -> io::Result<()> {
     let cfg = ControlConfig {
         v_per_hz: 4.0,

@@ -1,5 +1,6 @@
 # 01_app / 02_middleware / 03_hal が標準ライブラリに依存していないことを検査する。
 # 許可される山括弧 include は <stdbool.h> のみ。
+# @verifies SPEC-ARCH-003
 #   cmake -DLAYER_ROOT=<repo>/layers -P cmake/check_layer_includes.cmake
 if(NOT LAYER_ROOT)
     message(FATAL_ERROR "LAYER_ROOT is not set")

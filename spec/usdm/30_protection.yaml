@@ -1,0 +1,56 @@
+# USDM: 保護機能（全制御方式に共通）
+group: PROT
+title: 保護
+control_modes: [common]
+summary: >-
+  過電流からインバータ（パワー半導体）とモータを守る。
+  保護は運転制御より優先し、制御方式によらず同じ振る舞いとする。
+
+parameters:
+  - name: oc_threshold_a
+    value: 15.0
+    unit: A
+    text: 過電流しきい値（絶対値で判定）
+
+requirements:
+  - id: REQ-PROT-01
+    text: 過電流からインバータとモータを保護すること
+    reason: >-
+      過電流が続くとパワー半導体が数ミリ秒で破損し、モータの焼損や火災につながるため
+    description: >-
+      負荷の急変・短絡・加速しすぎなどで電流が増える。
+      電流を毎周期監視し、しきい値を超えたらその周期のうちに出力を止める。
+    status: implemented
+    since: 0.1.0
+    specs:
+      - id: SPEC-PROT-001
+        text: 出力電流を制御周期ごとに（状態によらず）計測する
+      - id: SPEC-PROT-002
+        text: 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする）
+        params: [oc_threshold_a]
+      - id: SPEC-PROT-003
+        text: STOP・RUN のどちらでも、過電流を検出した制御周期のうちに FAULT へ遷移し、ゲートを遮断する
+      - id: SPEC-PROT-004
+        text: 過電流の判定を状態ごとの処理より先に行い、過電流を検出した制御周期には PWM 出力を指令しない
+      - id: SPEC-PROT-005
+        text: FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す
+
+  - id: REQ-PROT-02
+    text: 異常停止の後、意図せず運転を再開しないこと
+    reason: 原因を取り除く前に再始動すると、再び過電流になったり作業者が危険にさらされたりするため
+    status: implemented
+    since: 0.1.0
+    children:
+      - id: REQ-PROT-02-01
+        text: 異常停止の状態を維持すること
+        specs:
+          - id: SPEC-PROT-006
+            text: FAULT 中は運転指令を受け付けない
+          - id: SPEC-PROT-007
+            text: FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない
+      - id: REQ-PROT-02-02
+        text: 操作者が明示的に解除したときだけ復帰すること
+        reason: 復帰の判断を人に残し、自動復帰による事故を防ぐため
+        specs:
+          - id: SPEC-PROT-008
+            text: 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない

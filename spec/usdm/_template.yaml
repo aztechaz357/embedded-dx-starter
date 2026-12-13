@@ -1,0 +1,46 @@
+# USDM の雛形（ファイル名が "_" で始まるので trace.py は読み込まない）
+# 使い方: このファイルを NN_<名前>.yaml にコピーし、XXX をグループ ID（英大文字）に置き換える。
+# 例: ベクトル制御 → 60_vector_control.yaml、group: VEC、control_modes: [vector]
+
+group: XXX                  # 要求・仕様 ID の中ほどに入る（REQ-XXX-01、SPEC-XXX-001）
+title: 要求グループの名前
+control_modes: [common]     # spec/trace.yaml の control_modes の id。全方式に共通なら common
+summary: >-
+  このグループが扱う範囲を 1〜2 文で書く。
+
+# 仕様の中で名前で参照する定数（仕様の params に書くと仕様書に表示される）
+parameters:
+  - name: example_param
+    value: 1.0
+    unit: s
+    text: パラメータの意味
+
+requirements:
+  # 要求: 「〜できること」の形で、利用者・システムにとっての目的を書く
+  - id: REQ-XXX-01
+    text: 〜できること
+    reason: その要求が必要な理由（なぜ）
+    description: >-
+      要求の補足（前提・用語・範囲）。省略してよい。
+    status: planned         # planned（計画・未実装）/ implemented（実装済）/ deprecated（廃止）
+    since: 0.2.0            # 追加した版
+    # 仕様: 実装・テストで確かめられる粒度で「〜する」の形で書く
+    specs:
+      - id: SPEC-XXX-001
+        text: 〜のとき、〜する
+        params: [example_param]
+        # targets: [c]      # 一部の実装だけが対象のとき（省略時は spec/trace.yaml の全 targets）
+        # kind: constraint  # 構造・性質の制約で、実装（関数）へのトレースが不要なとき
+        # verification:     # テストコード以外で検証するとき（レビュー・解析・デモなど）
+        #   - method: inspection   # test / inspection / analysis / demo
+        #     by: 確認の手段
+        #     targets: [c, rs]
+        # note: 補足
+    # 下位要求: 要求を分割するとき。ID は上位の ID に -NN を付ける
+    children:
+      - id: REQ-XXX-01-01
+        text: 〜できること
+        reason: 理由
+        specs:
+          - id: SPEC-XXX-002
+            text: 〜する

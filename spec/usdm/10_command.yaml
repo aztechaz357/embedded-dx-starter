@@ -1,0 +1,54 @@
+# USDM: 運転指令と状態管理（全制御方式に共通）
+# 書き方は spec/README.md を参照。ID は一度付けたら変更・再利用しない。
+group: CMD
+title: 運転指令と状態管理
+control_modes: [common]
+summary: >-
+  上位からの運転・停止指令に従ってインバータの状態（STOP / RUN / FAULT）を管理する。
+  制御方式（V/f 制御・ベクトル制御など）によらず共通の振る舞いとする。
+
+requirements:
+  - id: REQ-CMD-01
+    text: インバータは、上位からの指令に従ってモータを運転・停止できること
+    reason: 装置（ポンプ・ファン・搬送機など）の運転・停止をインバータ側で安全に実行するため
+    description: >-
+      状態は STOP（停止）・RUN（運転）・FAULT（異常停止）の 3 つとする。
+      指令は制御周期（tick）ごとに評価し、指令を受けてから出力が変わるまでの遅れを 1 周期以内にする。
+    status: implemented
+    since: 0.1.0
+    children:
+      - id: REQ-CMD-01-01
+        text: 運転指令を受けたら運転を開始すること
+        reason: 指令から出力開始までの遅れを最小にするため
+        specs:
+          - id: SPEC-CMD-001
+            text: 起動直後の状態は STOP とし、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V とする
+          - id: SPEC-CMD-002
+            text: STOP 中に運転指令（目標周波数）を受けたら、次の制御周期で RUN に遷移する
+          - id: SPEC-CMD-003
+            text: STOP から RUN に遷移した制御周期のうちに、加減速ランプの計算と出力指令まで実行する
+          - id: SPEC-CMD-004
+            text: 運転指令がない間は STOP を維持し、PWM 出力を指令しない
+      - id: REQ-CMD-01-02
+        text: 停止指令を受けたら減速して停止すること
+        reason: 急停止はモータの回生エネルギーや機械的な衝撃でインバータや負荷を傷めるため
+        specs:
+          - id: SPEC-CMD-005
+            text: 停止指令を受けたら目標周波数を 0 Hz とし、RUN のまま減速する
+          - id: SPEC-CMD-006
+            text: 停止指令後に出力周波数が 0 Hz 以下になった制御周期で STOP に遷移し、ゲートを遮断して出力電圧を 0 V とする
+
+  - id: REQ-CMD-02
+    text: インバータの運転状態を外部から把握できること
+    reason: 上位装置の表示・ログ・診断に使うため
+    status: implemented
+    since: 0.1.0
+    specs:
+      - id: SPEC-CMD-007
+        text: 状態・出力周波数 [Hz]・出力電圧指令 [V]・直近の計測電流 [A] を取得できる
+      - id: SPEC-CMD-008
+        text: 状態名は STOP・RUN・FAULT の文字列で表す
+      - id: SPEC-CMD-009
+        text: 範囲外の状態値に対しては状態名として UNKNOWN を返す
+        targets: [c]
+        note: Rust 版は enum と網羅的な match により範囲外の値が型として存在しないため対象外

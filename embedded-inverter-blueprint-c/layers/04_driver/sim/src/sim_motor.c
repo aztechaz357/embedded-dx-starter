@@ -45,6 +45,10 @@ static float sim_read_current_a(void *ctx)
     return m->current_a;
 }
 
+/**
+ * @brief HAL の gate_shutdown：ゲートを遮断し、印加電圧を 0 V にする
+ * @trace SPEC-SIM-001
+ */
 static void sim_gate_shutdown(void *ctx)
 {
     SimMotor *m = (SimMotor *)ctx;

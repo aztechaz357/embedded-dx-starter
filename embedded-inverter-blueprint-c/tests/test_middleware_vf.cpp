@@ -64,8 +64,9 @@ protected:
  * @test UT-MW-01 初期化直後は周波数・目標とも 0 Hz
  * @par 目的
  * 起動直後に出力周波数が 0 Hz であること（意図しない出力が出ないこと）を確認する。
- * @par 要求 / 技法
- * REQ-01 / 初期状態の確認
+ * @verifies SPEC-CMD-001
+ * @par 技法
+ * 初期状態の確認
  * @pre vf_init 直後（SetUp）
  * @par 期待値
  * - vf_get_freq_hz = 0.0
@@ -83,8 +84,9 @@ TEST_F(VfTest, InitStartsAtZero)
  * @test UT-MW-02 加速ランプは 1 周期に accel_rate × dt だけ増える
  * @par 目的
  * 加速レート 50 Hz/s が周期 0.01 s あたり 0.5 Hz の増分として正しく反映されることを確認する。
- * @par 要求 / 技法
- * REQ-02 / 同値分割（目標までの残差 > 1 周期の幅）
+ * @verifies SPEC-VF-005
+ * @par 技法
+ * 同値分割（目標までの残差 > 1 周期の幅）
  * @pre 周波数 0 Hz、目標 50 Hz
  * @par 手順
  * -# vf_ramp_step(kDt) を 2 回呼ぶ
@@ -103,8 +105,9 @@ TEST_F(VfTest, RampUpIncreasesByAccelRateTimesDt)
  * @test UT-MW-03 加速ランプは目標を行き過ぎない
  * @par 目的
  * 目標までの残差が 1 周期の幅より小さいとき、目標ちょうどで止まる（オーバーシュートしない）ことを確認する。
- * @par 要求 / 技法
- * REQ-02 / 境界値分析（残差 0.3 Hz < 幅 0.5 Hz）
+ * @verifies SPEC-VF-007
+ * @par 技法
+ * 境界値分析（残差 0.3 Hz < 幅 0.5 Hz）
  * @pre 周波数 0 Hz、目標 0.3 Hz
  * @par 手順
  * -# vf_ramp_step(kDt) を 1 回呼ぶ
@@ -121,8 +124,9 @@ TEST_F(VfTest, RampUpDoesNotOvershootTarget)
  * @test UT-MW-04 加速を続けると目標周波数に到達して保持する
  * @par 目的
  * 0 → 50 Hz の加速（理論上 100 周期 = 1.0 s）で目標に到達し、その後も目標を保つことを確認する。
- * @par 要求 / 技法
- * REQ-02 / 正常系（長時間の繰り返し）
+ * @verifies SPEC-VF-005 SPEC-VF-007
+ * @par 技法
+ * 正常系（長時間の繰り返し）
  * @pre 周波数 0 Hz、目標 50 Hz
  * @par 手順
  * -# vf_ramp_step(kDt) を 120 回呼ぶ（到達に必要な 100 回より多い）
@@ -144,8 +148,9 @@ TEST_F(VfTest, RampUpReachesTargetAfterOneSecond)
  * @test UT-MW-05 減速ランプは 1 周期に accel_rate × dt だけ減る
  * @par 目的
  * 停止指令後の減速が加速と同じレート（0.5 Hz/周期）で行われることを確認する。
- * @par 要求 / 技法
- * REQ-02、REQ-04 / 同値分割（目標までの残差 > 1 周期の幅）
+ * @verifies SPEC-VF-006
+ * @par 技法
+ * 同値分割（目標までの残差 > 1 周期の幅）
  * @pre 周波数 10 Hz（構造体に直接設定）、目標 0 Hz
  * @par 手順
  * -# vf_ramp_step(kDt) を 1 回呼ぶ
@@ -163,8 +168,9 @@ TEST_F(VfTest, RampDownDecreasesByAccelRateTimesDt)
  * @test UT-MW-06 減速ランプは目標を下回らない
  * @par 目的
  * 残差が 1 周期の幅より小さいとき、0 Hz ちょうどで止まる（負の周波数にならない）ことを確認する。
- * @par 要求 / 技法
- * REQ-02、REQ-04 / 境界値分析（残差 0.2 Hz < 幅 0.5 Hz）
+ * @verifies SPEC-VF-007
+ * @par 技法
+ * 境界値分析（残差 0.2 Hz < 幅 0.5 Hz）
  * @pre 周波数 0.2 Hz（構造体に直接設定）、目標 0 Hz
  * @par 手順
  * -# vf_ramp_step(kDt) を 1 回呼ぶ
@@ -182,8 +188,9 @@ TEST_F(VfTest, RampDownDoesNotUndershootTarget)
  * @test UT-MW-07 目標に到達済みならランプは周波数を変えない
  * @par 目的
  * 定速運転中（周波数 = 目標）にランプ処理が周波数を変化させないことを確認する。
- * @par 要求 / 技法
- * REQ-02 / 同値分割（残差 = 0）
+ * @verifies SPEC-VF-008
+ * @par 技法
+ * 同値分割（残差 = 0）
  * @pre 周波数 30 Hz（構造体に直接設定）、目標 30 Hz
  * @par 手順
  * -# vf_ramp_step(kDt) を 1 回呼ぶ
@@ -201,8 +208,9 @@ TEST_F(VfTest, RampHoldsWhenAtTarget)
  * @test UT-MW-08 リセットで周波数・目標が 0 に戻り、パラメータは保持される
  * @par 目的
  * 過電流トリップ時・異常リセット時に呼ばれる vf_reset が、運転状態だけを消して設定値を壊さないことを確認する。
- * @par 要求 / 技法
- * REQ-05、REQ-07 / 正常系
+ * @verifies SPEC-PROT-005
+ * @par 技法
+ * 正常系
  * @pre 目標 50 Hz で 1 周期運転済み（周波数 0.5 Hz）
  * @par 手順
  * -# vf_reset を呼ぶ
@@ -226,8 +234,9 @@ TEST_F(VfTest, ResetClearsFrequencyAndTarget)
  * @test UT-MW-09 比例領域では電圧 = V/f 比 × 周波数
  * @par 目的
  * V/f 一定制御の基本式（V = 4.0 × f）を確認する。
- * @par 要求 / 技法
- * REQ-03 / 同値分割（比例領域の代表値）
+ * @verifies SPEC-VF-001
+ * @par 技法
+ * 同値分割（比例領域の代表値）
  * @par 手順
  * -# vf_calc_voltage(cfg, 25 Hz) を呼ぶ
  * @par 期待値
@@ -242,8 +251,9 @@ TEST_F(VfTest, VoltageIsProportionalToFrequency)
  * @test UT-MW-10 電圧は上限 max_voltage_v でクリップされる
  * @par 目的
  * 出力電圧が上限 200 V を超えないこと（境界ちょうどと上限超えの両方）を確認する。
- * @par 要求 / 技法
- * REQ-03 / 境界値分析（50 Hz → ちょうど 200 V）・同値分割（80 Hz → 上限超え）
+ * @verifies SPEC-VF-002
+ * @par 技法
+ * 境界値分析（50 Hz → ちょうど 200 V）・同値分割（80 Hz → 上限超え）
  * @par 手順
  * -# vf_calc_voltage(cfg, 50 Hz) を呼ぶ
  * -# vf_calc_voltage(cfg, 80 Hz) を呼ぶ
@@ -260,8 +270,9 @@ TEST_F(VfTest, VoltageIsClippedAtMax)
  * @test UT-MW-11 負の周波数では電圧は 0 V にクリップされる
  * @par 目的
  * 異常な入力（負の周波数）でも負の電圧指令を出さないことを確認する（防御的設計）。
- * @par 要求 / 技法
- * REQ-03 / 同値分割（無効な入力クラス）
+ * @verifies SPEC-VF-003
+ * @par 技法
+ * 同値分割（無効な入力クラス）
  * @par 手順
  * -# vf_calc_voltage(cfg, −10 Hz) を呼ぶ
  * @par 期待値
@@ -278,8 +289,9 @@ TEST_F(VfTest, VoltageIsClippedAtZeroForNegativeFrequency)
  * @test UT-MW-12 正方向の過電流を検出する
  * @par 目的
  * しきい値 15 A をわずかに超える正の電流で過電流と判定することを確認する。
- * @par 要求 / 技法
- * REQ-05 / 境界値分析（しきい値 + 0.1 A）
+ * @verifies SPEC-PROT-002
+ * @par 技法
+ * 境界値分析（しきい値 + 0.1 A）
  * @par 手順
  * -# vf_is_overcurrent(cfg, 15.1 A) を呼ぶ
  * @par 期待値
@@ -294,8 +306,9 @@ TEST_F(VfTest, OvercurrentPositive)
  * @test UT-MW-13 負方向の過電流も検出する
  * @par 目的
  * 電流は交流のため符号付きで計測される。絶対値で判定し、負の過電流も見逃さないことを確認する。
- * @par 要求 / 技法
- * REQ-05 / 境界値分析（−しきい値 − 0.1 A）
+ * @verifies SPEC-PROT-002
+ * @par 技法
+ * 境界値分析（−しきい値 − 0.1 A）
  * @par 手順
  * -# vf_is_overcurrent(cfg, −15.1 A) を呼ぶ
  * @par 期待値
@@ -310,8 +323,9 @@ TEST_F(VfTest, OvercurrentNegative)
  * @test UT-MW-14 しきい値以内（しきい値ちょうどを含む）は過電流ではない
  * @par 目的
  * 判定が「>」（しきい値ちょうどは正常）であること、正常範囲で誤トリップしないことを確認する。
- * @par 要求 / 技法
- * REQ-05 / 境界値分析（±14.9 A：境界の内側、±15.0 A：境界ちょうど）
+ * @verifies SPEC-PROT-002
+ * @par 技法
+ * 境界値分析（±14.9 A：境界の内側、±15.0 A：境界ちょうど）
  * @par 手順
  * -# vf_is_overcurrent を 14.9、−14.9、15.0、−15.0 A で呼ぶ
  * @par 期待値

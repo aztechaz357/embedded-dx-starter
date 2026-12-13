@@ -124,8 +124,9 @@ protected:
  * @test UT-APP-01 初期化直後は STOP・0 Hz
  * @par 目的
  * 起動直後に運転状態にならない（安全側で始まる）ことを確認する。
- * @par 要求 / 技法
- * REQ-01 / 状態遷移テスト（初期状態）
+ * @verifies SPEC-CMD-001
+ * @par 技法
+ * 状態遷移テスト（初期状態）
  * @pre app_init 直後（SetUp）
  * @par 期待値
  * - 状態 = STOP
@@ -141,8 +142,9 @@ TEST_F(AppStateTest, InitialStateIsStop)
  * @test UT-APP-02 運転指令がなければ STOP のまま PWM を出さない
  * @par 目的
  * 運転指令なしに出力が出ないことを確認する。
- * @par 要求 / 技法
- * REQ-01 / 状態遷移テスト（T0: STOP → STOP）・デシジョンテーブル R3
+ * @verifies SPEC-CMD-004
+ * @par 技法
+ * 状態遷移テスト（T0: STOP → STOP）・デシジョンテーブル R3
  * @pre STOP、電流 0 A、運転指令なし
  * @par 手順
  * -# 5 周期進める
@@ -163,8 +165,9 @@ TEST_F(AppStateTest, StopWithoutCommandDoesNothing)
  * @test UT-APP-03 運転指令を受けた周期のうちに RUN になり V/f 出力を始める
  * @par 目的
  * STOP → RUN の遷移と、遷移した同じ周期にランプ・V/f 演算・PWM 出力まで行うこと（ADR-3）を確認する。
- * @par 要求 / 技法
- * REQ-01、REQ-03 / 状態遷移テスト（T1: STOP → RUN）・デシジョンテーブル R4
+ * @verifies SPEC-CMD-002 SPEC-CMD-003 SPEC-CMD-007 SPEC-VF-004
+ * @par 技法
+ * 状態遷移テスト（T1: STOP → RUN）・デシジョンテーブル R4
  * @pre STOP
  * @par 手順
  * -# app_start(50 Hz)
@@ -189,8 +192,9 @@ TEST_F(AppStateTest, StartTransitionsToRunAndOutputsVf)
  * @test UT-APP-04 目標周波数に到達し、電圧は上限でクリップされる
  * @par 目的
  * 加速完了後の定速運転で、周波数が目標を保ち、電圧が 200 V に制限されることを確認する。
- * @par 要求 / 技法
- * REQ-02、REQ-03 / 状態遷移テスト（T2: RUN → RUN）・デシジョンテーブル R5
+ * @verifies SPEC-VF-002 SPEC-VF-004 SPEC-VF-005
+ * @par 技法
+ * 状態遷移テスト（T2: RUN → RUN）・デシジョンテーブル R5
  * @pre STOP、app_start(50 Hz)
  * @par 手順
  * -# 120 周期進める（到達に必要な 100 周期より多い）
@@ -213,8 +217,9 @@ TEST_F(AppStateTest, RunReachesTargetWithClippedVoltage)
  * @test UT-APP-05 電流は毎周期 HAL から読み出される
  * @par 目的
  * 過電流保護の前提として、電流がどの状態でも周期ごとに計測されることを確認する。
- * @par 要求 / 技法
- * REQ-08 / 正常系
+ * @verifies SPEC-PROT-001 SPEC-CMD-007
+ * @par 技法
+ * 正常系
  * @pre STOP、Fake の電流 = 3.5 A
  * @par 手順
  * -# 1 周期進める
@@ -234,8 +239,9 @@ TEST_F(AppStateTest, CurrentIsSampledEveryTick)
  * @test UT-APP-06 停止指令で減速し、0 Hz 到達で STOP になってゲートを遮断する
  * @par 目的
  * 停止指令ですぐに出力を切らず減速すること、0 Hz に達した周期で STOP とゲート遮断を行うことを確認する。
- * @par 要求 / 技法
- * REQ-04 / 状態遷移テスト（T2 減速中、T3: RUN → STOP）・デシジョンテーブル R6、R7
+ * @verifies SPEC-CMD-005 SPEC-CMD-006
+ * @par 技法
+ * 状態遷移テスト（T2 減速中、T3: RUN → STOP）・デシジョンテーブル R6、R7
  * @pre app_start(10 Hz) で 20 周期運転し、10 Hz に到達済み
  * @par 手順
  * -# app_stop
@@ -268,8 +274,9 @@ TEST_F(AppStateTest, StopCommandDeceleratesThenStopsWithGateShutdown)
  * @test UT-APP-07 停止後に再び運転を開始できる
  * @par 目的
  * RUN → STOP → RUN の往復で、内部状態（run_cmd・ランプ）が残らず再起動できることを確認する。
- * @par 要求 / 技法
- * REQ-01、REQ-04 / 状態遷移テスト（T1 → T3 → T1 の遷移列）
+ * @verifies SPEC-CMD-002 SPEC-CMD-006
+ * @par 技法
+ * 状態遷移テスト（T1 → T3 → T1 の遷移列）
  * @pre app_start(1 Hz) で 2 周期（1.0 Hz）
  * @par 手順
  * -# app_stop して 2 周期（0 Hz に到達し STOP）
@@ -298,8 +305,9 @@ TEST_F(AppStateTest, CanRestartAfterStop)
  * @par 目的
  * 過電流を検出した周期のうちにゲートを遮断し、その周期に PWM 指令を出さないこと
  * （保護処理が状態別処理より優先されること、ADR-2）を確認する。安全上もっとも重要なケース。
- * @par 要求 / 技法
- * REQ-05 / 状態遷移テスト（T5: RUN → FAULT）・デシジョンテーブル R1
+ * @verifies SPEC-PROT-003 SPEC-PROT-004 SPEC-PROT-005
+ * @par 技法
+ * 状態遷移テスト（T5: RUN → FAULT）・デシジョンテーブル R1
  * @pre app_start(50 Hz) で 10 周期運転（5 Hz）。この時点の PWM 呼び出し回数を記録
  * @par 手順
  * -# Fake の電流を 20 A にする
@@ -329,8 +337,9 @@ TEST_F(AppStateTest, OvercurrentTripsImmediatelyWithGateShutdown)
  * @test UT-APP-09 負方向の過電流でもトリップする
  * @par 目的
  * 電流の符号によらず（絶対値で）保護が働くことを、アプリ層の結合で確認する。
- * @par 要求 / 技法
- * REQ-05 / 状態遷移テスト（T5: RUN → FAULT）・同値分割（負の過電流）
+ * @verifies SPEC-PROT-002 SPEC-PROT-003
+ * @par 技法
+ * 状態遷移テスト（T5: RUN → FAULT）・同値分割（負の過電流）
  * @pre app_start(50 Hz) で 5 周期運転
  * @par 手順
  * -# Fake の電流を −20 A にする
@@ -353,8 +362,9 @@ TEST_F(AppStateTest, NegativeOvercurrentAlsoTrips)
  * @test UT-APP-10 停止中の過電流でもトリップする
  * @par 目的
  * 運転していない STOP でも過電流（例: 外部要因や故障による電流）を検出して FAULT にすることを確認する。
- * @par 要求 / 技法
- * REQ-05 / 状態遷移テスト（T4: STOP → FAULT）・デシジョンテーブル R1
+ * @verifies SPEC-PROT-003
+ * @par 技法
+ * 状態遷移テスト（T4: STOP → FAULT）・デシジョンテーブル R1
  * @pre STOP、運転指令なし
  * @par 手順
  * -# Fake の電流を 16 A にする
@@ -375,8 +385,9 @@ TEST_F(AppStateTest, OvercurrentInStopAlsoTrips)
  * @test UT-APP-11 FAULT 中は運転指令を無視し、出力停止を維持する
  * @par 目的
  * 異常リセットなしに再起動できないこと、FAULT 中に PWM を出さず、遮断も重複して呼ばないことを確認する。
- * @par 要求 / 技法
- * REQ-06 / 状態遷移テスト（T6: FAULT → FAULT、無効遷移: FAULT 中の app_start）・デシジョンテーブル R2
+ * @verifies SPEC-PROT-006 SPEC-PROT-007
+ * @par 技法
+ * 状態遷移テスト（T6: FAULT → FAULT、無効遷移: FAULT 中の app_start）・デシジョンテーブル R2
  * @pre 電流 20 A で 1 周期進めて FAULT（遮断 1 回）
  * @par 手順
  * -# Fake の電流を 0 A に戻す
@@ -406,8 +417,9 @@ TEST_F(AppStateTest, FaultHoldsOutputOffAndIgnoresStart)
  * @test UT-APP-12 異常リセットで STOP に戻り、再び運転できる
  * @par 目的
  * FAULT → STOP の復帰と、復帰後にランプが 0 Hz から正常に再開することを確認する。
- * @par 要求 / 技法
- * REQ-07 / 状態遷移テスト（T4 → T7 → T1 の遷移列）
+ * @verifies SPEC-PROT-008
+ * @par 技法
+ * 状態遷移テスト（T4 → T7 → T1 の遷移列）
  * @pre 電流 20 A で 1 周期進めて FAULT、その後電流を 0 A に戻す
  * @par 手順
  * -# app_reset_fault
@@ -435,8 +447,9 @@ TEST_F(AppStateTest, ResetFaultReturnsToStop)
  * @test UT-APP-13 FAULT 以外での異常リセットは何もしない
  * @par 目的
  * 運転中に誤って異常リセットを呼んでも、運転状態やランプが乱れないことを確認する。
- * @par 要求 / 技法
- * REQ-07 / 状態遷移テスト（無効遷移: RUN 中の app_reset_fault）
+ * @verifies SPEC-PROT-008
+ * @par 技法
+ * 状態遷移テスト（無効遷移: RUN 中の app_reset_fault）
  * @pre app_start(50 Hz) で 10 周期運転（5 Hz）
  * @par 手順
  * -# app_reset_fault
@@ -459,8 +472,9 @@ TEST_F(AppStateTest, ResetFaultIsIgnoredWhenNotFaulted)
  * @test UT-APP-14 状態名は CSV・ログ用の文字列を返す
  * @par 目的
  * シミュレーション CSV の state 列に使う表記を固定し、範囲外の値でも NULL を返さないことを確認する。
- * @par 要求 / 技法
- * REQ-09 / 同値分割（有効な 3 状態 ＋ 無効値）
+ * @verifies SPEC-CMD-008 SPEC-CMD-009
+ * @par 技法
+ * 同値分割（有効な 3 状態 ＋ 無効値）
  * @par 手順
  * -# app_state_name を STOP、RUN、FAULT、範囲外の値（99）で呼ぶ
  * @par 期待値

@@ -51,6 +51,7 @@ typedef struct AppContext {
  * @param app アプリケーションコンテキスト
  * @param hal 注入する HAL（呼び出し側が寿命を管理する）
  * @param cfg V/f 制御パラメータ
+ * @trace SPEC-CMD-001
  */
 void app_init(AppContext *app, const HalInverter *hal, const VfConfig *cfg);
 
@@ -58,18 +59,21 @@ void app_init(AppContext *app, const HalInverter *hal, const VfConfig *cfg);
  * @brief 運転指令を与える（FAULT 中は無視）
  * @param app       アプリケーションコンテキスト
  * @param target_hz 目標周波数 [Hz]
+ * @trace SPEC-CMD-002 SPEC-PROT-006
  */
 void app_start(AppContext *app, float target_hz);
 
 /**
  * @brief 停止指令を与える（減速して 0 Hz で STOP へ遷移）
  * @param app アプリケーションコンテキスト
+ * @trace SPEC-CMD-005
  */
 void app_stop(AppContext *app);
 
 /**
  * @brief FAULT をリセットして STOP へ戻す（FAULT 以外では何もしない）
  * @param app アプリケーションコンテキスト
+ * @trace SPEC-PROT-008
  */
 void app_reset_fault(AppContext *app);
 
@@ -77,25 +81,39 @@ void app_reset_fault(AppContext *app);
  * @brief 制御周期ごとの処理（電流計測 → 過電流判定 → 状態別処理）
  * @param app  アプリケーションコンテキスト
  * @param dt_s 制御周期 [s]
+ * @trace SPEC-CMD-002 SPEC-CMD-003 SPEC-CMD-004 SPEC-PROT-001 SPEC-PROT-003 SPEC-PROT-004 SPEC-PROT-005 SPEC-PROT-007
  */
 void app_tick(AppContext *app, float dt_s);
 
-/** @brief 現在の状態を取得する @param app コンテキスト @return 状態 */
+/**
+ * @brief 現在の状態を取得する @param app コンテキスト @return 状態
+ * @trace SPEC-CMD-007
+ */
 InvState app_get_state(const AppContext *app);
 
-/** @brief 出力周波数を取得する @param app コンテキスト @return 周波数 [Hz] */
+/**
+ * @brief 出力周波数を取得する @param app コンテキスト @return 周波数 [Hz]
+ * @trace SPEC-CMD-007
+ */
 float app_get_freq_hz(const AppContext *app);
 
-/** @brief 出力電圧指令を取得する @param app コンテキスト @return 電圧 [V] */
+/**
+ * @brief 出力電圧指令を取得する @param app コンテキスト @return 電圧 [V]
+ * @trace SPEC-CMD-007
+ */
 float app_get_voltage_v(const AppContext *app);
 
-/** @brief 直近の計測電流を取得する @param app コンテキスト @return 電流 [A] */
+/**
+ * @brief 直近の計測電流を取得する @param app コンテキスト @return 電流 [A]
+ * @trace SPEC-CMD-007
+ */
 float app_get_current_a(const AppContext *app);
 
 /**
  * @brief 状態名を文字列で取得する（ログ/CSV 用）
  * @param state 状態
  * @return "STOP" / "RUN" / "FAULT" / "UNKNOWN"
+ * @trace SPEC-CMD-008 SPEC-CMD-009
  */
 const char *app_state_name(InvState state);
 

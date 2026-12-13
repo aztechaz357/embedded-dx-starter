@@ -1,6 +1,7 @@
 # 設計書・カバレッジ・シミュレーション波形を GitHub Pages に公開する
 #   /     C 言語版（Doxygen / gcovr）
 #   /rs/  Rust 版（cargo doc / cargo-llvm-cov）
+#   /spec/ 要求仕様書（USDM）・仕様書・トレーサビリティマトリクス（spec/tools/trace.py）
 # 初回のみ: Settings → Pages → Build and deployment → Source を「GitHub Actions」に設定
 name: Publish docs & coverage to GitHub Pages
 
@@ -89,6 +90,17 @@ jobs:
           cp docs/site/design.html "$site/design/index.html"
           cp docs/design/*.md "$site/design/"
           ls -R "$site" | head -n 20
+
+      # ---- 要求仕様書・トレーサビリティ（spec/）→ _site/spec/ ----
+      - name: Assemble _site/spec
+        working-directory: .
+        run: |
+          site=embedded-inverter-blueprint-c/_site/spec
+          mkdir -p "$site"
+          uv run --script spec/tools/trace.py --check --xlsx "$site/usdm.xlsx"
+          cp spec/site/index.html "$site/index.html"
+          cp spec/generated/*.md "$site/"
+          ls "$site"
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

@@ -21,6 +21,7 @@ extern "C" {
  * @brief インバータ HAL（関数ポインタテーブル + コンテキスト）
  *
  * 各関数の第1引数には必ず @ref HalInverter::ctx が渡される。
+ * @trace SPEC-ARCH-001
  */
 typedef struct HalInverter {
     /**

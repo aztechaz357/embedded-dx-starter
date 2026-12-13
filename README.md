@@ -17,6 +17,7 @@
 | [設計書](https://aztechaz357.github.io/embedded-dx-starter/docs/) | Doxygen + Graphviz + Mermaid（構造図・状態遷移図・シーケンス図・呼び出しグラフ） |
 | [カバレッジ](https://aztechaz357.github.io/embedded-dx-starter/coverage/) | gcovr による行・分岐カバレッジ |
 | [アーキテクチャ設計書・テスト設計書](https://aztechaz357.github.io/embedded-dx-starter/design/) | クラス図・アクティビティ図・シーケンス図・タイミングチャート・状態遷移図、テストケースとトレーサビリティ（[Rust 版](https://aztechaz357.github.io/embedded-dx-starter/rs/design/)） |
+| [要求仕様書（USDM）・トレーサビリティ](https://aztechaz357.github.io/embedded-dx-starter/spec/) | USDM 形式の要求仕様書・仕様書・トレーサビリティマトリクス（XDDP 形式）、Excel のダウンロード（C・Rust 共通） |
 | [Rust 版](https://aztechaz357.github.io/embedded-dx-starter/rs/) | Rust 版の波形・設計書（cargo doc）・カバレッジ（cargo-llvm-cov） |
 
 トップページには、毎日 JST 08:00 に自動更新されるプロジェクト進捗ダッシュボード（バーンダウン / バーンアップ / CFD / フィーバーチャート）も表示されます。
@@ -76,4 +77,18 @@ just all   # fmt-check → lint → test → cov → wave → docs
 cd embedded-inverter-blueprint-rs
 just all      # fmt-check → lint → test → cov → wave → docs
 just parity   # C 言語版と CSV が完全一致するか確認
+```
+
+### [spec](spec/) — 要求仕様（USDM）とトレーサビリティ
+
+C 言語版・Rust 版に共通の要求と仕様を、XDDP の USDM 形式の YAML で一元管理します。
+要求仕様書・仕様書・トレーサビリティマトリクス・設計書のテストケース表は、YAML とソースコードのタグ（`@trace` / `@verifies`）から自動生成します。
+
+- 要求 → 仕様 → 実装（関数）→ テストを双方向にたどれる。XDDP 形式の「仕様 × モジュール」マトリクスで変更の影響範囲を確認できる
+- CI の `trace` ジョブが、トレース漏れ（実装・テストのない仕様、仕様を書いていないテスト）と生成物の古さを検出する
+- 制御方式（V/f 制御など）ごとに YAML を分けている。ベクトル制御などを追加する手順は [spec/README.md](spec/README.md#制御方式を追加する例-ベクトル制御) にあります
+
+```bash
+just trace         # 要求仕様書・仕様書・トレーサビリティマトリクスを生成（リポジトリのルートで実行）
+just trace-check   # トレース漏れ・生成物の古さを検査（CI と同じ）
 ```

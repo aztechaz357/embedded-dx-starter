@@ -18,6 +18,10 @@
 #define SIM_START_STEP 10    /**< 0.1 s で運転開始 */
 #define SIM_LOAD_STEP  150   /**< 1.5 s で負荷急変 */
 
+/**
+ * @brief 標準シナリオを実行し、CSV を標準出力に出す
+ * @trace SPEC-SIM-002 SPEC-SIM-003
+ */
 int main(void)
 {
     const VfConfig cfg = {

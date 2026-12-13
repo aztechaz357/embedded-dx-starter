@@ -1,0 +1,55 @@
+# トレーサビリティ生成ツール（spec/tools/trace.py）の設定
+# 書き方は spec/README.md を参照。
+
+title: 汎用インバータ制御ソフトウェア
+version: 0.1.0
+
+# 制御方式。USDM の各グループは control_modes でどれに属するかを指定する（common は全方式に共通）
+control_modes:
+  - id: common
+    name: 共通
+  - id: vf
+    name: V/f 制御
+  # ベクトル制御を追加するときの例（spec/README.md の「制御方式を追加する」を参照）
+  # - id: vector
+  #   name: ベクトル制御
+
+# トレース対象の実装。ソース中の @trace / @verifies（Rust は Trace: / Verifies:）タグを収集する
+targets:
+  - id: c
+    name: C 言語版
+    root: embedded-inverter-blueprint-c
+    sources:
+      - layers/**/*.h
+      - layers/**/*.c
+      - app_main/*.c
+      - tests/*.cpp
+      - CMakeLists.txt
+      - cmake/*.cmake
+    # パスからコンポーネント（XDDP マトリクスの列）を決める。上から順に最初に一致したもの
+    components:
+      - {pattern: '^layers/(\d\d_[a-z]+)/', name: '\1'}
+      - {pattern: '^app_main/', name: app_main}
+      - {pattern: '^tests/', name: tests}
+      - {pattern: '^(CMakeLists\.txt|cmake/)', name: build}
+  - id: rs
+    name: Rust 版
+    root: embedded-inverter-blueprint-rs
+    sources:
+      - crates/**/*.rs
+      - Cargo.toml
+      - crates/*/Cargo.toml
+      - justfile
+    components:
+      - {pattern: '^crates/(\w+)/', name: '\1'}
+      - {pattern: '^(Cargo\.toml|justfile)$', name: build}
+
+# 生成ブロックを差し込む文書（<!-- usdm:ブロック名:start --> 〜 <!-- usdm:ブロック名:end --> を置き換える）
+inject:
+  - embedded-inverter-blueprint-c/docs/design/architecture-design.md
+  - embedded-inverter-blueprint-c/docs/design/test-design.md
+  - embedded-inverter-blueprint-rs/docs/design/architecture-design.md
+  - embedded-inverter-blueprint-rs/docs/design/test-design.md
+
+# 生成文書の出力先（リポジトリのルートから）
+output_dir: spec/generated

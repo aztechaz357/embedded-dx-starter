@@ -39,6 +39,7 @@ void sim_motor_init(SimMotor *m, float r_ohm, float l_h);
  * @brief 抵抗値を変更する（負荷急変の模擬）
  * @param m     模擬モータ
  * @param r_ohm 新しい抵抗 [Ω]
+ * @trace SPEC-SIM-002
  */
 void sim_motor_set_resistance(SimMotor *m, float r_ohm);
 
@@ -46,6 +47,7 @@ void sim_motor_set_resistance(SimMotor *m, float r_ohm);
  * @brief 回路を 1 ステップ積分する（ゲート遮断中は印加電圧 0 V）
  * @param m    模擬モータ
  * @param dt_s 積分刻み [s]
+ * @trace SPEC-SIM-001
  */
 void sim_motor_step(SimMotor *m, float dt_s);
 
@@ -53,6 +55,7 @@ void sim_motor_step(SimMotor *m, float dt_s);
  * @brief 模擬モータを HAL インタフェースとして公開する
  * @param m 模擬モータ（HAL の ctx として保持される）
  * @return HalInverter（関数ポインタテーブル）
+ * @trace SPEC-ARCH-001
  */
 HalInverter sim_motor_as_hal(SimMotor *m);
 

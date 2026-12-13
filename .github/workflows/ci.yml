@@ -1,5 +1,6 @@
 # CI: C 版・Rust 版それぞれ フォーマット検査 → 静的解析 → テスト → カバレッジ → 波形 → 設計書（just all）
 #     + C 版と Rust 版のシミュレーション CSV 完全一致チェック
+#     + 要求・仕様のトレーサビリティ検査（USDM → 実装 → テスト）
 name: CI
 
 on:
@@ -21,6 +22,30 @@ defaults:
     working-directory: embedded-inverter-blueprint-c
 
 jobs:
+  trace:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      # 仕様に実装・検証のトレースがない / テストに検証する仕様がない / 生成物が古い → 失敗
+      - name: USDM トレーサビリティ検査
+        run: uv run --script spec/tools/trace.py --check --xlsx build/spec/usdm.xlsx
+
+      - name: Upload USDM workbook
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: usdm-xlsx
+          path: build/spec/usdm.xlsx
+          if-no-files-found: ignore
+
   all:
     runs-on: ubuntu-24.04
     steps:

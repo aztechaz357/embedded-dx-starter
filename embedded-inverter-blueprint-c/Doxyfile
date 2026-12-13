@@ -55,7 +55,9 @@ EXPAND_ONLY_PREDEF     = YES
 PREDEFINED             = "TEST_F(fixture,name)=void fixture##_##name()" \
                          "TEST(suite,name)=void suite##_##name()"
 ALIASES                = "mermaid=\htmlonly[block]<pre class=\"mermaid\">" \
-                         "endmermaid=</pre>\endhtmlonly"
+                         "endmermaid=</pre>\endhtmlonly" \
+                         "trace=\xrefitem trace \"仕様トレース（実装）\" \"仕様トレース（実装）\"" \
+                         "verifies=\xrefitem verifies \"検証する仕様\" \"検証する仕様（テスト）\""
 
 #---------------------------------------------------------------------------
 # Output

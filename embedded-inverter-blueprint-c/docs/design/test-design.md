@@ -4,13 +4,13 @@
 |---|---|
 | 対象 | `embedded-inverter-blueprint-c`（汎用インバータ模擬ソフトウェア、C11） |
 | 版 | 1.0（2026-12-14） |
-| 関連文書 | [アーキテクチャ設計書](architecture-design.md)（要求 ID `REQ-xx` の定義元） / [Rust 版テスト設計書](../../../embedded-inverter-blueprint-rs/docs/design/test-design.md) |
+| 関連文書 | [アーキテクチャ設計書](architecture-design.md) / [要求仕様書（USDM）](../../../spec/generated/requirements-spec.md)（要求・仕様 ID の定義元） / [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) / [Rust 版テスト設計書](../../../embedded-inverter-blueprint-rs/docs/design/test-design.md) |
 
 ---
 
 ## 1. 目的
 
-アーキテクチャ設計書で定めた要求（REQ-01〜11）が実装で満たされていることを、自動テストで繰り返し確認できるようにする。
+要求仕様書（USDM）で定めた仕様（`SPEC-xx-nnn`）が実装で満たされていることを、自動テストで繰り返し確認できるようにする。
 本書では次の 5 点を定める。
 
 - テストのレベルと技法
@@ -176,62 +176,72 @@ stateDiagram-v2
 
 ## 5. テストケース
 
+単体テストの表（5.1〜）は、テストコードのコメント（`@test` / `@verifies` など）から `spec/tools/trace.py` で自動生成する。ケースを変更するときはテストコードのコメントを直す。
+
 ### 5.1 ミドルウェア層 `test_middleware_vf`（14 件）
 
-| ID | テスト名（`VfTest.`） | 手順 | 期待結果 | REQ |
+<!-- usdm:test-cases:c:UT-MW:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
 |---|---|---|---|---|
-| UT-MW-01 | `InitStartsAtZero` | `vf_init` | freq = 0、target = 0 | 01 |
-| UT-MW-02 | `RampUpIncreasesByAccelRateTimesDt` | 目標 50 Hz、ランプを 2 回 | 0.5 → 1.0 Hz | 02 |
-| UT-MW-03 | `RampUpDoesNotOvershootTarget` | 目標 0.3 Hz、ランプを 1 回 | 0.3 Hz（行き過ぎない） | 02 |
-| UT-MW-04 | `RampUpReachesTargetAfterOneSecond` | 目標 50 Hz、ランプを 120 回 | 50 Hz | 02 |
-| UT-MW-05 | `RampDownDecreasesByAccelRateTimesDt` | freq を 10 Hz にして目標 0、ランプを 1 回 | 9.5 Hz | 02, 04 |
-| UT-MW-06 | `RampDownDoesNotUndershootTarget` | freq を 0.2 Hz にして目標 0、ランプを 1 回 | 0 Hz（下回らない） | 02, 04 |
-| UT-MW-07 | `RampHoldsWhenAtTarget` | freq = target = 30 Hz、ランプを 1 回 | 30 Hz | 02 |
-| UT-MW-08 | `ResetClearsFrequencyAndTarget` | 運転後に `vf_reset` | freq = target = 0、設定値は保持 | 05, 07 |
-| UT-MW-09 | `VoltageIsProportionalToFrequency` | 25 Hz | 100 V | 03 |
-| UT-MW-10 | `VoltageIsClippedAtMax` | 50 Hz、80 Hz | どちらも 200 V | 03 |
-| UT-MW-11 | `VoltageIsClippedAtZeroForNegativeFrequency` | −10 Hz | 0 V | 03 |
-| UT-MW-12 | `OvercurrentPositive` | 15.1 A | true | 05 |
-| UT-MW-13 | `OvercurrentNegative` | −15.1 A | true | 05 |
-| UT-MW-14 | `NoOvercurrentWithinThreshold` | ±14.9 A、±15.0 A | すべて false | 05 |
+| UT-MW-01 | `InitStartsAtZero`<br>初期化直後は周波数・目標とも 0 Hz | 前提: vf_init 直後（SetUp） | ・vf_get_freq_hz = 0.0<br>・target_hz = 0.0 | SPEC-CMD-001 |
+| UT-MW-02 | `RampUpIncreasesByAccelRateTimesDt`<br>加速ランプは 1 周期に accel_rate × dt だけ増える | 前提: 周波数 0 Hz、目標 50 Hz<br>1. vf_ramp_step(kDt) を 2 回呼ぶ | ・1 回目の戻り値 = 0.5 Hz<br>・2 回目の戻り値 = 1.0 Hz | SPEC-VF-005 |
+| UT-MW-03 | `RampUpDoesNotOvershootTarget`<br>加速ランプは目標を行き過ぎない | 前提: 周波数 0 Hz、目標 0.3 Hz<br>1. vf_ramp_step(kDt) を 1 回呼ぶ | ・戻り値 = 0.3 Hz（0.5 Hz にならない） | SPEC-VF-007 |
+| UT-MW-04 | `RampUpReachesTargetAfterOneSecond`<br>加速を続けると目標周波数に到達して保持する | 前提: 周波数 0 Hz、目標 50 Hz<br>1. vf_ramp_step(kDt) を 120 回呼ぶ（到達に必要な 100 回より多い） | ・vf_get_freq_hz = 50.0 Hz（浮動小数の誤差が蓄積しても目標でクランプされる） | SPEC-VF-005<br>SPEC-VF-007 |
+| UT-MW-05 | `RampDownDecreasesByAccelRateTimesDt`<br>減速ランプは 1 周期に accel_rate × dt だけ減る | 前提: 周波数 10 Hz（構造体に直接設定）、目標 0 Hz<br>1. vf_ramp_step(kDt) を 1 回呼ぶ | ・戻り値 = 9.5 Hz | SPEC-VF-006 |
+| UT-MW-06 | `RampDownDoesNotUndershootTarget`<br>減速ランプは目標を下回らない | 前提: 周波数 0.2 Hz（構造体に直接設定）、目標 0 Hz<br>1. vf_ramp_step(kDt) を 1 回呼ぶ | ・戻り値 = 0.0 Hz（−0.3 Hz にならない） | SPEC-VF-007 |
+| UT-MW-07 | `RampHoldsWhenAtTarget`<br>目標に到達済みならランプは周波数を変えない | 前提: 周波数 30 Hz（構造体に直接設定）、目標 30 Hz<br>1. vf_ramp_step(kDt) を 1 回呼ぶ | ・戻り値 = 30.0 Hz | SPEC-VF-008 |
+| UT-MW-08 | `ResetClearsFrequencyAndTarget`<br>リセットで周波数・目標が 0 に戻り、パラメータは保持される | 前提: 目標 50 Hz で 1 周期運転済み（周波数 0.5 Hz）<br>1. vf_reset を呼ぶ | ・vf_get_freq_hz = 0.0、target_hz = 0.0<br>・cfg.v_per_hz = 4.0（パラメータは保持） | SPEC-PROT-005 |
+| UT-MW-09 | `VoltageIsProportionalToFrequency`<br>比例領域では電圧 = V/f 比 × 周波数 | 1. vf_calc_voltage(cfg, 25 Hz) を呼ぶ | ・戻り値 = 100.0 V | SPEC-VF-001 |
+| UT-MW-10 | `VoltageIsClippedAtMax`<br>電圧は上限 max_voltage_v でクリップされる | 1. vf_calc_voltage(cfg, 50 Hz) を呼ぶ<br>2. vf_calc_voltage(cfg, 80 Hz) を呼ぶ | ・どちらも 200.0 V（80 Hz でも 320 V にならない） | SPEC-VF-002 |
+| UT-MW-11 | `VoltageIsClippedAtZeroForNegativeFrequency`<br>負の周波数では電圧は 0 V にクリップされる | 1. vf_calc_voltage(cfg, −10 Hz) を呼ぶ | ・戻り値 = 0.0 V（−40 V にならない） | SPEC-VF-003 |
+| UT-MW-12 | `OvercurrentPositive`<br>正方向の過電流を検出する | 1. vf_is_overcurrent(cfg, 15.1 A) を呼ぶ | ・true | SPEC-PROT-002 |
+| UT-MW-13 | `OvercurrentNegative`<br>負方向の過電流も検出する | 1. vf_is_overcurrent(cfg, −15.1 A) を呼ぶ | ・true | SPEC-PROT-002 |
+| UT-MW-14 | `NoOvercurrentWithinThreshold`<br>しきい値以内（しきい値ちょうどを含む）は過電流ではない | 1. vf_is_overcurrent を 14.9、−14.9、15.0、−15.0 A で呼ぶ | ・すべて false | SPEC-PROT-002 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:c:UT-MW:end -->
 
 ### 5.2 アプリ層 `test_app_state`（14 件）
 
-| ID | テスト名 | 手順 | 期待結果 | REQ |
+<!-- usdm:test-cases:c:UT-APP:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
 |---|---|---|---|---|
-| UT-APP-01 | `InitialStateIsStop` | `app_init` 直後 | STOP、0 Hz | 01 |
-| UT-APP-02 | `StopWithoutCommandDoesNothing` | 指令なしで 5 周期 | STOP、PWM の呼び出し 0 回 | 01 |
-| UT-APP-03 | `StartTransitionsToRunAndOutputsVf` | `app_start(50)` の後 1 周期 | RUN、0.5 Hz、PWM（2.0 V, 0.5 Hz） | 01, 03 |
-| UT-APP-04 | `RunReachesTargetWithClippedVoltage` | `app_start(50)` の後 120 周期 | RUN、50 Hz、200 V、遮断 0 回 | 02, 03 |
-| UT-APP-05 | `CurrentIsSampledEveryTick` | 電流を 3.5 A にして 1 周期 | `app_get_current_a` = 3.5 | 08 |
-| UT-APP-06 | `StopCommandDeceleratesThenStopsWithGateShutdown` | 10 Hz に到達 → `app_stop` → 1 周期 → さらに 19 周期 | 1 周期後: RUN・9.5 Hz・遮断 0 回。19 周期後: STOP・0 Hz・0 V・遮断 1 回 | 04 |
-| UT-APP-07 | `CanRestartAfterStop` | 運転 → 停止 → 再び `app_start` | STOP の後、もう一度 RUN になる | 01, 04 |
-| UT-APP-08 | `OvercurrentTripsImmediatelyWithGateShutdown` | RUN で 10 周期 → 電流 20 A で 1 周期 | FAULT、遮断 1 回、**その周期の PWM 呼び出しは増えない**、0 V、0 Hz | 05 |
-| UT-APP-09 | `NegativeOvercurrentAlsoTrips` | RUN 中に −20 A | FAULT、遮断 1 回 | 05 |
-| UT-APP-10 | `OvercurrentInStopAlsoTrips` | STOP 中に 16 A | FAULT、遮断 1 回 | 05 |
-| UT-APP-11 | `FaultHoldsOutputOffAndIgnoresStart` | FAULT にした後、電流 0 A・`app_start(50)`・10 周期 | FAULT のまま、PWM の呼び出し 0 回、遮断は 1 回のまま（重複しない） | 06 |
-| UT-APP-12 | `ResetFaultReturnsToStop` | FAULT → `app_reset_fault` → `app_start(50)` → 1 周期 | STOP の後、RUN・0.5 Hz | 07 |
-| UT-APP-13 | `ResetFaultIsIgnoredWhenNotFaulted` | RUN で 10 周期 → `app_reset_fault` | RUN のまま、5.0 Hz（ランプは継続） | 07 |
-| UT-APP-14 | `AppStateNameTest.ReturnsReadableNames` | 3 つの状態と範囲外の値（99） | `"STOP"`・`"RUN"`・`"FAULT"`・`"UNKNOWN"` | 09 |
+| UT-APP-01 | `InitialStateIsStop`<br>初期化直後は STOP・0 Hz | 前提: app_init 直後（SetUp） | ・状態 = STOP<br>・周波数 = 0.0 Hz | SPEC-CMD-001 |
+| UT-APP-02 | `StopWithoutCommandDoesNothing`<br>運転指令がなければ STOP のまま PWM を出さない | 前提: STOP、電流 0 A、運転指令なし<br>1. 5 周期進める | ・状態 = STOP<br>・set_pwm_voltage の呼び出し 0 回 | SPEC-CMD-004 |
+| UT-APP-03 | `StartTransitionsToRunAndOutputsVf`<br>運転指令を受けた周期のうちに RUN になり V/f 出力を始める | 前提: STOP<br>1. app_start(50 Hz)<br>2. 1 周期進める | ・状態 = RUN、周波数 = 0.5 Hz<br>・PWM 指令 = 2.0 V（0.5 Hz × 4 V/Hz）、0.5 Hz<br>・app_get_voltage_v = 2.0 V | SPEC-CMD-002<br>SPEC-CMD-003<br>SPEC-CMD-007<br>SPEC-VF-004 |
+| UT-APP-04 | `RunReachesTargetWithClippedVoltage`<br>目標周波数に到達し、電圧は上限でクリップされる | 前提: STOP、app_start(50 Hz)<br>1. 120 周期進める（到達に必要な 100 周期より多い） | ・状態 = RUN、周波数 = 50.0 Hz<br>・PWM 指令 = 200.0 V<br>・gate_shutdown の呼び出し 0 回 | SPEC-VF-002<br>SPEC-VF-004<br>SPEC-VF-005 |
+| UT-APP-05 | `CurrentIsSampledEveryTick`<br>電流は毎周期 HAL から読み出される | 前提: STOP、Fake の電流 = 3.5 A<br>1. 1 周期進める | ・app_get_current_a = 3.5 A | SPEC-PROT-001<br>SPEC-CMD-007 |
+| UT-APP-06 | `StopCommandDeceleratesThenStopsWithGateShutdown`<br>停止指令で減速し、0 Hz 到達で STOP になってゲートを遮断する | 前提: app_start(10 Hz) で 20 周期運転し、10 Hz に到達済み<br>1. app_stop<br>2. 1 周期進める（減速中の確認）<br>3. さらに 19 周期進める（10 Hz ÷ 0.5 Hz = 20 周期で 0 Hz） | ・手順 2 の後: 状態 = RUN、周波数 = 9.5 Hz、遮断 0 回<br>・手順 3 の後: 状態 = STOP、周波数 = 0.0 Hz、電圧 = 0.0 V、遮断 1 回 | SPEC-CMD-005<br>SPEC-CMD-006 |
+| UT-APP-07 | `CanRestartAfterStop`<br>停止後に再び運転を開始できる | 前提: app_start(1 Hz) で 2 周期（1.0 Hz）<br>1. app_stop して 2 周期（0 Hz に到達し STOP）<br>2. app_start(1 Hz) して 1 周期 | ・手順 1 の後: 状態 = STOP<br>・手順 2 の後: 状態 = RUN | SPEC-CMD-002<br>SPEC-CMD-006 |
+| UT-APP-08 | `OvercurrentTripsImmediatelyWithGateShutdown`<br>運転中の過電流で即座に FAULT になり、同じ周期に PWM を出さない | 前提: app_start(50 Hz) で 10 周期運転（5 Hz）。この時点の PWM 呼び出し回数を記録<br>1. Fake の電流を 20 A にする<br>2. 1 周期進める | ・状態 = FAULT<br>・gate_shutdown の呼び出し 1 回<br>・set_pwm_voltage の呼び出し回数が増えていない<br>・電圧 = 0.0 V、周波数 = 0.0 Hz（ランプはリセット） | SPEC-PROT-003<br>SPEC-PROT-004<br>SPEC-PROT-005 |
+| UT-APP-09 | `NegativeOvercurrentAlsoTrips`<br>負方向の過電流でもトリップする | 前提: app_start(50 Hz) で 5 周期運転<br>1. Fake の電流を −20 A にする<br>2. 1 周期進める | ・状態 = FAULT<br>・gate_shutdown の呼び出し 1 回 | SPEC-PROT-002<br>SPEC-PROT-003 |
+| UT-APP-10 | `OvercurrentInStopAlsoTrips`<br>停止中の過電流でもトリップする | 前提: STOP、運転指令なし<br>1. Fake の電流を 16 A にする<br>2. 1 周期進める | ・状態 = FAULT<br>・gate_shutdown の呼び出し 1 回 | SPEC-PROT-003 |
+| UT-APP-11 | `FaultHoldsOutputOffAndIgnoresStart`<br>FAULT 中は運転指令を無視し、出力停止を維持する | 前提: 電流 20 A で 1 周期進めて FAULT（遮断 1 回）<br>1. Fake の電流を 0 A に戻す<br>2. app_start(50 Hz)<br>3. 10 周期進める | ・状態 = FAULT のまま<br>・set_pwm_voltage の呼び出し 0 回<br>・gate_shutdown の呼び出しは 1 回のまま（重複して呼ばない） | SPEC-PROT-006<br>SPEC-PROT-007 |
+| UT-APP-12 | `ResetFaultReturnsToStop`<br>異常リセットで STOP に戻り、再び運転できる | 前提: 電流 20 A で 1 周期進めて FAULT、その後電流を 0 A に戻す<br>1. app_reset_fault<br>2. app_start(50 Hz) して 1 周期 | ・手順 1 の後: 状態 = STOP<br>・手順 2 の後: 状態 = RUN、周波数 = 0.5 Hz（0 Hz から再加速） | SPEC-PROT-008 |
+| UT-APP-13 | `ResetFaultIsIgnoredWhenNotFaulted`<br>FAULT 以外での異常リセットは何もしない | 前提: app_start(50 Hz) で 10 周期運転（5 Hz）<br>1. app_reset_fault | ・状態 = RUN のまま<br>・周波数 = 5.0 Hz のまま（ランプがリセットされない） | SPEC-PROT-008 |
+| UT-APP-14 | `ReturnsReadableNames`<br>状態名は CSV・ログ用の文字列を返す | 1. app_state_name を STOP、RUN、FAULT、範囲外の値（99）で呼ぶ | ・"STOP"、"RUN"、"FAULT"、"UNKNOWN" | SPEC-CMD-008<br>SPEC-CMD-009 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:c:UT-APP:end -->
 
 ### 5.3 アーキテクチャテスト
 
-| ID | 名前 | 手順 | 期待結果 | REQ |
+| ID | 名前 | 手順 | 期待結果 | 仕様 |
 |---|---|---|---|---|
-| AT-01 | `arch.no_stdlib_in_upper_layers`（ctest） | `01_app`〜`03_hal` の `*.h`・`*.c` から `#include <...>` を抽出する | `<stdbool.h>` 以外が 0 件 | 10 |
-| AT-02 | 禁止 include（手動の確認手順） | `app_state.c` に `#include "sim_motor.h"` を追加してビルドする | `No such file or directory` でコンパイルエラーになる | 10 |
+| AT-01 | `arch.no_stdlib_in_upper_layers`（ctest） | `01_app`〜`03_hal` の `*.h`・`*.c` から `#include <...>` を抽出する | `<stdbool.h>` 以外が 0 件 | SPEC-ARCH-003 |
+| AT-02 | 禁止 include（手動の確認手順） | `app_state.c` に `#include "sim_motor.h"` を追加してビルドする | `No such file or directory` でコンパイルエラーになる | SPEC-ARCH-002 |
 
 ### 5.4 シミュレーションテスト（標準シナリオ）
 
-| ID | 確認時刻 | 期待値（CSV） | REQ |
+| ID | 確認時刻 | 期待値（CSV） | 仕様 |
 |---|---|---|---|
-| ST-01 | 0.00 s | `STOP,0.00,0.00,0.000` | 01 |
-| ST-02 | 0.10 s | `RUN,0.50,2.00`（指令を受けた周期のうちに RUN） | 01, 03 |
-| ST-03 | 1.09〜1.50 s | `RUN,50.00,200.00`、電流は 10 A に収束 | 02, 03 |
-| ST-04 | 1.51 s | 13.000 A（しきい値以下なので RUN のまま） | 05 |
-| ST-05 | 1.52 s | `FAULT,0.00,0.00,15.700` | 05 |
-| ST-06 | 1.53〜2.50 s | FAULT のまま、電流は 0.9 倍ずつ減衰 | 06 |
-| ST-07 | 全 251 行 | Rust 版 `sim_inv` の CSV とバイト単位で一致（`just parity`） | 11 |
+| ST-01 | 0.00 s | `STOP,0.00,0.00,0.000` | SPEC-CMD-001 |
+| ST-02 | 0.10 s | `RUN,0.50,2.00`（指令を受けた周期のうちに RUN） | SPEC-CMD-002, SPEC-CMD-003, SPEC-VF-001 |
+| ST-03 | 1.09〜1.50 s | `RUN,50.00,200.00`、電流は 10 A に収束 | SPEC-VF-002, SPEC-VF-005, SPEC-SIM-001 |
+| ST-04 | 1.51 s | 13.000 A（しきい値以下なので RUN のまま） | SPEC-PROT-002 |
+| ST-05 | 1.52 s | `FAULT,0.00,0.00,15.700` | SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005 |
+| ST-06 | 1.53〜2.50 s | FAULT のまま、電流は 0.9 倍ずつ減衰 | SPEC-PROT-007, SPEC-SIM-001 |
+| ST-07 | 全 251 行 | Rust 版 `sim_inv` の CSV とバイト単位で一致（`just parity`） | SPEC-SIM-003, SPEC-SIM-004 |
 
 ## 6. 合格基準
 
@@ -240,25 +250,52 @@ stateDiagram-v2
 | テスト結果 | ctest 29 件（単体 28 ＋ アーキテクチャ 1）がすべて成功 | ✅ 29/29 |
 | カバレッジ（app ＋ middleware、gcovr） | 行・関数・分岐すべて 100% | ✅ 行 108/108、関数 20/20、分岐 35/35 |
 | 静的検査 | clang-format の差分 0、cppcheck の指摘 0、コンパイラ警告 0 | ✅ |
-| 要求の網羅 | REQ-01〜11 のそれぞれに 1 件以上のケースがある | ✅（7 章） |
+| 仕様の網羅 | 対象の仕様すべてに、実装と検証のトレースがある（`trace.py --check` が CI で成功） | ✅（7 章） |
 
 カバレッジ 100% は合格の必要条件にすぎない。分岐の判定順序や、同じ周期で PWM を出さないことは、呼び出し回数を確かめるテスト（UT-APP-08、11）で別に保証している。
 
-## 7. トレーサビリティ（要求 → テスト）
+## 7. トレーサビリティ（要求 → 仕様 → 実装 → テスト）
 
-| 要求 | 単体テスト | その他 |
-|---|---|---|
-| REQ-01 運転開始 | UT-MW-01、UT-APP-01〜03、07 | ST-01、02 |
-| REQ-02 加減速 | UT-MW-02〜07、UT-APP-04 | ST-03 |
-| REQ-03 V/f・クリップ | UT-MW-09〜11、UT-APP-03、04 | ST-02、03 |
-| REQ-04 停止 | UT-MW-05、06、UT-APP-06、07 | — |
-| REQ-05 過電流保護 | UT-MW-08、12〜14、UT-APP-08〜10 | ST-04、05 |
-| REQ-06 FAULT の維持 | UT-APP-11 | ST-06 |
-| REQ-07 異常リセット | UT-MW-08、UT-APP-12、13 | — |
-| REQ-08 電流の計測 | UT-APP-05 | — |
-| REQ-09 状態名 | UT-APP-14 | ST-01〜07（CSV の state 列） |
-| REQ-10 依存ルール | — | AT-01、02、静的検査 |
-| REQ-11 CSV 出力 | — | ST-07 |
+仕様ごとに、実装している関数と検証しているテストを示す。アーキテクチャテスト（AT）とシミュレーションテスト（ST）は、USDM の検証方法（レビュー・確認 / テスト）として数える。
+
+<!-- usdm:spec-trace:c:start -->
+| 要求 | 仕様 | 実装 | 検証 | 判定 |
+|---|---|---|---|---|
+| REQ-CMD-01-01 | SPEC-CMD-001 起動直後の状態は STOP とし、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V とする | `app_init`, `vf_init` | UT-APP-01, UT-MW-01 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-002 STOP 中に運転指令（目標周波数）を受けたら、次の制御周期で RUN に遷移する | `app_start`, `app_tick`, `vf_set_target` | UT-APP-03, UT-APP-07 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-003 STOP から RUN に遷移した制御周期のうちに、加減速ランプの計算と出力指令まで実行する | `app_handle_run`, `app_tick` | UT-APP-03 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-004 運転指令がない間は STOP を維持し、PWM 出力を指令しない | `app_tick` | UT-APP-02 | ✅ |
+| REQ-CMD-01-02 | SPEC-CMD-005 停止指令を受けたら目標周波数を 0 Hz とし、RUN のまま減速する | `app_stop`, `vf_set_target` | UT-APP-06 | ✅ |
+| REQ-CMD-01-02 | SPEC-CMD-006 停止指令後に出力周波数が 0 Hz 以下になった制御周期で STOP に遷移し、ゲートを遮断して出力電圧を 0 V とする | `app_handle_run`, `app_shutdown_output` | UT-APP-06, UT-APP-07 | ✅ |
+| REQ-CMD-02 | SPEC-CMD-007 状態・出力周波数 [Hz]・出力電圧指令 [V]・直近の計測電流 [A] を取得できる | `app_get_current_a`, `app_get_freq_hz`, `app_get_state`, `app_get_voltage_v`, `vf_get_freq_hz` | UT-APP-03, UT-APP-05 | ✅ |
+| REQ-CMD-02 | SPEC-CMD-008 状態名は STOP・RUN・FAULT の文字列で表す | `app_state_name` | UT-APP-14 | ✅ |
+| REQ-CMD-02 | SPEC-CMD-009 範囲外の状態値に対しては状態名として UNKNOWN を返す | `app_state_name` | UT-APP-14 | ✅ |
+| REQ-VF-01 | SPEC-VF-001 出力電圧を v_per_hz × 出力周波数 とする | `vf_calc_voltage` | UT-MW-09 | ✅ |
+| REQ-VF-01 | SPEC-VF-002 出力電圧の上限を max_voltage_v とする（上限を超える周波数では max_voltage_v に固定する） | `vf_calc_voltage` | UT-APP-04, UT-MW-10 | ✅ |
+| REQ-VF-01 | SPEC-VF-003 出力電圧の下限を 0 V とする（負の周波数が与えられても負の電圧を指令しない） | `vf_calc_voltage` | UT-MW-11 | ✅ |
+| REQ-VF-01 | SPEC-VF-004 RUN 中は、算出した出力電圧と出力周波数を制御周期ごとに PWM へ指令する | `app_handle_run` | UT-APP-03, UT-APP-04 | ✅ |
+| REQ-VF-02 | SPEC-VF-005 出力周波数が目標より低いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ増やす | `vf_ramp_step` | UT-APP-04, UT-MW-02, UT-MW-04 | ✅ |
+| REQ-VF-02 | SPEC-VF-006 出力周波数が目標より高いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ減らす | `vf_ramp_step` | UT-MW-05 | ✅ |
+| REQ-VF-02 | SPEC-VF-007 加減速の結果が目標を行き過ぎる場合は、出力周波数を目標周波数に一致させる | `vf_ramp_step` | UT-MW-03, UT-MW-04, UT-MW-06 | ✅ |
+| REQ-VF-02 | SPEC-VF-008 出力周波数が目標と一致しているときは出力周波数を変えない | `vf_ramp_step` | UT-MW-07 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-001 出力電流を制御周期ごとに（状態によらず）計測する | `app_tick` | UT-APP-05 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-002 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | `vf_is_overcurrent` | UT-APP-09, UT-MW-12, UT-MW-13, UT-MW-14 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流を検出した制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `app_shutdown_output`, `app_tick` | UT-APP-08, UT-APP-09, UT-APP-10 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流を検出した制御周期には PWM 出力を指令しない | `app_tick` | UT-APP-08 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `app_tick`, `vf_reset` | UT-APP-08, UT-MW-08 | ✅ |
+| REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `app_start` | UT-APP-11 | ✅ |
+| REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `app_tick` | UT-APP-11 | ✅ |
+| REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `app_reset_fault` | UT-APP-12, UT-APP-13 | ✅ |
+| REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断）経由に限る | `HalInverter`, `sim_motor_as_hal` | テスト | ✅ |
+| REQ-ARCH-02 | SPEC-ARCH-002 層の依存方向を app → middleware、app → hal、driver → hal に限り、違反はビルドエラーにする | `CMakeLists.txt` | レビュー・確認 | ✅ |
+| REQ-ARCH-02 | SPEC-ARCH-003 上位 3 層（app・middleware・hal）は OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std） | — | check_layer_includes.cmake | ✅ |
+| REQ-SIM-01 | SPEC-SIM-001 模擬モータを RL 一次遅れ回路とし、i ← i + dt × (V − R·i) / L で積分する。ゲート遮断中は V = 0 とする | `sim_gate_shutdown`, `sim_motor_step` | テスト | ✅ |
+| REQ-SIM-01 | SPEC-SIM-002 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する | `main`, `sim_motor_set_resistance` | テスト | ✅ |
+| REQ-SIM-02 | SPEC-SIM-003 結果を CSV（time_s,state,freq_hz,voltage_v,current_a）で標準出力に出す。時刻・周波数・電圧は小数 2 桁、電流は小数 3 桁とする | `main` | テスト | ✅ |
+| REQ-SIM-02 | SPEC-SIM-004 C 版と Rust 版の CSV は、同じシナリオでバイト単位で一致する | — | テスト | ✅ |
+
+全実装の対応と XDDP 形式のマトリクスは [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` とソースのタグから自動生成している。
+<!-- usdm:spec-trace:c:end -->
 
 ## 8. 実行環境と手順
 
@@ -283,7 +320,7 @@ just cov     # build-cov/html/index.html にカバレッジレポートを出力
 
 ### テストコードのコメント
 
-各テストには、本書と同じ項目（ケース ID・目的・要求 / 技法・前提・手順・期待値）を Doxygen コメント（`@test`）で書いている。
+各テストには、本書と同じ項目（ケース ID・目的・技法・前提・手順・期待値・検証する仕様）を Doxygen コメント（`@test`）で書いている。
 `just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 28 件のテストが一覧になる。
 各テストのページには、そのテストが呼び出す製品コードの関数も表示される（`REFERENCES_RELATION`）。
 GoogleTest の `TEST_F` / `TEST` マクロは、Doxyfile の `PREDEFINED` 設定で通常の関数として解釈させている。
