@@ -1,14 +1,14 @@
 # プロジェクト進捗メトリクス設定（scripts/generate_charts.py が読み込む）
 #
-# 注意: metrics/history.csv の初期データはローカル動作確認用のダミーです。
-#       実運用を始めるときはヘッダ行だけ残して中身を消し、下の期間を実際の計画に合わせてください。
+# 実運用: GitHub Projects「embedded-dx-starter 開発ロードマップ」（https://github.com/users/aztechaz357/projects/11）
+#         2026-12-14 にダミーデータを消して実データの収集を始めた。
 
 # 計画期間（この期間で理想線とスケジュール経過率を計算する）
-start_date: 2026-12-01
-target_date: 2026-12-20        # 20 日間（start_date と同日を 1 日目として数える）
+start_date: 2026-12-13
+target_date: 2027-02-19        # v0.4.0（実機対応）の完了予定日。start_date と同日を 1 日目として数える
 
 # プロジェクトバッファ（遅延をここまで吸収できる日数。フィーバーチャートの 100% に相当）
-project_buffer_days: 5
+project_buffer_days: 10
 
 # GitHub Projects v2 のステータス列名 → history.csv の列への対応
 # Projects 側の列名が異なる場合はここを書き換える（大文字小文字は区別しない）

@@ -35,6 +35,12 @@
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 24px; }
     .card h2 { margin: 0 0 4px; font-size: 1.15rem; }
     .card p { margin: 0 0 14px; color: var(--muted); font-size: .95rem; }
+    html { scroll-behavior: smooth; }
+    nav.toc ol { margin: 0; padding-left: 1.4em; columns: 2; column-gap: 32px; }
+    nav.toc li { margin: 2px 0; break-inside: avoid; }
+    nav.toc a, .card a.more { color: var(--accent); }
+    @media (max-width: 720px) { nav.toc ol { columns: 1; } }
+    .card { scroll-margin-top: 16px; }
     .card img { width: 100%; height: auto; border-radius: 6px; background: #fff; display: block; }
     ul.layers { margin: 0; padding-left: 1.2em; color: var(--muted); }
     ul.layers code { color: var(--text); }
@@ -52,16 +58,25 @@
     <a class="btn" href="design/">📐 アーキテクチャ設計書・テスト設計書</a>
     <a class="btn" href="../spec/">📋 要求仕様書（USDM）・トレーサビリティ（C・Rust 共通）</a>
     <a class="btn" href="coverage/index.html">✅ カバレッジレポート（cargo-llvm-cov）を見る</a>
+    <a class="btn" href="../progress/">📈 進捗（C・Rust 共通）</a>
     <a class="btn" href="../">⚙️ C 言語版へ</a>
   </div>
 
-  <section class="card">
+  <nav class="card toc" aria-label="目次">
+    <h2>目次</h2>
+    <ol>
+      <li><a href="#waveform">最新シミュレーション波形（過電流トリップ検証）</a></li>
+      <li><a href="#architecture">アーキテクチャ（Cargo Workspace）</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="waveform">
     <h2>最新シミュレーション波形（過電流トリップ検証）</h2>
     <p>0.1 s で 50 Hz 運転開始 → 1.5 s で負荷抵抗を 20 Ω → 5 Ω に急減 → 15 A 超過で FAULT ＆ ゲート遮断（C 言語版と CSV が完全一致）</p>
     <a href="metrics/waveform.png"><img src="metrics/waveform.png" alt="Inverter simulation waveform (Rust): frequency, voltage and current with overcurrent trip"></a>
   </section>
 
-  <section class="card">
+  <section class="card" id="architecture">
     <h2>アーキテクチャ（Cargo Workspace）</h2>
     <ul class="layers">
       <li><code>inv_app</code>（01_app, no_std）状態遷移・制御ループ統括。<code>InverterApp&lt;H: HalInverter&gt;</code> による静的ディスパッチ DI</li>

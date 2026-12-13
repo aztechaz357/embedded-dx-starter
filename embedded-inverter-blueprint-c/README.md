@@ -148,13 +148,19 @@ GitHub Projects (v2) のステータス件数（Todo / In Progress / In Review /
 （Pages のトップページと [docs/metrics/item-progress.md](docs/metrics/item-progress.md) にも同じ表が出ます）。
 
 <!-- item-progress:start -->
-**基準日: 2026-12-13（朝の時点）**　※ デモデータ
+**基準日: 2026-12-14（朝の時点）**
 
 | No. | アイテム | 担当者 | 開始日 | 完了予定日 | 累計 計画 | 累計 実績 | 差 | 日次 計画 | 日次 実績 | 次の1日で必要 | 週次 計画 | 週次 実績 | 次の1週で必要 | Action |
 |---:|---|---|---|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---|
-| 1 | #1 過電流フィルタ（連続 N 回超過でトリップ） | @aztechaz357 | 2026-12-01 | 2026-12-18 | 64.3% | 55.0% | 🟡 -9.3 | +7.1 | +7.0 | +9.3 | +35.7 | +25.0 | +37.9 | - |
-| 2 | #2 実機ドライバ層（STM32 HAL）の追加 | @aztechaz357 | 2026-12-03 | 2026-12-25 | 41.2% | 20.0% | 🔴 -21.2 | +5.9 | +5.0 | +21.2 | +29.4 | +14.0 | +44.7 | 12/15 に設計レビューを前倒しして手戻りを防ぐ |
-| 3 | #3 CI に MISRA-C チェックを追加 | - | 2026-12-08 | 2026-12-17 | 50.0% | 55.0% | 🟢 +5.0 | +12.5 | +25.0 | +0.0 | +50.0 | - | +45.0 | - |
+| 1 | [#1](https://github.com/aztechaz357/embedded-dx-starter/issues/1) C 版インバータ模擬ソフトウェア（4 層アーキテクチャ） | @aztechaz357 | 2026-12-13 | 2026-12-13 | 100.0% | 100.0% | 🟢 +0.0 | +0.0 | - | +0.0 | +0.0 | - | +0.0 | - |
+| 2 | [#6](https://github.com/aztechaz357/embedded-dx-starter/issues/6) Rust 版（C 版と CSV 完全一致） | @aztechaz357 | 2026-12-13 | 2026-12-13 | 100.0% | 100.0% | 🟢 +0.0 | +0.0 | - | +0.0 | +0.0 | - | +0.0 | - |
+| 3 | [#10](https://github.com/aztechaz357/embedded-dx-starter/issues/10) アーキテクチャ設計書・テスト設計書 | @aztechaz357 | 2026-12-14 | 2026-12-14 | 0.0% | 100.0% | 🟢 +100.0 | +0.0 | - | +0.0 | +0.0 | - | +0.0 | - |
+| 4 | [#14](https://github.com/aztechaz357/embedded-dx-starter/issues/14) 要求仕様（USDM）とトレーサビリティの自動生成 | @aztechaz357 | 2026-12-14 | 2026-12-14 | 0.0% | 100.0% | 🟢 +100.0 | +0.0 | - | +0.0 | +0.0 | - | +0.0 | - |
+| 5 | [#18](https://github.com/aztechaz357/embedded-dx-starter/issues/18) テストの拡充（テスト設計書 9 章の追加候補） | @aztechaz357 | 2026-12-15 | 2026-12-18 | 0.0% | 0.0% | 🟢 +0.0 | +0.0 | - | +0.0 | +0.0 | - | +100.0 | - |
+| 6 | [#24](https://github.com/aztechaz357/embedded-dx-starter/issues/24) 過電流フィルタ（連続 N 回超過でトリップ） | @aztechaz357 | 2026-12-21 | 2026-12-25 | 0.0% | 0.0% | 🟢 +0.0 | +0.0 | - | +0.0 | +0.0 | - | +0.0 | - |
+| 7 | [#29](https://github.com/aztechaz357/embedded-dx-starter/issues/29) CI に MISRA-C チェックを追加 | @aztechaz357 | 2026-12-24 | 2026-12-28 | 0.0% | 0.0% | 🟢 +0.0 | +0.0 | - | +0.0 | +0.0 | - | +0.0 | - |
+| 8 | [#32](https://github.com/aztechaz357/embedded-dx-starter/issues/32) ベクトル制御の追加 | @aztechaz357 | 2027-01-04 | 2027-01-29 | 0.0% | 0.0% | 🟢 +0.0 | +0.0 | - | +0.0 | +0.0 | - | +0.0 | - |
+| 9 | [#39](https://github.com/aztechaz357/embedded-dx-starter/issues/39) 実機ドライバ層（STM32）の追加 | @aztechaz357 | 2027-02-01 | 2027-02-19 | 0.0% | 0.0% | 🟢 +0.0 | +0.0 | - | +0.0 | +0.0 | - | +0.0 | - |
 
 差: 🟢 計画どおりか先行 / 🟡 10 ポイント未満の遅れ / 🔴 10 ポイント以上の遅れ。計画は営業日（土日・祝日・設定した休日を除く）で計算。日次・週次の実績は前の営業日（5 営業日前）の記録があるときに出ます。
 <!-- item-progress:end -->
@@ -184,9 +190,8 @@ GitHub Projects (v2) のステータス件数（Todo / In Progress / In Review /
 
 </details>
 
-> 現在の `metrics/history.csv`・`metrics/items.json`・`metrics/item_history.csv` は動作確認用のダミーデータです
-> （20 日計画・途中でスコープ +4、親 Issue 3 件）。実運用を始めるときは `history.csv` と `item_history.csv` をヘッダ行だけにし、
-> `metrics/config.yaml` の期間を実際の計画に合わせてください（`items.json` は初回の収集で実データに置き換わります）。
+> 2026-12-14 にダミーデータを消し、[GitHub Projects「embedded-dx-starter 開発ロードマップ」](https://github.com/users/aztechaz357/projects/11) の実データで収集を始めました。
+> 表とチャートは GitHub Pages の [進捗ページ](https://aztechaz357.github.io/embedded-dx-starter/progress/) でも確認できます。
 
 ## イシュー駆動開発と GitHub 連携
 

@@ -23,7 +23,21 @@
     nav a.active { background:var(--accent); border-color:var(--accent); color:#fff; }
     nav a.xlsx { font-weight:400; }
     nav .home { margin-left:auto; border:none; color:var(--muted); font-weight:400; }
-    main { max-width:1080px; margin:0 auto; padding:24px 20px 64px; }
+    main { max-width:1400px; margin:0 auto; padding:24px 20px 64px; display:grid; grid-template-columns:260px minmax(0,1fr); gap:20px; align-items:start; }
+    /* 目次（見出しから自動生成）。広い画面では左の列に固定、狭い画面では本文の上に折りたたみで出す */
+    aside.toc { position:sticky; top:64px; max-height:calc(100vh - 84px); overflow:auto; background:var(--card);
+      border:1px solid var(--border); border-radius:12px; padding:12px 14px; font-size:.85rem; line-height:1.5; }
+    aside.toc summary { font-weight:700; cursor:pointer; margin-bottom:6px; }
+    aside.toc ol { list-style:none; margin:0; padding:0; }
+    aside.toc li.h3 { padding-left:1em; font-size:.8rem; }
+    aside.toc a { display:block; padding:3px 6px; border-radius:4px; color:var(--muted); text-decoration:none; }
+    aside.toc a:hover { color:var(--text); background:var(--code); }
+    aside.toc a.current { color:var(--accent); background:var(--code); font-weight:600; }
+    h2, h3 { scroll-margin-top:64px; }
+    @media (max-width:1000px) {
+      main { grid-template-columns:minmax(0,1fr); }
+      aside.toc { position:static; max-height:none; }
+    }
     article { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:8px 32px 32px; }
     h1 { font-size:1.6rem; } h2 { margin-top:2.2em; padding-bottom:.3em; border-bottom:1px solid var(--border); font-size:1.3rem; }
     h3 { margin-top:1.6em; font-size:1.08rem; }
@@ -46,7 +60,10 @@
     <a class="xlsx" href="usdm.xlsx" download>⬇ Excel</a>
     <a class="home" href="../">← トップへ戻る</a>
   </nav>
-  <main><article id="content"><p>読み込み中…</p></article></main>
+  <main>
+    <aside class="toc" aria-label="目次"><details open><summary>目次</summary><ol id="toc"></ol></details></aside>
+    <article id="content"><p>読み込み中…</p></article>
+  </main>
 
   <script type="module">
     import { marked } from "https://cdn.jsdelivr.net/npm/marked@15/lib/marked.esm.js";
@@ -76,8 +93,31 @@
         else if (!/^(https?:|#|\?)/.test(href)) a.href = new URL(href, repoDocBase).href;
       });
 
-      // 見出しにアンカーを付ける
-      el.querySelectorAll("h2, h3").forEach(h => { h.id = h.textContent.trim().replace(/\s+/g, "-"); });
+      // 見出しにアンカーを付け、目次を作る
+      const toc = document.getElementById("toc");
+      const heads = [...el.querySelectorAll("h2, h3")];
+      heads.forEach(h => {
+        h.id = h.textContent.trim().replace(/\s+/g, "-");
+        const li = document.createElement("li");
+        li.className = h.tagName.toLowerCase();
+        const a = document.createElement("a");
+        a.href = `#${encodeURIComponent(h.id)}`;
+        a.textContent = h.textContent.trim();
+        a.dataset.target = h.id;
+        li.append(a);
+        toc.append(li);
+      });
+      if (window.matchMedia("(max-width:1000px)").matches) toc.parentElement.open = false;
+      // 表示中の節を目次で強調する
+      const links = new Map([...toc.querySelectorAll("a")].map(a => [a.dataset.target, a]));
+      const visible = new Set();
+      const io = new IntersectionObserver(entries => {
+        entries.forEach(e => e.isIntersecting ? visible.add(e.target.id) : visible.delete(e.target.id));
+        const cur = heads.find(h => visible.has(h.id));
+        if (!cur) return;
+        links.forEach(a => a.classList.toggle("current", a.dataset.target === cur.id));
+      }, { rootMargin: "-64px 0px -60% 0px" });
+      heads.forEach(h => io.observe(h));
 
       el.querySelectorAll("pre code.language-mermaid").forEach(code => {
         const div = document.createElement("div");
@@ -87,6 +127,8 @@
       });
       mermaid.initialize({ startOnLoad: false, theme: "default", securityLevel: "strict" });
       await mermaid.run({ querySelector: "div.mermaid" });
+      // 本文は後から読み込むので、URL の #見出し へは描画後に移動する
+      if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
     } catch (e) {
       el.innerHTML = `<p class="error">${e.message}</p>`;
     }

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>進捗 — embedded-dx-starter</title>
+  <!--
+    アイテム別の進捗とプロジェクト進捗ダッシュボードのページ（GitHub Pages の /progress/）。
+    表とチャートは daily-metrics ワークフロー（scripts/generate_charts.py）が毎朝 JST 08:00 に ../metrics/ へ出力する。
+  -->
+  <style>
+    :root {
+      --bg: #f7f8fa; --card: #ffffff; --text: #1d2330; --muted: #5b6577;
+      --border: #e2e6ee; --accent: #2457d6; --accent-text: #ffffff;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #12151b; --card: #1b2029; --text: #e6e9ef; --muted: #9aa3b2;
+        --border: #2b3240; --accent: #5b8cff; --accent-text: #0d1117;
+      }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+      line-height: 1.6;
+    }
+    main { max-width: 1240px; margin: 0 auto; padding: 32px 20px 56px; }
+    .crumb { margin: 0 0 8px; font-size: .9rem; }
+    .crumb a, a { color: var(--accent); }
+    h1 { margin: 0 0 4px; font-size: 1.8rem; }
+    .lead { margin: 0 0 20px; color: var(--muted); }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 20px; margin-bottom: 24px; scroll-margin-top: 16px;
+    }
+    .card h2 { margin: 0 0 4px; font-size: 1.15rem; }
+    .card > p { margin: 0 0 14px; color: var(--muted); font-size: .95rem; }
+    nav.toc ol { margin: 0; padding-left: 1.4em; columns: 2; column-gap: 32px; }
+    nav.toc li { margin: 2px 0; break-inside: avoid; }
+    @media (max-width: 720px) { nav.toc ol { columns: 1; } }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+    figure { margin: 0; }
+    figure img { width: 100%; height: auto; border-radius: 6px; background: #fff; display: block; }
+    figcaption { font-size: .85rem; color: var(--muted); margin-top: 4px; }
+    .table-wrap { overflow-x: auto; }
+    table.items { border-collapse: collapse; width: 100%; font-size: .85rem; white-space: nowrap; }
+    table.items th, table.items td { border: 1px solid var(--border); padding: 6px 8px; }
+    table.items th { background: var(--bg); font-weight: 600; text-align: center; }
+    table.items td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    table.items td:nth-child(2), table.items td:last-child { white-space: normal; min-width: 12em; }
+    p.asof { margin: 0 0 8px; font-weight: 600; }
+    p.legend { margin: 8px 0 0; font-size: .8rem; color: var(--muted); }
+    span.demo { background: #f2c14e; color: #1d2330; border-radius: 4px; padding: 1px 6px; font-size: .8rem; }
+    table.help { border-collapse: collapse; width: 100%; font-size: .88rem; }
+    table.help th, table.help td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+    table.help th { background: var(--bg); }
+    ul.notes { margin: 12px 0 0; padding-left: 1.2em; color: var(--muted); font-size: .9rem; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; margin: 4px 8px 4px 0;
+      border-radius: 8px; border: 1px solid var(--border); background: var(--card);
+      color: var(--text); text-decoration: none; font-weight: 600;
+    }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+    footer { color: var(--muted); font-size: .85rem; }
+  </style>
+</head>
+<body>
+<main>
+  <p class="crumb"><a href="../">← トップへ戻る</a></p>
+  <h1>進捗（アイテム別・ダッシュボード）</h1>
+  <p class="lead">GitHub Projects「embedded-dx-starter 開発ロードマップ」から、毎朝 JST 08:00 に自動で集計しています。</p>
+
+  <nav class="card toc" aria-label="目次">
+    <h2>目次</h2>
+    <ol>
+      <li><a href="#items">アイテム別の進捗（今日・今週どれだけ進めればよいか）</a></li>
+      <li><a href="#howto">表の見方</a></li>
+      <li><a href="#dashboard">プロジェクト進捗ダッシュボード</a></li>
+      <li><a href="#project">GitHub Projects とイシュー</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="items">
+    <h2>1. アイテム別の進捗（今日・今週どれだけ進めればよいか）</h2>
+    <p>親 Issue ごとの営業日ベースの計画と実績。「次の1日で必要」が今日の目標、「次の1週で必要」が今週の目標です。</p>
+    <div id="item-progress">読み込み中…</div>
+  </section>
+
+  <section class="card" id="howto">
+    <h2>2. 表の見方</h2>
+    <p>親 Issue の進捗率は、末端のサブ Issue の「完了した見積 ÷ 全体の見積」です（見積が無ければ件数。親 Issue が完了していれば 100%）。</p>
+    <table class="help">
+      <thead><tr><th>区分</th><th>列</th><th>意味</th></tr></thead>
+      <tbody>
+        <tr><td></td><td>アイテム / 担当者 / 開始日 / 完了予定日</td><td>親 Issue の情報（Project の「開始日」「完了予定日」フィールド）</td></tr>
+        <tr><td rowspan="3"><b>累計</b></td><td>計画</td><td>開始日〜完了予定日の営業日に直線で計画を引いたとき、今日の朝に到達しているべき進捗率</td></tr>
+        <tr><td>実績</td><td>今の進捗率</td></tr>
+        <tr><td>差</td><td>実績 − 計画。🟢 計画どおりか先行 / 🟡 10 ポイント未満の遅れ / 🔴 10 ポイント以上の遅れ</td></tr>
+        <tr><td rowspan="3"><b>日次</b></td><td>計画</td><td>計画線の 1 営業日分の伸び（例: 20 営業日なら +5.0）</td></tr>
+        <tr><td>実績</td><td>前の営業日からの伸び</td></tr>
+        <tr><td>次の1日で必要</td><td>次の 1 営業日で計画線に追いつくのに必要な伸び</td></tr>
+        <tr><td><b>週次</b></td><td>計画 / 実績 / 次の1週で必要</td><td>日次と同じ計算を 5 営業日で行ったもの</td></tr>
+        <tr><td></td><td>Action</td><td>遅れへの対策（親 Issue の「Action」フィールド）</td></tr>
+      </tbody>
+    </table>
+    <ul class="notes">
+      <li>営業日は土日・日本の祝日・会社独自の休日（<code>metrics/config.yaml</code>）を除いて数えます。</li>
+      <li>日次・週次の実績は、前の営業日（5 営業日前）の記録が残っているときに表示されます。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="dashboard">
+    <h2>3. プロジェクト進捗ダッシュボード</h2>
+    <p>Project のステータス件数（Todo / In Progress / In Review / Done）を毎日記録して描いています。画像をクリックすると拡大します。</p>
+    <div class="grid">
+      <figure><a href="../metrics/burndown.png"><img src="../metrics/burndown.png" alt="Burndown chart"></a>
+        <figcaption><b>バーンダウン</b>: 残りの件数と理想線。線より上なら遅れ</figcaption></figure>
+      <figure><a href="../metrics/burnup.png"><img src="../metrics/burnup.png" alt="Burnup chart"></a>
+        <figcaption><b>バーンアップ</b>: 完了した件数と全体の件数（スコープの増減がわかる）</figcaption></figure>
+      <figure><a href="../metrics/cfd.png"><img src="../metrics/cfd.png" alt="Cumulative flow diagram"></a>
+        <figcaption><b>累積フロー図（CFD）</b>: ステータスごとの件数の推移。帯が太ると滞留</figcaption></figure>
+      <figure><a href="../metrics/fever.png"><img src="../metrics/fever.png" alt="Fever chart"></a>
+        <figcaption><b>フィーバーチャート</b>: 進捗率とバッファ消費率。赤の領域なら対策が必要</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="card" id="project">
+    <h2>4. GitHub Projects とイシュー</h2>
+    <p>親 Issue（<code>epic</code> ラベル）に開始日・完了予定日を、サブ Issue に見積 (人日) を入れると、翌朝この表に反映されます。</p>
+    <a class="btn primary" href="https://github.com/users/aztechaz357/projects/11/views/4">📋 親 Issue の進捗（Project）</a>
+    <a class="btn" href="https://github.com/users/aztechaz357/projects/11/views/2">ボード</a>
+    <a class="btn" href="https://github.com/users/aztechaz357/projects/11/views/3">ロードマップ</a>
+    <a class="btn" href="https://github.com/aztechaz357/embedded-dx-starter/milestones">マイルストーン</a>
+  </section>
+
+  <footer>毎朝の daily-metrics ワークフローで自動更新されています。 <a href="../">トップへ戻る</a></footer>
+</main>
+<script>
+  // 毎朝の daily-metrics が生成する表（metrics/item-progress.html）を読み込む
+  fetch("../metrics/item-progress.html", { cache: "no-cache" })
+    .then((r) => (r.ok ? r.text() : Promise.reject(r.status)))
+    .then((html) => { document.getElementById("item-progress").innerHTML = html; })
+    .catch(() => { document.getElementById("item-progress").textContent = "表はまだ生成されていません。"; });
+</script>
+</body>
+</html>

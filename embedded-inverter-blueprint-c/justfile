@@ -79,6 +79,8 @@ site:
     cmake -E make_directory _site/design
     cmake -E copy docs/site/design.html _site/design/index.html
     cmake -E copy docs/design/architecture-design.md docs/design/test-design.md _site/design
+    cmake -E make_directory _site/progress
+    cmake -E copy docs/site/progress.html _site/progress/index.html
 
 # fmt-check → lint → test → cov → wave → docs を一括実行
 all: fmt-check lint test cov wave docs

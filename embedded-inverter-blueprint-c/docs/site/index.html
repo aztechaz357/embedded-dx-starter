@@ -53,6 +53,12 @@
     span.demo { background: #f2c14e; color: #1d2330; border-radius: 4px; padding: 1px 6px; font-size: .8rem; }
     ul.layers { margin: 0; padding-left: 1.2em; color: var(--muted); }
     ul.layers code { color: var(--text); }
+    html { scroll-behavior: smooth; }
+    .card { scroll-margin-top: 16px; }
+    nav.toc ol { margin: 0; padding-left: 1.4em; columns: 2; column-gap: 32px; }
+    nav.toc li { margin: 2px 0; break-inside: avoid; }
+    nav.toc a, .card a.more { color: var(--accent); }
+    @media (max-width: 720px) { nav.toc ol { columns: 1; } }
     footer { color: var(--muted); font-size: .85rem; margin-top: 8px; }
   </style>
 </head>
@@ -65,23 +71,35 @@
     <a class="btn primary" href="docs/index.html">📘 設計書を見る</a>
     <a class="btn" href="design/">📐 アーキテクチャ設計書・テスト設計書</a>
     <a class="btn" href="spec/">📋 要求仕様書（USDM）・トレーサビリティ</a>
+    <a class="btn" href="progress/">📈 進捗（アイテム別・ダッシュボード）</a>
     <a class="btn" href="coverage/index.html">✅ カバレッジレポートを見る</a>
     <a class="btn" href="rs/">🦀 Rust 版を見る</a>
   </div>
 
-  <section class="card">
+  <nav class="card toc" aria-label="目次">
+    <h2>目次</h2>
+    <ol>
+      <li><a href="#waveform">最新シミュレーション波形（過電流トリップ検証）</a></li>
+      <li><a href="#items">アイテム別の進捗（今日・今週どれだけ進めればよいか）</a></li>
+      <li><a href="#dashboard">プロジェクト進捗ダッシュボード</a></li>
+      <li><a href="#architecture">アーキテクチャ</a></li>
+      <li><a href="#pages">ページ一覧</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="waveform">
     <h2>最新シミュレーション波形（過電流トリップ検証）</h2>
     <p>0.1 s で 50 Hz 運転開始 → 1.5 s で負荷抵抗を 20 Ω → 5 Ω に急減 → 15 A 超過で FAULT ＆ ゲート遮断</p>
     <a href="metrics/waveform.png"><img src="metrics/waveform.png" alt="Inverter simulation waveform: frequency, voltage and current with overcurrent trip"></a>
   </section>
 
-  <section class="card">
+  <section class="card" id="items">
     <h2>アイテム別の進捗（今日・今週どれだけ進めればよいか）</h2>
-    <p>親 Issue ごとの営業日ベースの計画と実績。「次の1日で必要」が今日の目標です。</p>
+    <p>親 Issue ごとの営業日ベースの計画と実績。「次の1日で必要」が今日の目標です。表の見方は<a class="more" href="progress/#howto">進捗ページ</a>にあります。</p>
     <div id="item-progress">読み込み中…</div>
   </section>
 
-  <section class="card">
+  <section class="card" id="dashboard">
     <h2>プロジェクト進捗ダッシュボード</h2>
     <p>GitHub Projects のステータス件数を毎日 JST 08:00 に収集して自動更新しています。</p>
     <div class="grid">
@@ -92,13 +110,26 @@
     </div>
   </section>
 
-  <section class="card">
+  <section class="card" id="architecture">
     <h2>アーキテクチャ</h2>
     <ul class="layers">
       <li><code>01_app</code> 状態遷移（STOP / RUN / FAULT）・制御ループ統括</li>
       <li><code>02_middleware</code> 加減速ランプ・V/f 一定制御・過電流判定（純粋ロジック）</li>
       <li><code>03_hal</code> ハードウェア抽象化インタフェース（関数ポインタ + ctx）</li>
       <li><code>04_driver/sim</code> RL 一次遅れ模擬モータ（PC 用ドライバ）</li>
+    </ul>
+  </section>
+
+  <section class="card" id="pages">
+    <h2>ページ一覧</h2>
+    <ul class="layers">
+      <li><a class="more" href="docs/index.html">設計書（Doxygen）</a> — API・構造図・呼び出しグラフ・テスト一覧・仕様トレース</li>
+      <li><a class="more" href="design/">アーキテクチャ設計書・テスト設計書</a> — Mermaid の図、テストケース、トレーサビリティ</li>
+      <li><a class="more" href="spec/">要求仕様書（USDM）・仕様書・トレーサビリティマトリクス</a> — C・Rust 共通。Excel もダウンロードできる</li>
+      <li><a class="more" href="progress/">進捗（アイテム別・ダッシュボード）</a> — 今日・今週の目標、バーンダウンなど 4 種のチャート</li>
+      <li><a class="more" href="coverage/index.html">カバレッジレポート（gcovr）</a></li>
+      <li><a class="more" href="rs/">Rust 版</a> — cargo doc・カバレッジ・設計書</li>
+      <li><a class="more" href="https://github.com/users/aztechaz357/projects/11">GitHub Projects「embedded-dx-starter 開発ロードマップ」</a></li>
     </ul>
   </section>
 

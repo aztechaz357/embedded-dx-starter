@@ -1,8 +1,113 @@
 {
-  "demo": true,
+  "demo": false,
   "items": [
-    {"ref": "demo/embedded-dx-starter#1", "title": "過電流フィルタ（連続 N 回超過でトリップ）", "url": "", "assignees": ["aztechaz357"], "start": "2026-12-01", "due": "2026-12-18", "action": "", "actual": 55.0},
-    {"ref": "demo/embedded-dx-starter#2", "title": "実機ドライバ層（STM32 HAL）の追加", "url": "", "assignees": ["aztechaz357"], "start": "2026-12-03", "due": "2026-12-25", "action": "12/15 に設計レビューを前倒しして手戻りを防ぐ", "actual": 20.0},
-    {"ref": "demo/embedded-dx-starter#3", "title": "CI に MISRA-C チェックを追加", "url": "", "assignees": [], "start": "2026-12-08", "due": "2026-12-17", "action": "", "actual": 55.0}
+    {
+      "ref": "aztechaz357/embedded-dx-starter#1",
+      "title": "C 版インバータ模擬ソフトウェア（4 層アーキテクチャ）",
+      "url": "https://github.com/aztechaz357/embedded-dx-starter/issues/1",
+      "assignees": [
+        "aztechaz357"
+      ],
+      "start": "2026-12-13",
+      "due": "2026-12-13",
+      "action": "",
+      "actual": 100.0
+    },
+    {
+      "ref": "aztechaz357/embedded-dx-starter#6",
+      "title": "Rust 版（C 版と CSV 完全一致）",
+      "url": "https://github.com/aztechaz357/embedded-dx-starter/issues/6",
+      "assignees": [
+        "aztechaz357"
+      ],
+      "start": "2026-12-13",
+      "due": "2026-12-13",
+      "action": "",
+      "actual": 100.0
+    },
+    {
+      "ref": "aztechaz357/embedded-dx-starter#10",
+      "title": "アーキテクチャ設計書・テスト設計書",
+      "url": "https://github.com/aztechaz357/embedded-dx-starter/issues/10",
+      "assignees": [
+        "aztechaz357"
+      ],
+      "start": "2026-12-14",
+      "due": "2026-12-14",
+      "action": "",
+      "actual": 100.0
+    },
+    {
+      "ref": "aztechaz357/embedded-dx-starter#14",
+      "title": "要求仕様（USDM）とトレーサビリティの自動生成",
+      "url": "https://github.com/aztechaz357/embedded-dx-starter/issues/14",
+      "assignees": [
+        "aztechaz357"
+      ],
+      "start": "2026-12-14",
+      "due": "2026-12-14",
+      "action": "",
+      "actual": 100.0
+    },
+    {
+      "ref": "aztechaz357/embedded-dx-starter#18",
+      "title": "テストの拡充（テスト設計書 9 章の追加候補）",
+      "url": "https://github.com/aztechaz357/embedded-dx-starter/issues/18",
+      "assignees": [
+        "aztechaz357"
+      ],
+      "start": "2026-12-15",
+      "due": "2026-12-18",
+      "action": "",
+      "actual": 0.0
+    },
+    {
+      "ref": "aztechaz357/embedded-dx-starter#24",
+      "title": "過電流フィルタ（連続 N 回超過でトリップ）",
+      "url": "https://github.com/aztechaz357/embedded-dx-starter/issues/24",
+      "assignees": [
+        "aztechaz357"
+      ],
+      "start": "2026-12-21",
+      "due": "2026-12-25",
+      "action": "",
+      "actual": 0.0
+    },
+    {
+      "ref": "aztechaz357/embedded-dx-starter#29",
+      "title": "CI に MISRA-C チェックを追加",
+      "url": "https://github.com/aztechaz357/embedded-dx-starter/issues/29",
+      "assignees": [
+        "aztechaz357"
+      ],
+      "start": "2026-12-24",
+      "due": "2026-12-28",
+      "action": "",
+      "actual": 0.0
+    },
+    {
+      "ref": "aztechaz357/embedded-dx-starter#32",
+      "title": "ベクトル制御の追加",
+      "url": "https://github.com/aztechaz357/embedded-dx-starter/issues/32",
+      "assignees": [
+        "aztechaz357"
+      ],
+      "start": "2027-01-04",
+      "due": "2027-01-29",
+      "action": "",
+      "actual": 0.0
+    },
+    {
+      "ref": "aztechaz357/embedded-dx-starter#39",
+      "title": "実機ドライバ層（STM32）の追加",
+      "url": "https://github.com/aztechaz357/embedded-dx-starter/issues/39",
+      "assignees": [
+        "aztechaz357"
+      ],
+      "start": "2027-02-01",
+      "due": "2027-02-19",
+      "action": "",
+      "actual": 0.0
+    }
   ]
 }
