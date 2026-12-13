@@ -1,0 +1,19 @@
+[package]
+name = "app_main"
+description = "Entry point: dependency injection and simulation run (CSV to stdout)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sim_inv"
+path = "src/main.rs"
+
+# DI の組み立てのため、App 層と Driver 層の両方を結合する
+[dependencies]
+inv_app = { path = "../01_app" }
+inv_driver_sim = { path = "../04_driver_sim" }
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "inv_middleware"
+description = "[Middleware layer] V/f control, accel/decel ramp and overcurrent protection (no_std, zero dependencies)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# 他層に一切依存しない純粋ロジック
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "inv_hal"
+description = "[HAL layer] hardware abstraction trait for the inverter (no_std, zero dependencies)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# 外部依存ゼロ（他層にも依存しない）
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,16 @@
+# 改行コードを LF に統一する（Windows の core.autocrlf=true でも checkout 時に CRLF 化しない）
+# WSL / MSYS2 / PowerShell のどこでビルドしても同じ内容になるようにする
+* text=auto eol=lf
+
+# Windows 専用スクリプトは CRLF
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# バイナリ
+*.png  binary
+*.jpg  binary
+*.gif  binary
+*.svg  text eol=lf
+*.pdf  binary
+*.zip  binary

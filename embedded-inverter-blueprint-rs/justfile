@@ -1,0 +1,77 @@
+# embedded-inverter-blueprint-rs タスクランナー
+#   WSL2 (Ubuntu) / Windows (PowerShell) 共通
+#   just --list で一覧表示
+
+set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
+
+# cargo doc で Mermaid を描画するためのヘッダ（絶対パスで渡す）
+export RUSTDOCFLAGS := "--html-in-header " + join(justfile_directory(), "docs", "mermaid-header.html")
+
+# カバレッジ対象外（App 層と Middleware 層だけを計測する）
+cov_ignore := "(03_hal|04_driver_sim|app_main)"
+
+# 既定: レシピ一覧
+default:
+    @just --list
+
+# rustfmt で整形
+fmt:
+    cargo fmt --all
+
+# フォーマット違反を検知（違反があれば失敗）
+fmt-check:
+    cargo fmt --all -- --check
+
+# clippy による静的解析（警告はすべてエラー扱い）
+lint:
+    cargo clippy --workspace --all-targets -- -D warnings
+
+# ワークスペース全体をビルド
+build:
+    cargo build --workspace
+
+# 模擬インバータを実行（CSV を標準出力）
+run:
+    cargo run -q --bin sim_inv
+
+# 単体テスト
+test:
+    cargo test --workspace
+
+# cargo-llvm-cov で inv_app / inv_middleware のカバレッジ → target/llvm-cov/html, target/lcov.info
+cov:
+    cargo llvm-cov clean --workspace
+    cargo llvm-cov --no-report -p inv_app -p inv_middleware
+    cargo llvm-cov report --html --ignore-filename-regex "{{cov_ignore}}"
+    cargo llvm-cov report --lcov --output-path target/lcov.info --ignore-filename-regex "{{cov_ignore}}"
+    cargo llvm-cov report --summary-only --ignore-filename-regex "{{cov_ignore}}"
+
+# シミュレーション波形を docs/metrics/waveform.png に出力
+wave: build
+    cargo run -q --bin sim_inv > target/sim.csv
+    uv run scripts/plot_waveform.py target/sim.csv -o docs/metrics/waveform.png
+
+# cargo doc で設計書を生成（target/doc/inv_app/index.html）
+docs:
+    cargo doc --workspace --no-deps --document-private-items
+
+# no_std 層（app / middleware / hal）がベアメタル Cortex-M4F 向けにビルドできることを確認
+#   事前に: rustup target add thumbv7em-none-eabihf
+nostd:
+    cargo build -p inv_app -p inv_middleware -p inv_hal --target thumbv7em-none-eabihf
+
+# C 言語版と Rust 版のシミュレーション CSV が 1 バイト残らず一致することを確認
+parity: build
+    cmake -S ../embedded-inverter-blueprint-c -B target/c-parity -DCMAKE_BUILD_TYPE=Release
+    cmake --build target/c-parity --target sim_inv
+    cargo run -q --bin sim_inv > target/sim_rs.csv
+    {{ if os_family() == "windows" { "target/c-parity/bin/sim_inv.exe" } else { "target/c-parity/bin/sim_inv" } }} > target/sim_c.csv
+    git diff --no-index --exit-code target/sim_c.csv target/sim_rs.csv
+    @echo "parity OK: C と Rust の CSV は完全一致"
+
+# fmt-check → lint → test → cov → wave → docs を一括実行
+all: fmt-check lint test cov wave docs
+
+# 生成物を削除
+clean:
+    cargo clean

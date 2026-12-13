@@ -1,0 +1,21 @@
+{
+  // ---- Coverage Gutters (ryanluker.vscode-coverage-gutters) ----
+  // `just cov` が生成する target/lcov.info を自動監視してガター/ルーラーに表示する
+  "coverage-gutters.coverageBaseDir": "target",
+  "coverage-gutters.coverageFileNames": ["lcov.info"],
+  "coverage-gutters.coverageReportFileName": "target/llvm-cov/html/index.html",
+  "coverage-gutters.showGutterCoverage": true,
+  "coverage-gutters.showLineCoverage": false,
+  "coverage-gutters.showRulerCoverage": true,
+  "coverage-gutters.highlightdark": "rgba(45, 121, 10, 0.35)",
+  "coverage-gutters.partialHighlightDark": "rgba(163, 140, 0, 0.35)",
+  "coverage-gutters.noHighlightDark": "rgba(216, 59, 1, 0.35)",
+  "coverage-gutters.highlightlight": "rgba(45, 121, 10, 0.25)",
+  "coverage-gutters.partialHighlightLight": "rgba(163, 140, 0, 0.25)",
+  "coverage-gutters.noHighlightLight": "rgba(216, 59, 1, 0.25)",
+  "coverage-gutters.watchOnActivate": true,
+
+  // ---- rust-analyzer ----
+  "rust-analyzer.check.command": "clippy",
+  "files.eol": "\n"
+}

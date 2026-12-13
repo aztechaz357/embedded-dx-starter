@@ -1,4 +1,6 @@
-# 設計書（Doxygen）・カバレッジ（gcovr）・シミュレーション波形を GitHub Pages に公開する
+# 設計書・カバレッジ・シミュレーション波形を GitHub Pages に公開する
+#   /     C 言語版（Doxygen / gcovr）
+#   /rs/  Rust 版（cargo doc / cargo-llvm-cov）
 # 初回のみ: Settings → Pages → Build and deployment → Source を「GitHub Actions」に設定
 name: Publish docs & coverage to GitHub Pages
 
@@ -54,6 +56,36 @@ jobs:
         run: |
           just site
           ls -R _site | head -n 40
+
+      # ---- Rust 版（embedded-inverter-blueprint-rs）→ _site/rs/ ----
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: embedded-inverter-blueprint-rs
+
+      - name: Rust coverage / waveform / docs
+        working-directory: embedded-inverter-blueprint-rs
+        run: just cov wave docs
+
+      - name: Assemble _site/rs
+        working-directory: embedded-inverter-blueprint-rs
+        run: |
+          site=../embedded-inverter-blueprint-c/_site/rs
+          mkdir -p "$site/docs" "$site/coverage" "$site/metrics"
+          cp -r target/doc/. "$site/docs/"
+          echo '<meta http-equiv="refresh" content="0; url=inv_app/index.html">' > "$site/docs/index.html"
+          cp -r target/llvm-cov/html/. "$site/coverage/"
+          cp docs/metrics/*.png "$site/metrics/"
+          cp docs/site/index.html "$site/index.html"
+          ls -R "$site" | head -n 20
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

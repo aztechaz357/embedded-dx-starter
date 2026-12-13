@@ -16,6 +16,7 @@
 | [トップ](https://aztechaz357.github.io/embedded-dx-starter/) | 最新のシミュレーション波形と各レポートへのリンク |
 | [設計書](https://aztechaz357.github.io/embedded-dx-starter/docs/) | Doxygen + Graphviz + Mermaid（構造図・状態遷移図・シーケンス図・呼び出しグラフ） |
 | [カバレッジ](https://aztechaz357.github.io/embedded-dx-starter/coverage/) | gcovr による行・分岐カバレッジ |
+| [Rust 版](https://aztechaz357.github.io/embedded-dx-starter/rs/) | Rust 版の波形・設計書（cargo doc）・カバレッジ（cargo-llvm-cov） |
 
 トップページには、毎日 JST 08:00 に自動更新されるプロジェクト進捗ダッシュボード（バーンダウン / バーンアップ / CFD / フィーバーチャート）も表示されます。
 
@@ -58,4 +59,20 @@ GitHub Projects の親 Issue ごとに、営業日ベースの計画と実績・
 ```bash
 cd embedded-inverter-blueprint-c
 just all   # fmt-check → lint → test → cov → wave → docs
+```
+
+### [embedded-inverter-blueprint-rs](embedded-inverter-blueprint-rs/)
+
+同じインバータ模擬ソフトウェアの Rust 版です。シミュレーション CSV は C 言語版と完全一致します（CI で毎回確認）。
+
+- Cargo Workspace の 4 クレート。依存方向は各クレートの `Cargo.toml` で強制（違反すると `use` がコンパイルエラー）
+- app / middleware / hal は `#![no_std]`。Cortex-M4F（`thumbv7em-none-eabihf`）向けにクロスビルドを確認
+- `trait HalInverter` ＋ ジェネリクスによる静的ディスパッチの DI、`FakeHal` によるテスト
+- rustfmt / clippy（`-D warnings`）、cargo-llvm-cov でカバレッジ 100%、cargo doc ＋ Mermaid の設計書
+- 公開サイト: [/rs/](https://aztechaz357.github.io/embedded-dx-starter/rs/)。C 言語版との比較表は [embedded-inverter-blueprint-rs/README.md](embedded-inverter-blueprint-rs/README.md#c-言語版との比較) にあります
+
+```bash
+cd embedded-inverter-blueprint-rs
+just all      # fmt-check → lint → test → cov → wave → docs
+just parity   # C 言語版と CSV が完全一致するか確認
 ```

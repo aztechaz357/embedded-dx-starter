@@ -1,0 +1,29 @@
+<!--
+  cargo doc 用ヘッダ: ```mermaid コードブロック（rustdoc では <pre class="language-mermaid">）を
+  Mermaid v11 で図に変換する。RUSTDOCFLAGS="--html-in-header docs/mermaid-header.html" で読み込む。
+-->
+<style>
+  .mermaid-rendered { background: #ffffff; border-radius: 6px; padding: 12px; margin: 12px 0; overflow-x: auto; text-align: center; }
+</style>
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+
+  const render = async () => {
+    const blocks = document.querySelectorAll("pre.language-mermaid");
+    if (blocks.length === 0) return;
+    for (const pre of blocks) {
+      const div = document.createElement("div");
+      div.className = "mermaid mermaid-rendered";
+      div.textContent = pre.textContent;
+      pre.replaceWith(div);
+    }
+    mermaid.initialize({ startOnLoad: false, theme: "default", securityLevel: "strict" });
+    await mermaid.run({ querySelector: "div.mermaid" });
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", render);
+  } else {
+    render();
+  }
+</script>

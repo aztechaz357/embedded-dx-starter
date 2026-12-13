@@ -1,0 +1,99 @@
+# embedded-inverter-blueprint-rs
+
+[![CI](https://github.com/aztechaz357/embedded-dx-starter/actions/workflows/ci.yml/badge.svg)](https://github.com/aztechaz357/embedded-dx-starter/actions/workflows/ci.yml)
+[![Pages](https://github.com/aztechaz357/embedded-dx-starter/actions/workflows/pages.yml/badge.svg)](https://github.com/aztechaz357/embedded-dx-starter/actions/workflows/pages.yml)
+
+汎用インバータ模擬ソフトウェアの **Rust 版** です。
+[C 言語版（embedded-inverter-blueprint-c）](../embedded-inverter-blueprint-c/) と同じ仕様・同じ 4 層クリーンアーキテクチャで実装し、
+**シミュレーション結果の CSV は C 言語版と 1 バイト残らず一致**します（CI の `just parity` で毎回確認しています）。
+
+- 🌐 公開サイト: **https://aztechaz357.github.io/embedded-dx-starter/rs/**
+  - [設計書（cargo doc + Mermaid）](https://aztechaz357.github.io/embedded-dx-starter/rs/docs/)
+  - [カバレッジ（cargo-llvm-cov）](https://aztechaz357.github.io/embedded-dx-starter/rs/coverage/)
+
+## シミュレーション波形
+
+0.1 s で 50 Hz 運転開始 → 50 Hz/s で加速（V/f = 4 V/Hz、200 V でクリップ）→ 1.5 s で負荷抵抗を 20 Ω → 5 Ω に急減 → 電流が 15 A を超えた周期で `FAULT` に遷移してゲート遮断。
+
+![Simulation waveform](docs/metrics/waveform.png)
+
+## C 言語版との比較
+
+| 観点 | C 言語版 | Rust 版 |
+|---|---|---|
+| ビルド / パッケージ | CMake（4 つの静的ライブラリ）＋ FetchContent | Cargo Workspace（4 クレート＋ bin） |
+| 依存ルールの強制 | `target_link_libraries` の include 伝播のみ（グローバル include なし）＋ ctest のヘッダ検査 | 各クレートの `[dependencies]` だけで決まる。宣言していないクレートを `use` すると `error[E0432]` |
+| HAL の抽象化 | 関数ポインタ構造体＋ `void *ctx` | `trait HalInverter` |
+| DI | 実行時（関数ポインタ経由の間接呼び出し） | ジェネリクス `InverterApp<H: HalInverter>` による静的ディスパッチ（インライン化され、間接呼び出しなし） |
+| 状態 | `enum` ＋ `switch`（網羅漏れは警告止まり） | `enum InverterState` ＋ `match`（網羅漏れはコンパイルエラー） |
+| 標準ライブラリ非依存 | ctest で上位層の `<stdio.h>` などを検査 | `#![no_std]`。CI で `thumbv7em-none-eabihf`（Cortex-M4F）向けにクロスビルド |
+| メモリ安全性 | MISRA-C や静的解析で補う | `unsafe_code = "forbid"`（ワークスペース全体で unsafe を禁止） |
+| 単体テスト | GoogleTest（C++）＋ Fake HAL | 標準の `#[test]` ＋ `FakeHal`（呼び出し回数を記録） |
+| カバレッジ | gcovr（行・関数・分岐） | cargo-llvm-cov（リージョン・関数・行）→ HTML / lcov |
+| フォーマット | clang-format | rustfmt（`cargo fmt --all -- --check`） |
+| 静的解析 | cppcheck | clippy（`-D warnings`） |
+| 設計書 | Doxygen ＋ Graphviz ＋ Mermaid | cargo doc ＋ Mermaid v11（`docs/mermaid-header.html`） |
+| 波形描画 | `scripts/plot_waveform.py`（PEP 723、`uv run`） | 同じスクリプトを共用 |
+| テスト数 / カバレッジ | 29 テスト / 行・関数・分岐 100% | 32 テスト / リージョン・関数・行 100%（app・middleware） |
+
+## 構成
+
+```text
+embedded-inverter-blueprint-rs/
+├── Cargo.toml                 # Workspace（lint 設定を共通化）
+├── crates/
+│   ├── 01_app/        inv_app        状態遷移・制御ループ（no_std）    → middleware, hal
+│   ├── 02_middleware/ inv_middleware V/f 制御・ランプ・過電流判定（no_std）→ なし
+│   ├── 03_hal/        inv_hal        trait HalInverter（no_std）      → なし
+│   ├── 04_driver_sim/ inv_driver_sim RL 一次遅れ模擬モータ            → hal
+│   └── app_main/      sim_inv (bin)  DI の組み立てとシナリオ実行     → app, driver_sim
+├── docs/
+│   ├── mermaid-header.html    # cargo doc で Mermaid を描画するヘッダ
+│   ├── metrics/waveform.png
+│   └── site/index.html        # Pages の /rs/ トップ
+├── scripts/plot_waveform.py
+├── .vscode/settings.json      # Coverage Gutters（target/lcov.info）
+└── justfile
+```
+
+```mermaid
+flowchart TB
+    MAIN["app_main (sim_inv)"] --> APP["inv_app<br/>InverterApp&lt;H&gt;"]
+    MAIN --> SIM["inv_driver_sim<br/>SimMotor"]
+    APP --> VF["inv_middleware<br/>ControlVf"]
+    APP --> HAL["inv_hal<br/>trait HalInverter"]
+    SIM -. "impl" .-> HAL
+```
+
+## 使い方
+
+前提: [rustup](https://rustup.rs/)（`rustfmt`・`clippy`・`llvm-tools-preview`）、[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)、[just](https://github.com/casey/just)、[uv](https://github.com/astral-sh/uv)。
+`just parity` には C 言語版をビルドするための CMake と C コンパイラも必要です。
+
+```sh
+rustup component add rustfmt clippy llvm-tools-preview
+rustup target add thumbv7em-none-eabihf
+cargo install cargo-llvm-cov --locked
+```
+
+| コマンド | 内容 |
+|---|---|
+| `just run` | シミュレーションを実行し、CSV（`time_s,state,freq_hz,voltage_v,current_a`）を標準出力へ |
+| `just test` | 単体テスト（`cargo test --workspace`） |
+| `just fmt` / `just fmt-check` | rustfmt による整形 / 違反検知 |
+| `just lint` | `cargo clippy --workspace --all-targets -- -D warnings` |
+| `just cov` | `target/llvm-cov/html/index.html` と `target/lcov.info` を生成 |
+| `just wave` | `docs/metrics/waveform.png` を生成 |
+| `just docs` | `target/doc/inv_app/index.html` を生成（Mermaid 図入り） |
+| `just nostd` | no_std 層を Cortex-M4F 向けにクロスビルド |
+| `just parity` | C 言語版と Rust 版の CSV が完全一致するか確認 |
+| `just all` | fmt-check → lint → test → cov → wave → docs |
+| `just clean` | `cargo clean` |
+
+VS Code では [Coverage Gutters](https://marketplace.visualstudio.com/items?itemName=ryanluker.vscode-coverage-gutters) が `just cov` の結果をエディタのガターに表示します。
+
+## C 言語版と同じ結果になる理由
+
+- 状態遷移・ランプ・電圧クリップ・過電流判定（`|i| > 15 A`、しきい値ちょうどは正常）・前進オイラー積分を、演算の順序も含めて C 言語版と同じに書いています。
+- C 言語版は単精度（`float`）、Rust 版は仕様どおり倍精度（`f64`）で計算していますが、出力は同じ書式（`%.2f` / `{:.2}`、電流は小数 3 桁）に丸めるため、このシナリオでは丸めた後の値がすべて一致します。精度の差は小数点以下 4〜6 桁目以降に収まっています。
+- 結果: 1.09 s で 50 Hz / 200 V に到達し、定常 10 A。1.51 s に 13.000 A、1.52 s に 15.700 A で `FAULT`。

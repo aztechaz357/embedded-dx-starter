@@ -1,0 +1,16 @@
+# Cargo build outputs (target/doc, target/llvm-cov, target/lcov.info を含む)
+target/
+_site/
+
+# Coverage raw data
+*.profraw
+*.profdata
+lcov.info
+
+# Editor / OS
+.vscode/*
+!.vscode/settings.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
