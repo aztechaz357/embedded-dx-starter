@@ -1,0 +1,106 @@
+/**
+ * @file app_state.h
+ * @brief [アプリ層] インバータ状態遷移・制御ループ統括
+ *
+ * App 層は Middleware 層（control_vf）と HAL 層（hal_inverter）のみに依存する。
+ * 具体的なドライバ（04_driver）は参照できない（CMake で機械的に禁止）。
+ *
+ * ### 状態遷移図
+ * @mermaid
+ * stateDiagram-v2
+ *     [*] --> STOP : app_init()
+ *     STOP --> RUN : app_start() 運転指令
+ *     RUN --> RUN : ランプ加減速 / V/f 出力
+ *     RUN --> STOP : 停止指令後 周波数 0 Hz 到達 / gate_shutdown()
+ *     STOP --> FAULT : 過電流検出 / gate_shutdown()
+ *     RUN --> FAULT : 過電流検出（最優先）/ gate_shutdown()
+ *     FAULT --> STOP : app_reset_fault()
+ * @endmermaid
+ */
+#ifndef APP_STATE_H
+#define APP_STATE_H
+
+#include <stdbool.h>
+
+#include "control_vf.h"
+#include "hal_inverter.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief インバータ状態 */
+typedef enum InvState {
+    INV_STATE_STOP = 0, /**< 停止（ゲート遮断） */
+    INV_STATE_RUN,      /**< 運転（加減速・定速・減速停止中） */
+    INV_STATE_FAULT     /**< 異常停止（ゲート遮断、リセット待ち） */
+} InvState;
+
+/** @brief アプリケーションコンテキスト */
+typedef struct AppContext {
+    const HalInverter *hal; /**< 注入された HAL */
+    VfController vf;        /**< V/f 制御器 */
+    InvState state;         /**< 現在の状態 */
+    bool run_cmd;           /**< 運転指令 */
+    float current_a;        /**< 直近の計測電流 [A] */
+    float voltage_v;        /**< 直近の出力電圧指令 [V] */
+} AppContext;
+
+/**
+ * @brief アプリケーションを初期化する（STOP 状態から開始）
+ * @param app アプリケーションコンテキスト
+ * @param hal 注入する HAL（呼び出し側が寿命を管理する）
+ * @param cfg V/f 制御パラメータ
+ */
+void app_init(AppContext *app, const HalInverter *hal, const VfConfig *cfg);
+
+/**
+ * @brief 運転指令を与える（FAULT 中は無視）
+ * @param app       アプリケーションコンテキスト
+ * @param target_hz 目標周波数 [Hz]
+ */
+void app_start(AppContext *app, float target_hz);
+
+/**
+ * @brief 停止指令を与える（減速して 0 Hz で STOP へ遷移）
+ * @param app アプリケーションコンテキスト
+ */
+void app_stop(AppContext *app);
+
+/**
+ * @brief FAULT をリセットして STOP へ戻す（FAULT 以外では何もしない）
+ * @param app アプリケーションコンテキスト
+ */
+void app_reset_fault(AppContext *app);
+
+/**
+ * @brief 制御周期ごとの処理（電流計測 → 過電流判定 → 状態別処理）
+ * @param app  アプリケーションコンテキスト
+ * @param dt_s 制御周期 [s]
+ */
+void app_tick(AppContext *app, float dt_s);
+
+/** @brief 現在の状態を取得する @param app コンテキスト @return 状態 */
+InvState app_get_state(const AppContext *app);
+
+/** @brief 出力周波数を取得する @param app コンテキスト @return 周波数 [Hz] */
+float app_get_freq_hz(const AppContext *app);
+
+/** @brief 出力電圧指令を取得する @param app コンテキスト @return 電圧 [V] */
+float app_get_voltage_v(const AppContext *app);
+
+/** @brief 直近の計測電流を取得する @param app コンテキスト @return 電流 [A] */
+float app_get_current_a(const AppContext *app);
+
+/**
+ * @brief 状態名を文字列で取得する（ログ/CSV 用）
+ * @param state 状態
+ * @return "STOP" / "RUN" / "FAULT" / "UNKNOWN"
+ */
+const char *app_state_name(InvState state);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* APP_STATE_H */

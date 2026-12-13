@@ -1,0 +1,91 @@
+/**
+ * @file control_vf.h
+ * @brief [ミドルウェア層] V/f 一定制御・加減速ランプ・過電流保護ロジック
+ *
+ * 他層に一切依存しない純粋ロジック（ハードウェア・標準ライブラリ非依存）。
+ * 単体テストは tests/test_middleware_vf.cpp を参照。
+ */
+#ifndef CONTROL_VF_H
+#define CONTROL_VF_H
+
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief V/f 制御パラメータ */
+typedef struct VfConfig {
+    float v_per_hz;        /**< V/f 比 [V/Hz] */
+    float max_voltage_v;   /**< 出力電圧上限 [V] */
+    float accel_rate_hz_s; /**< 加減速レート [Hz/s]（加速・減速共通） */
+    float oc_threshold_a;  /**< 過電流しきい値 [A]（絶対値で判定） */
+} VfConfig;
+
+/** @brief V/f 制御器の状態 */
+typedef struct VfController {
+    VfConfig cfg;    /**< 制御パラメータ */
+    float freq_hz;   /**< 現在の出力周波数 [Hz] */
+    float target_hz; /**< 目標周波数 [Hz] */
+} VfController;
+
+/**
+ * @brief 制御器を初期化する（周波数・目標とも 0 Hz）
+ * @param vf  制御器
+ * @param cfg 制御パラメータ（コピーされる）
+ */
+void vf_init(VfController *vf, const VfConfig *cfg);
+
+/**
+ * @brief 周波数・目標を 0 Hz に戻す（パラメータは保持）
+ * @param vf 制御器
+ */
+void vf_reset(VfController *vf);
+
+/**
+ * @brief 目標周波数を設定する
+ * @param vf        制御器
+ * @param target_hz 目標周波数 [Hz]
+ */
+void vf_set_target(VfController *vf, float target_hz);
+
+/**
+ * @brief 加減速ランプを 1 周期進める
+ *
+ * 周波数を目標に向けて `accel_rate_hz_s * dt_s` だけ近づける（行き過ぎない）。
+ * @param vf   制御器
+ * @param dt_s 制御周期 [s]
+ * @return 更新後の出力周波数 [Hz]
+ */
+float vf_ramp_step(VfController *vf, float dt_s);
+
+/**
+ * @brief V/f 一定制御による出力電圧を計算する
+ *
+ * `V = v_per_hz * freq_hz` を `[0, max_voltage_v]` にクリップする。
+ * @param cfg     制御パラメータ
+ * @param freq_hz 出力周波数 [Hz]
+ * @return 出力電圧 [V]
+ */
+float vf_calc_voltage(const VfConfig *cfg, float freq_hz);
+
+/**
+ * @brief 過電流を判定する（正負の絶対値判定）
+ * @param cfg       制御パラメータ
+ * @param current_a 計測電流 [A]
+ * @return `|current_a| > oc_threshold_a` なら true
+ */
+bool vf_is_overcurrent(const VfConfig *cfg, float current_a);
+
+/**
+ * @brief 現在の出力周波数を取得する
+ * @param vf 制御器
+ * @return 出力周波数 [Hz]
+ */
+float vf_get_freq_hz(const VfController *vf);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* CONTROL_VF_H */

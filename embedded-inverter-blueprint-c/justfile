@@ -1,0 +1,46 @@
+# embedded-inverter-blueprint-c タスクランナー
+#   WSL2 (Ubuntu) / Windows (MSYS2 UCRT64 + PowerShell) 共通
+#   just --list で一覧表示
+
+set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
+
+# CMake ジェネレータ（環境変数 CMAKE_GENERATOR で上書き可。Windows は Ninja を既定に）
+default_generator := if os_family() == "windows" { "Ninja" } else { "Unix Makefiles" }
+export CMAKE_GENERATOR := env_var_or_default("CMAKE_GENERATOR", default_generator)
+
+# 既定: レシピ一覧
+default:
+    @just --list
+
+# ビルドして模擬インバータを実行（CSV を標準出力）
+run: build
+    ./build/bin/sim_inv
+
+# 通常ビルド（Debug）
+build:
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+    cmake --build build -j
+
+# GoogleTest をビルド・実行
+test: build
+    ctest --test-dir build --output-on-failure
+
+# カバレッジ有効ビルド → テスト → gcovr で HTML と lcov.info を生成
+cov:
+    cmake -S . -B build-cov -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
+    cmake --build build-cov -j
+    ctest --test-dir build-cov --output-on-failure
+    cmake -E make_directory build-cov/html
+    uvx gcovr --root . --object-directory build-cov --filter layers/01_app/ --filter layers/02_middleware/ --exclude-unreachable-branches --txt-metric branch --html-details build-cov/html/index.html --html-title "embedded-inverter-blueprint-c coverage" --lcov build-cov/lcov.info --print-summary
+
+# Doxygen で設計書を生成（build-docs/html/index.html）
+docs:
+    cmake -E make_directory build-docs
+    doxygen Doxyfile
+
+# test → cov → docs を一括実行
+all: test cov docs
+
+# 生成物を削除
+clean:
+    cmake -E rm -rf build build-cov build-docs

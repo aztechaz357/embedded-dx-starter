@@ -1,0 +1,80 @@
+# Doxyfile for embedded-inverter-blueprint-c
+# 未記載の項目は Doxygen の既定値を使用する（`doxygen -x Doxyfile` で差分確認可）
+
+#---------------------------------------------------------------------------
+# Project
+#---------------------------------------------------------------------------
+PROJECT_NAME           = "embedded-inverter-blueprint-c"
+PROJECT_BRIEF          = "汎用インバータ模擬ソフトウェア（4層レイヤード / DIP / TDD）"
+PROJECT_NUMBER         = 0.1.0
+OUTPUT_DIRECTORY       = build-docs
+OUTPUT_LANGUAGE        = Japanese
+INPUT_ENCODING         = UTF-8
+OPTIMIZE_OUTPUT_FOR_C  = YES
+MARKDOWN_SUPPORT       = YES
+JAVADOC_AUTOBRIEF      = YES
+FULL_PATH_NAMES        = YES
+STRIP_FROM_PATH        = .
+
+#---------------------------------------------------------------------------
+# Extraction
+#---------------------------------------------------------------------------
+EXTRACT_ALL            = YES
+EXTRACT_STATIC         = YES
+EXTRACT_PRIVATE        = YES
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+
+#---------------------------------------------------------------------------
+# Input
+#---------------------------------------------------------------------------
+INPUT                  = docs/architecture.md \
+                         layers \
+                         app_main
+FILE_PATTERNS          = *.c *.h *.md
+RECURSIVE              = YES
+USE_MDFILE_AS_MAINPAGE = docs/architecture.md
+EXCLUDE_PATTERNS       = */build*/* */_deps/*
+
+#---------------------------------------------------------------------------
+# Mermaid: @mermaid ... @endmermaid  →  <pre class="mermaid"> ... </pre>
+#   docs/footer.html で Mermaid v11 (ESM) を読み込み、描画する
+#---------------------------------------------------------------------------
+ALIASES                = "mermaid=\htmlonly[block]<pre class=\"mermaid\">" \
+                         "endmermaid=</pre>\endhtmlonly"
+
+#---------------------------------------------------------------------------
+# Output
+#---------------------------------------------------------------------------
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+HTML_FOOTER            = docs/footer.html
+GENERATE_TREEVIEW      = YES
+GENERATE_LATEX         = NO
+USE_MATHJAX            = YES
+MATHJAX_VERSION        = MathJax_3
+
+#---------------------------------------------------------------------------
+# Graphviz
+#---------------------------------------------------------------------------
+HAVE_DOT               = YES
+DOT_IMAGE_FORMAT       = svg
+INTERACTIVE_SVG        = YES
+CALL_GRAPH             = YES
+CALLER_GRAPH           = YES
+INCLUDE_GRAPH          = YES
+INCLUDED_BY_GRAPH      = YES
+DIRECTORY_GRAPH        = YES
+CLASS_GRAPH            = YES
+COLLABORATION_GRAPH    = YES
+DOT_GRAPH_MAX_NODES    = 100
+
+#---------------------------------------------------------------------------
+# Warnings
+#---------------------------------------------------------------------------
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_NO_PARAMDOC       = YES

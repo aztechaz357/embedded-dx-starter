@@ -1,0 +1,125 @@
+cmake_minimum_required(VERSION 3.20)
+project(embedded_inverter_blueprint_c
+    VERSION 0.1.0
+    DESCRIPTION "Minimal general-purpose inverter simulator (4-layer architecture)"
+    LANGUAGES C CXX)
+
+# -----------------------------------------------------------------------------
+# Options
+# -----------------------------------------------------------------------------
+option(ENABLE_COVERAGE "Instrument layer_app / layer_middleware with gcov" OFF)
+option(BUILD_TESTING   "Build GoogleTest unit tests"                        ON)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
+
+# 実行ファイルの出力先を固定（Linux / Windows 共通で build/bin/ に出す）
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+# 共通警告（GCC / Clang）。グローバルな include_directories() は使わないこと：
+# 依存方向は target_link_libraries による include パス伝播だけで制御する。
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    set(LAYER_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror)
+else()
+    set(LAYER_WARNINGS /W4 /WX)
+endif()
+
+function(enable_coverage target)
+    if(ENABLE_COVERAGE)
+        if(NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+            message(FATAL_ERROR "ENABLE_COVERAGE requires GCC or Clang")
+        endif()
+        target_compile_options(${target} PRIVATE -O0 -g --coverage)
+        # 静的ライブラリを最終リンクする実行ファイルへ --coverage を伝播する
+        target_link_options(${target} INTERFACE --coverage)
+    endif()
+endfunction()
+
+# =============================================================================
+# Layers（依存方向は下記の target_link_libraries のみで許可される）
+#
+#   01_app ──▶ 02_middleware
+#      └─────▶ 03_hal ◀── 04_driver/sim
+#
+# 許可されていない #include は include パスが見えないためコンパイルエラーになる。
+# =============================================================================
+
+# ---- [HAL層] ヘッダのみ（INTERFACE） ----------------------------------------
+add_library(layer_hal INTERFACE)
+target_include_directories(layer_hal INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/layers/03_hal/include)
+
+# ---- [ミドルウェア層] 他層に一切依存しない純粋ロジック ----------------------
+add_library(layer_middleware STATIC
+    layers/02_middleware/src/control_vf.c)
+target_include_directories(layer_middleware PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/layers/02_middleware/include)
+target_compile_options(layer_middleware PRIVATE ${LAYER_WARNINGS})
+enable_coverage(layer_middleware)
+
+# ---- [アプリ層] middleware + hal のみ参照可（driver は参照不可） -----------
+add_library(layer_app STATIC
+    layers/01_app/src/app_state.c)
+target_include_directories(layer_app PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/layers/01_app/include)
+target_link_libraries(layer_app PUBLIC layer_middleware layer_hal)
+target_compile_options(layer_app PRIVATE ${LAYER_WARNINGS})
+enable_coverage(layer_app)
+
+# ---- [ドライバ層] PC 用模擬モータ（hal のみ参照可） --------------------------
+add_library(layer_driver_sim STATIC
+    layers/04_driver/sim/src/sim_motor.c)
+target_include_directories(layer_driver_sim PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/layers/04_driver/sim/include)
+target_link_libraries(layer_driver_sim PUBLIC layer_hal)
+target_compile_options(layer_driver_sim PRIVATE ${LAYER_WARNINGS})
+
+# ---- 実行ファイル：DI とシミュレーション実行のみ ----------------------------
+add_executable(sim_inv app_main/main.c)
+target_link_libraries(sim_inv PRIVATE layer_app layer_driver_sim)
+target_compile_options(sim_inv PRIVATE ${LAYER_WARNINGS})
+
+# =============================================================================
+# Tests (GoogleTest via FetchContent)
+# =============================================================================
+if(BUILD_TESTING)
+    enable_testing()
+    include(FetchContent)
+    # zip 展開→rename 方式は WSL から /mnt/c (NTFS) 上で ウイルス対策等のロックにより
+    # 失敗することがあるため、その場に書き込む shallow clone を使う
+    FetchContent_Declare(
+        googletest
+        GIT_REPOSITORY https://github.com/google/googletest.git
+        GIT_TAG        v1.15.2
+        GIT_SHALLOW    TRUE
+        GIT_PROGRESS   FALSE)
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(googletest)
+    include(GoogleTest)
+
+    # Middleware 層のテストは middleware だけをリンク（他層が見えないことも保証）
+    add_executable(test_middleware_vf tests/test_middleware_vf.cpp)
+    target_link_libraries(test_middleware_vf PRIVATE layer_middleware GTest::gtest_main)
+    gtest_discover_tests(test_middleware_vf DISCOVERY_MODE PRE_TEST)
+
+    # App 層のテストは Fake HAL を注入（driver はリンクしない）
+    add_executable(test_app_state tests/test_app_state.cpp)
+    target_link_libraries(test_app_state PRIVATE layer_app GTest::gtest_main)
+    gtest_discover_tests(test_app_state DISCOVERY_MODE PRE_TEST)
+
+    # アーキテクチャ検査：01_app〜03_hal が stdbool.h 以外の標準ヘッダを使っていないこと
+    add_test(NAME arch.no_stdlib_in_upper_layers
+        COMMAND ${CMAKE_COMMAND}
+            -DLAYER_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/layers
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_layer_includes.cmake)
+endif()

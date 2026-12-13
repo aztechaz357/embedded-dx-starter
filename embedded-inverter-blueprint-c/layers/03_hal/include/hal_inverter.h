@@ -1,0 +1,55 @@
+/**
+ * @file hal_inverter.h
+ * @brief [HAL層] インバータ・ハードウェア抽象化インタフェース（ヘッダのみ）
+ *
+ * 上位層（App層）はこのインタフェースだけに依存し、具体的なドライバ
+ * （PC用模擬モータ / 実機 PWM ドライバ等）は main で注入される（DIP）。
+ *
+ * - 標準ライブラリ非依存（`stdbool.h` のみ使用可）
+ * - C++ (GoogleTest) から読み込めるよう `extern "C"` ガード付き
+ */
+#ifndef HAL_INVERTER_H
+#define HAL_INVERTER_H
+
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * @brief インバータ HAL（関数ポインタテーブル + コンテキスト）
+ *
+ * 各関数の第1引数には必ず @ref HalInverter::ctx が渡される。
+ */
+typedef struct HalInverter {
+    /**
+     * @brief 出力電圧指令を PWM に反映する（ゲートが遮断中なら再有効化する）
+     * @param ctx       ドライバ固有コンテキスト
+     * @param voltage_v 出力電圧指令 [V]
+     * @param freq_hz   出力周波数指令 [Hz]
+     */
+    void (*set_pwm_voltage)(void *ctx, float voltage_v, float freq_hz);
+
+    /**
+     * @brief 出力電流を計測する
+     * @param ctx ドライバ固有コンテキスト
+     * @return 出力電流 [A]（符号付き）
+     */
+    float (*read_current_a)(void *ctx);
+
+    /**
+     * @brief ゲートを遮断し、出力を即座に停止する
+     * @param ctx ドライバ固有コンテキスト
+     */
+    void (*gate_shutdown)(void *ctx);
+
+    /** @brief ドライバ固有コンテキスト（各関数に渡される） */
+    void *ctx;
+} HalInverter;
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* HAL_INVERTER_H */

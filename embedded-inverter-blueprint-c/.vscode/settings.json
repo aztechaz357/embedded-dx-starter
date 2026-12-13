@@ -1,0 +1,26 @@
+{
+  // ---- Coverage Gutters (ryanluker.vscode-coverage-gutters) ----
+  // `just cov` が生成する build-cov/lcov.info を自動監視してガター/ルーラーに表示する
+  "coverage-gutters.coverageBaseDir": "build-cov",
+  "coverage-gutters.coverageFileNames": ["lcov.info"],
+  "coverage-gutters.coverageReportFileName": "build-cov/html/index.html",
+  "coverage-gutters.showGutterCoverage": true,
+  "coverage-gutters.showLineCoverage": false,
+  "coverage-gutters.showRulerCoverage": true,
+  "coverage-gutters.highlightdark": "rgba(45, 121, 10, 0.35)",
+  "coverage-gutters.partialHighlightDark": "rgba(163, 140, 0, 0.35)",
+  "coverage-gutters.noHighlightDark": "rgba(216, 59, 1, 0.35)",
+  "coverage-gutters.highlightlight": "rgba(45, 121, 10, 0.25)",
+  "coverage-gutters.partialHighlightLight": "rgba(163, 140, 0, 0.25)",
+  "coverage-gutters.noHighlightLight": "rgba(216, 59, 1, 0.25)",
+  "coverage-gutters.watchOnActivate": true,
+
+  // ---- CMake Tools / C/C++ ----
+  "cmake.buildDirectory": "${workspaceFolder}/build",
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
+  "files.associations": {
+    "*.h": "c",
+    "justfile": "just"
+  },
+  "files.eol": "\n"
+}

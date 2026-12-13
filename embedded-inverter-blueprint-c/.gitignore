@@ -1,0 +1,38 @@
+# Build outputs
+build/
+build-*/
+build-cov/
+build-docs/
+out/
+_deps/
+
+# Coverage artifacts
+*.gcda
+*.gcno
+*.gcov
+lcov.info
+coverage*.html
+
+# Object / binaries
+*.o
+*.obj
+*.a
+*.lib
+*.exe
+*.out
+
+# CMake (in-source builds)
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+
+# Editor / OS
+.vscode/*
+!.vscode/settings.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
