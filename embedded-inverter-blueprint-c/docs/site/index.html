@@ -41,6 +41,16 @@
     .card img { width: 100%; height: auto; border-radius: 6px; background: #fff; display: block; }
     .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+    .table-wrap { overflow-x: auto; }
+    table.items { border-collapse: collapse; width: 100%; font-size: .85rem; white-space: nowrap; }
+    table.items th, table.items td { border: 1px solid var(--border); padding: 6px 8px; }
+    table.items th { background: var(--bg); font-weight: 600; text-align: center; }
+    table.items td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    table.items td:nth-child(2), table.items td:last-child { white-space: normal; min-width: 12em; }
+    table.items a { color: var(--accent); }
+    p.asof { margin: 0 0 8px; color: var(--text); font-weight: 600; }
+    p.legend { margin: 8px 0 0; font-size: .8rem; }
+    span.demo { background: #f2c14e; color: #1d2330; border-radius: 4px; padding: 1px 6px; font-size: .8rem; }
     ul.layers { margin: 0; padding-left: 1.2em; color: var(--muted); }
     ul.layers code { color: var(--text); }
     footer { color: var(--muted); font-size: .85rem; margin-top: 8px; }
@@ -60,6 +70,12 @@
     <h2>最新シミュレーション波形（過電流トリップ検証）</h2>
     <p>0.1 s で 50 Hz 運転開始 → 1.5 s で負荷抵抗を 20 Ω → 5 Ω に急減 → 15 A 超過で FAULT ＆ ゲート遮断</p>
     <a href="metrics/waveform.png"><img src="metrics/waveform.png" alt="Inverter simulation waveform: frequency, voltage and current with overcurrent trip"></a>
+  </section>
+
+  <section class="card">
+    <h2>アイテム別の進捗（今日・今週どれだけ進めればよいか）</h2>
+    <p>親 Issue ごとの営業日ベースの計画と実績。「次の1日で必要」が今日の目標です。</p>
+    <div id="item-progress">読み込み中…</div>
   </section>
 
   <section class="card">
@@ -85,5 +101,12 @@
 
   <footer>GitHub Actions により main ブランチへの push ごとに自動生成されています。</footer>
 </main>
+<script>
+  // 毎朝の daily-metrics が生成する表（metrics/item-progress.html）を読み込む
+  fetch("metrics/item-progress.html", { cache: "no-cache" })
+    .then((r) => (r.ok ? r.text() : Promise.reject(r.status)))
+    .then((html) => { document.getElementById("item-progress").innerHTML = html; })
+    .catch(() => { document.getElementById("item-progress").textContent = "表はまだ生成されていません。"; });
+</script>
 </body>
 </html>

@@ -133,8 +133,51 @@ GitHub Projects (v2) のステータス件数（Todo / In Progress / In Review /
 - **CFD**: 下から Done → In Review → In Progress → Todo の積み上げ。帯の太りはボトルネックの兆候
 - **フィーバーチャート**: 横軸＝進捗率、縦軸＝バッファ消費率（計画に対する遅延日数 ÷ バッファ日数）。緑＝安全・黄＝注意・赤＝危険
 
-> 現在の `metrics/history.csv` は動作確認用のダミーデータ（20 日計画・途中でスコープ +4）です。
-> 実運用を始めるときはヘッダ行だけを残して中身を消し、`metrics/config.yaml` の期間を実際の計画に合わせてください。
+### アイテム別の進捗（今日・今週どれだけ進めればよいか）
+
+サブ Issue を持つ Issue（親 Issue）を 1 行ずつ「アイテム」として、計画と実績を毎朝この表に自動で書き込みます
+（Pages のトップページと [docs/metrics/item-progress.md](docs/metrics/item-progress.md) にも同じ表が出ます）。
+
+<!-- item-progress:start -->
+**基準日: 2026-12-13（朝の時点）**　※ デモデータ
+
+| No. | アイテム | 担当者 | 開始日 | 完了予定日 | 累計 計画 | 累計 実績 | 差 | 日次 計画 | 日次 実績 | 次の1日で必要 | 週次 計画 | 週次 実績 | 次の1週で必要 | Action |
+|---:|---|---|---|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---|
+| 1 | #1 過電流フィルタ（連続 N 回超過でトリップ） | @aztechaz357 | 2026-12-01 | 2026-12-18 | 64.3% | 55.0% | 🟡 -9.3 | +7.1 | +7.0 | +9.3 | +35.7 | +25.0 | +37.9 | - |
+| 2 | #2 実機ドライバ層（STM32 HAL）の追加 | @aztechaz357 | 2026-12-03 | 2026-12-25 | 41.2% | 20.0% | 🔴 -21.2 | +5.9 | +5.0 | +21.2 | +29.4 | +14.0 | +44.7 | 12/15 に設計レビューを前倒しして手戻りを防ぐ |
+| 3 | #3 CI に MISRA-C チェックを追加 | - | 2026-12-08 | 2026-12-17 | 50.0% | 55.0% | 🟢 +5.0 | +12.5 | +25.0 | +0.0 | +50.0 | - | +45.0 | - |
+
+差: 🟢 計画どおりか先行 / 🟡 10 ポイント未満の遅れ / 🔴 10 ポイント以上の遅れ。計画は営業日（土日・祝日・設定した休日を除く）で計算。日次・週次の実績は前の営業日（5 営業日前）の記録があるときに出ます。
+<!-- item-progress:end -->
+
+<details>
+<summary>表の見方・入力するもの</summary>
+
+親 Issue とサブ Issue の両方を Project に入れ、親 Issue の行に **開始日**（Date）・**完了予定日**（Date）・**Action**（Text）を入力します。
+親の進捗率は、末端のサブ Issue（さらにサブ Issue を持たないもの）の 完了した見積 / 全体の見積 で計算します
+（**見積 (人日)** が 1 件も無ければ件数で計算。親 Issue 自身が完了していれば 100%）。
+
+| 区分 | 列 | 意味 |
+|---|---|---|
+| | No. / アイテム / 担当者 / 開始日 / 完了予定日 | 親 Issue の情報 |
+| **累計** | 計画 | 開始日〜完了予定日の営業日に直線で計画を引いたとき、今日の朝に到達しているべき進捗率 |
+| | 実績 | 今の進捗率 |
+| | 差 | 実績 − 計画。🟢 計画どおりか先行 / 🟡 10 ポイント未満の遅れ / 🔴 10 ポイント以上の遅れ |
+| **日次** | 計画 | 計画線の 1 営業日分の伸び（例: 20 営業日なら +5.0） |
+| | 実績 | 前の営業日からの伸び |
+| | 次の1日で必要 | 次の 1 営業日で計画線に追いつくのに必要な伸び（次の営業日の朝の計画 − 今の実績） |
+| **週次** | 計画 / 実績 / 次の1週で必要 | 日次と同じ計算を 5 営業日で行ったもの |
+| | Action | 親 Issue の「Action」フィールドの内容 |
+
+- 計画は営業日で計算します（土日・日本の祝日・[metrics/config.yaml](metrics/config.yaml) の `extra_holidays` を除く）
+- 日次・週次の実績は、前の営業日（5 営業日前）の記録が残っているときに出ます。アイテム別の記録は直近 15 日分だけ [metrics/item_history.csv](metrics/item_history.csv) に保存します
+- フィールド名が違う場合は `metrics/config.yaml` の `item_progress.fields` を書き換えてください
+
+</details>
+
+> 現在の `metrics/history.csv`・`metrics/items.json`・`metrics/item_history.csv` は動作確認用のダミーデータです
+> （20 日計画・途中でスコープ +4、親 Issue 3 件）。実運用を始めるときは `history.csv` と `item_history.csv` をヘッダ行だけにし、
+> `metrics/config.yaml` の期間を実際の計画に合わせてください（`items.json` は初回の収集で実データに置き換わります）。
 
 ## イシュー駆動開発と GitHub 連携
 
@@ -146,6 +189,7 @@ GitHub Projects (v2) のステータス件数（Todo / In Progress / In Review /
 **初期設定（初回のみ）**
 
 1. GitHub Projects (v2) を作成し、Status 列を `Todo` / `In Progress` / `In Review` / `Done` にする（既定の 3 列に **In Review** を追加）
+   - アイテム別の進捗表を使う場合は、フィールド **開始日**（Date）・**完了予定日**（Date）・**Action**（Text）・**見積 (人日)**（Number、任意）も追加する
 2. Project の **Workflows** で標準ワークフロー **Item closed → Done**（あわせて **Pull request merged → Done**）を ON にする
 3. classic PAT（スコープ: `project`, `repo`）を作成し、リポジトリの **Settings → Secrets and variables → Actions → Secrets** に `ADD_TO_PROJECT_PAT` として登録する
 4. 同じ画面の **Variables** に `PROJECT_URL`（例: `https://github.com/users/<ユーザー名>/projects/<番号>`）を登録する

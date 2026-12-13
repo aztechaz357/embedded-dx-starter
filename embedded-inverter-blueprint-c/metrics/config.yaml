@@ -25,3 +25,22 @@ status_mapping:
 fever_zones:
   green_yellow: {intercept: 20, slope: 0.5}
   yellow_red: {intercept: 40, slope: 0.6}
+
+# アイテム（親 Issue）別の進捗表（projects-insights-kit と同じ計算）
+#   親 Issue とサブ Issue の両方を Project に入れ、親 Issue の行に 開始日 / 完了予定日 / Action を入力する
+#   進捗率 = 末端のサブ Issue の 完了した見積 / 全体の見積（見積が無ければ件数。親が完了なら 100%）
+item_progress:
+  fields:                       # Project のフィールド名
+    status: Status
+    estimate: 見積 (人日)        # Number。無くてもよい（その場合は件数で計算）
+    start_date: 開始日           # Date
+    due_date: 完了予定日         # Date
+    action: Action              # Text
+  japan_holidays: true          # 日本の祝日を営業日から除く
+  extra_holidays:               # 会社独自の休日（YYYY-MM-DD）
+    - 2026-12-29
+    - 2026-12-30
+    - 2026-12-31
+  readme_targets:               # 表を埋め込む README（このフォルダからの相対パス）
+    - README.md
+    - ../README.md

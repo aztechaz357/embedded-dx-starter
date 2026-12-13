@@ -1,0 +1,8 @@
+{
+  "demo": true,
+  "items": [
+    {"ref": "demo/embedded-dx-starter#1", "title": "過電流フィルタ（連続 N 回超過でトリップ）", "url": "", "assignees": ["aztechaz357"], "start": "2026-12-01", "due": "2026-12-18", "action": "", "actual": 55.0},
+    {"ref": "demo/embedded-dx-starter#2", "title": "実機ドライバ層（STM32 HAL）の追加", "url": "", "assignees": ["aztechaz357"], "start": "2026-12-03", "due": "2026-12-25", "action": "12/15 に設計レビューを前倒しして手戻りを防ぐ", "actual": 20.0},
+    {"ref": "demo/embedded-dx-starter#3", "title": "CI に MISRA-C チェックを追加", "url": "", "assignees": [], "start": "2026-12-08", "due": "2026-12-17", "action": "", "actual": 55.0}
+  ]
+}

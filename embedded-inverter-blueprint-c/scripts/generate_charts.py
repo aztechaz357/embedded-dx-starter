@@ -19,7 +19,11 @@ Environment (online mode):
 If either is missing (or PROJECT_URL is still a placeholder) the script falls back to
 offline mode with a warning, so the daily workflow keeps working before setup.
 
-Outputs (150 dpi, English labels): docs/metrics/{burndown,burnup,cfd,fever}.png
+Outputs:
+    docs/metrics/{burndown,burnup,cfd,fever}.png   (150 dpi, English labels)
+    docs/metrics/item-progress.{md,html}           per-parent-issue plan/actual table
+    README.md / ../README.md                       table injected between item-progress markers
+Online mode also updates metrics/history.csv, metrics/items.json and metrics/item_history.csv.
 """
 
 from __future__ import annotations
@@ -40,10 +44,14 @@ import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import yaml  # noqa: E402
 
+import item_progress as ip  # noqa: E402  (scripts/item_progress.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = ROOT / "metrics" / "config.yaml"
 DEFAULT_HISTORY = ROOT / "metrics" / "history.csv"
 DEFAULT_OUTDIR = ROOT / "docs" / "metrics"
+ITEMS_JSON = ROOT / "metrics" / "items.json"
+ITEM_HISTORY = ROOT / "metrics" / "item_history.csv"
 JST = dt.timezone(dt.timedelta(hours=9))
 COLUMNS = ["date", "todo", "in_progress", "in_review", "done", "total_scope"]
 STATUS_KEYS = ["todo", "in_progress", "in_review", "done"]
@@ -71,6 +79,10 @@ class Config:
     status_mapping: dict[str, list[str]]
     green_yellow: tuple[float, float]  # (intercept, slope)
     yellow_red: tuple[float, float]
+    item_fields: dict[str, str]
+    japan_holidays: bool
+    extra_holidays: list[str]
+    readme_targets: list[str]
 
     @property
     def planned_days(self) -> int:
@@ -106,6 +118,9 @@ def load_config(path: Path) -> Config:
     zones = raw.get("fever_zones") or {}
     gy = zones.get("green_yellow", {"intercept": 20, "slope": 0.5})
     yr = zones.get("yellow_red", {"intercept": 40, "slope": 0.6})
+    items = raw.get("item_progress") or {}
+    item_fields = {"status": "Status", "estimate": "見積 (人日)", "start_date": "開始日",
+                   "due_date": "完了予定日", "action": "Action", **(items.get("fields") or {})}
     return Config(
         start_date=start,
         target_date=target,
@@ -113,6 +128,10 @@ def load_config(path: Path) -> Config:
         status_mapping=status_mapping,
         green_yellow=(float(gy["intercept"]), float(gy["slope"])),
         yellow_red=(float(yr["intercept"]), float(yr["slope"])),
+        item_fields=item_fields,
+        japan_holidays=bool(items.get("japan_holidays", True)),
+        extra_holidays=[str(d) for d in (items.get("extra_holidays") or [])],
+        readme_targets=[str(t) for t in (items.get("readme_targets") or ["README.md"])],
     )
 
 
@@ -157,9 +176,25 @@ query($login: String!, $number: Int!, $cursor: String) {
       items(first: 100, after: $cursor) {
         pageInfo { hasNextPage endCursor }
         nodes {
+          type
           isArchived
-          fieldValueByName(name: "Status") {
-            ... on ProjectV2ItemFieldSingleSelectValue { name }
+          content {
+            ... on Issue {
+              number title state url
+              repository { nameWithOwner }
+              assignees(first: 10) { nodes { login } }
+              parent { number repository { nameWithOwner } }
+            }
+            ... on PullRequest { number title state url }
+          }
+          fieldValues(first: 50) {
+            nodes {
+              ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { name } } }
+              ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } }
+              ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { name } } }
+              ... on ProjectV2ItemFieldTextValue { text field { ... on ProjectV2FieldCommon { name } } }
+              ... on ProjectV2ItemFieldIterationValue { title field { ... on ProjectV2FieldCommon { name } } }
+            }
           }
         }
       }
@@ -178,7 +213,8 @@ def parse_project_url(url: str) -> tuple[str, str, int] | None:
     return owner_type, m.group(2), int(m.group(3))
 
 
-def fetch_status_counts(token: str, project_url: str, cfg: Config) -> dict[str, int]:
+def fetch_items(token: str, project_url: str) -> list[dict]:
+    """Project の全アイテム（アーカイブ済みを除く）を {type, content, values} の形で取得する。"""
     import requests  # imported lazily: not needed in --offline mode
 
     parsed = parse_project_url(project_url)
@@ -186,9 +222,7 @@ def fetch_status_counts(token: str, project_url: str, cfg: Config) -> dict[str, 
         raise SystemExit(f"error: cannot parse PROJECT_URL: {project_url}")
     owner_type, login, number = parsed
 
-    lookup = {name.casefold(): key for key, names in cfg.status_mapping.items() for name in names}
-    counts = dict.fromkeys(STATUS_KEYS, 0)
-    unknown: dict[str, int] = {}
+    out: list[dict] = []
     cursor = None
     title = "?"
     while True:
@@ -207,28 +241,41 @@ def fetch_status_counts(token: str, project_url: str, cfg: Config) -> dict[str, 
         if project is None:
             raise SystemExit(f"error: project not found or not accessible: {project_url}")
         title = project["title"]
-        items = project["items"]
-        for node in items["nodes"]:
+        page = project["items"]
+        for node in page["nodes"]:
             if node.get("isArchived"):
                 continue
-            status = (node.get("fieldValueByName") or {}).get("name")
-            if status is None:
-                counts["todo"] += 1  # no status yet == not started
-                continue
-            key = lookup.get(status.casefold())
-            if key is None:
-                unknown[status] = unknown.get(status, 0) + 1
-                counts["todo"] += 1
-            else:
-                counts[key] += 1
-        if not items["pageInfo"]["hasNextPage"]:
+            values = {}
+            for v in (node.get("fieldValues") or {}).get("nodes") or []:
+                name = ((v or {}).get("field") or {}).get("name")
+                if name:
+                    values[name] = next((v[k] for k in ("number", "name", "date", "text", "title")
+                                         if k in v), None)
+            out.append({"type": node.get("type"), "content": node.get("content") or {},
+                        "values": values})
+        if not page["pageInfo"]["hasNextPage"]:
             break
-        cursor = items["pageInfo"]["endCursor"]
+        cursor = page["pageInfo"]["endCursor"]
+    print(f"fetched '{title}': {len(out)} items")
+    return out
 
+
+def status_counts(items: list[dict], cfg: Config) -> dict[str, int]:
+    """ステータス列ごとの件数。ステータス未設定・未知のステータスは todo として数える。"""
+    lookup = {name.casefold(): key for key, names in cfg.status_mapping.items() for name in names}
+    status_field = cfg.item_fields["status"]
+    counts = dict.fromkeys(STATUS_KEYS, 0)
+    unknown: dict[str, int] = {}
+    for it in items:
+        status = it["values"].get(status_field)
+        key = lookup.get(status.casefold()) if isinstance(status, str) else "todo"
+        if key is None:
+            unknown[status] = unknown.get(status, 0) + 1
+            key = "todo"
+        counts[key] += 1
     if unknown:
         print(f"warning: unmapped statuses counted as todo: {unknown} "
               "(edit status_mapping in metrics/config.yaml)", file=sys.stderr)
-    print(f"fetched '{title}': {counts}")
     return counts
 
 
@@ -383,6 +430,27 @@ def today_jst() -> dt.date:
     return dt.datetime.now(JST).date()
 
 
+def write_item_table(cfg: Config, today: dt.date, outdir: Path) -> None:
+    """アイテム別の進捗表を Markdown / HTML に書き出し、README のマーカー間に埋め込む。"""
+    snap = ip.load_items(ITEMS_JSON)
+    if isinstance(snap, list):  # 旧形式（リストのみ）にも対応
+        snap = {"demo": False, "items": snap}
+    cal = ip.Calendar(cfg.japan_holidays, cfg.extra_holidays)
+    rows = ip.compute_rows(snap.get("items") or [], ip.load_item_history(ITEM_HISTORY), cal, today)
+    demo = bool(snap.get("demo"))
+
+    md = ip.render_markdown(rows, today, demo)
+    outdir.mkdir(parents=True, exist_ok=True)
+    (outdir / "item-progress.md").write_text(
+        "# アイテム別の進捗（計画・実績・次に必要な伸び）\n\n" + md + "\n", encoding="utf-8",
+        newline="\n")
+    (outdir / "item-progress.html").write_text(ip.render_html(rows, today, demo), encoding="utf-8",
+                                               newline="\n")
+    injected = [t for t in cfg.readme_targets if ip.inject_readme((ROOT / t).resolve(), md)]
+    print(f"wrote item progress table ({len(rows)} items"
+          + (", demo" if demo else "") + f"); README updated: {', '.join(injected) or 'none'}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--offline", action="store_true",
@@ -396,6 +464,7 @@ def main() -> int:
 
     cfg = load_config(args.config)
     rows = read_history(args.history)
+    today = args.date or today_jst()
 
     if not args.offline:
         token = os.environ.get("GH_TOKEN", "").strip()
@@ -404,12 +473,19 @@ def main() -> int:
             print("warning: GH_TOKEN / PROJECT_URL not configured; running in offline mode",
                   file=sys.stderr)
         else:
-            counts = fetch_status_counts(token, url, cfg)
-            snapshot = {"date": args.date or today_jst(), **counts,
-                        "total_scope": sum(counts.values())}
+            items = fetch_items(token, url)
+            counts = status_counts(items, cfg)
+            snapshot = {"date": today, **counts, "total_scope": sum(counts.values())}
             rows = upsert(rows, snapshot)
             write_history(args.history, rows)
             print(f"updated {args.history.name}: {snapshot['date']} {counts}")
+
+            parents = ip.build_items(items, cfg.item_fields, cfg.status_mapping["done"])
+            ip.save_items(ITEMS_JSON, {"demo": False, "items": parents})
+            ip.save_item_history(ITEM_HISTORY, ip.load_item_history(ITEM_HISTORY), today, parents)
+            print(f"updated {ITEMS_JSON.name} / {ITEM_HISTORY.name}: {len(parents)} parent issues")
+
+    write_item_table(cfg, today, args.outdir)
 
     rows = [r for r in rows if r["total_scope"] > 0]
     if not rows:

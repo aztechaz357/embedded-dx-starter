@@ -1,4 +1,5 @@
-# 毎日 JST 08:00 に GitHub Projects のステータス件数を収集し、4 種チャートを再生成して自動コミットする
+# 毎日 JST 08:00 に GitHub Projects のステータス件数と親 Issue 別の進捗を収集し、
+# 4 種チャートとアイテム別の進捗表（README・Pages に埋め込み）を再生成して自動コミットする
 #
 # 必要な設定（project-auto-add.yml と共通）:
 #   Secrets  : ADD_TO_PROJECT_PAT（Projects を読めるトークン）
@@ -42,7 +43,7 @@ jobs:
       - name: Commit and push if changed
         id: commit
         run: |
-          git add metrics/history.csv docs/metrics/*.png
+          git add metrics/ docs/metrics/ README.md ../README.md
           if git diff --cached --quiet; then
             echo "No changes."
             echo "changed=false" >> "$GITHUB_OUTPUT"
