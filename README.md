@@ -26,7 +26,7 @@
 
 ## 📋 アイテム別の進捗（今日・今週どれだけ進めればよいか）
 
-GitHub Projects の親 Issue ごとに、営業日ベースの計画と実績・次の 1 日 / 1 週で必要な伸びを毎朝 JST 08:00 に自動更新します。
+[GitHub Projects「embedded-dx-starter 開発ロードマップ」](https://github.com/users/aztechaz357/projects/11) の親 Issue（`epic` ラベル）ごとに、営業日ベースの計画と実績・次の 1 日 / 1 週で必要な伸びを毎朝 JST 08:00 に自動更新します。
 列の意味は [embedded-inverter-blueprint-c/README.md](embedded-inverter-blueprint-c/README.md#アイテム別の進捗今日今週どれだけ進めればよいか) を参照してください。
 
 <!-- item-progress:start -->

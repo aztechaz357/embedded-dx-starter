@@ -4,7 +4,7 @@
 #   1. Settings → Secrets and variables → Actions → Secrets に ADD_TO_PROJECT_PAT を登録
 #      （classic PAT: `project` + `repo` スコープ / fine-grained: Projects の Read and write）
 #   2. 同じ画面の Variables に PROJECT_URL を登録
-#      例) https://github.com/users/aztechaz357/projects/1
+#      このリポジトリ: https://github.com/users/aztechaz357/projects/11
 #   PROJECT_URL が未登録の間はジョブをスキップする（失敗扱いにしない）
 name: Add to GitHub Projects
 
