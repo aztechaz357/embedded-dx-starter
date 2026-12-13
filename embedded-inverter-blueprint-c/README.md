@@ -12,6 +12,15 @@ PC 上で動く模擬モータを使って、レイヤード設計・TDD・カ�
 - GoogleTest + gcovr で **TDD とカバレッジ（行 / 分岐）** を日常化する
 - Doxygen + Graphviz + Mermaid で **コードから設計書を自動生成** する
 
+## 設計書
+
+| 文書 | 内容 |
+|---|---|
+| [ソフトウェアアーキテクチャ設計書](docs/design/architecture-design.md) | 要求（REQ-01〜11）、層構成、クラス図、状態遷移図、アクティビティ図、シーケンス図、タイミングチャート、設計判断の記録 |
+| [テスト設計書](docs/design/test-design.md) | テストレベル、テスト技法（境界値・状態遷移・デシジョンテーブル）、全テストケース、合格基準、要求とテストの対応表 |
+
+GitHub 上でも Mermaid の図がそのまま表示されます。Pages では [設計書ビューア](https://aztechaz357.github.io/embedded-dx-starter/design/) で読めます。
+
 ## 4層アーキテクチャ
 
 ```text

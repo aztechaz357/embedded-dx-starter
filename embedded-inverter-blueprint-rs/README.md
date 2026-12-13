@@ -11,6 +11,15 @@
   - [設計書（cargo doc + Mermaid）](https://aztechaz357.github.io/embedded-dx-starter/rs/docs/)
   - [カバレッジ（cargo-llvm-cov）](https://aztechaz357.github.io/embedded-dx-starter/rs/coverage/)
 
+## 設計書
+
+| 文書 | 内容 |
+|---|---|
+| [ソフトウェアアーキテクチャ設計書](docs/design/architecture-design.md) | 要求（REQ-01〜11）、層構成、クラス図、状態遷移図、アクティビティ図、シーケンス図、タイミングチャート、設計判断の記録 |
+| [テスト設計書](docs/design/test-design.md) | テストレベル、テスト技法（境界値・状態遷移・デシジョンテーブル）、全テストケース、合格基準、要求とテストの対応表 |
+
+GitHub 上でも Mermaid の図がそのまま表示されます。Pages では [設計書ビューア](https://aztechaz357.github.io/embedded-dx-starter/rs/design/) で読めます。
+
 ## シミュレーション波形
 
 0.1 s で 50 Hz 運転開始 → 50 Hz/s で加速（V/f = 4 V/Hz、200 V でクリップ）→ 1.5 s で負荷抵抗を 20 Ω → 5 Ω に急減 → 電流が 15 A を超えた周期で `FAULT` に遷移してゲート遮断。

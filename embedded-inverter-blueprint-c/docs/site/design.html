@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>設計書</title>
+  <meta name="repo-doc-path" content="embedded-inverter-blueprint-c/docs/design/">
+  <!--
+    同じフォルダの architecture-design.md / test-design.md をブラウザで描画するビューア。
+    Markdown は marked、```mermaid ブロックは Mermaid v11 で図に変換する。
+    ?doc=architecture-design または ?doc=test-design で文書を切り替える。
+  -->
+  <style>
+    :root { --bg:#f7f8fa; --card:#fff; --text:#1d2330; --muted:#5b6577; --border:#e2e6ee; --accent:#1f6feb; --code:#f0f2f5; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#12151b; --card:#1b2029; --text:#e6e9ef; --muted:#9aa3b2; --border:#2b3240; --accent:#58a6ff; --code:#232a35; }
+    }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); line-height:1.7;
+      font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+    nav { position:sticky; top:0; z-index:1; display:flex; gap:8px; flex-wrap:wrap; align-items:center;
+      padding:10px 20px; background:var(--card); border-bottom:1px solid var(--border); }
+    nav a { padding:6px 14px; border-radius:6px; color:var(--text); text-decoration:none; border:1px solid var(--border); font-weight:600; font-size:.9rem; }
+    nav a.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+    nav .home { margin-left:auto; border:none; color:var(--muted); font-weight:400; }
+    main { max-width:1080px; margin:0 auto; padding:24px 20px 64px; }
+    article { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:8px 32px 32px; }
+    h1 { font-size:1.6rem; } h2 { margin-top:2.2em; padding-bottom:.3em; border-bottom:1px solid var(--border); font-size:1.3rem; }
+    h3 { margin-top:1.6em; font-size:1.08rem; }
+    table { border-collapse:collapse; width:100%; margin:12px 0; font-size:.9rem; display:block; overflow-x:auto; }
+    th, td { border:1px solid var(--border); padding:6px 10px; text-align:left; vertical-align:top; }
+    th { background:var(--code); }
+    code { background:var(--code); padding:1px 5px; border-radius:4px; font-size:.88em; }
+    pre { background:var(--code); padding:12px 16px; border-radius:8px; overflow-x:auto; }
+    pre code { padding:0; background:none; }
+    .mermaid { background:#fff; border-radius:8px; padding:12px; margin:16px 0; overflow-x:auto; text-align:center; }
+    a { color:var(--accent); }
+    .error { color:#d1242f; }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="?doc=architecture-design" data-doc="architecture-design">アーキテクチャ設計書</a>
+    <a href="?doc=test-design" data-doc="test-design">テスト設計書</a>
+    <a class="home" href="../">← トップへ戻る</a>
+  </nav>
+  <main><article id="content"><p>読み込み中…</p></article></main>
+
+  <script type="module">
+    import { marked } from "https://cdn.jsdelivr.net/npm/marked@15/lib/marked.esm.js";
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+
+    const docs = ["architecture-design", "test-design"];
+    // GitHub 上での設計書フォルダ（相対リンクの解決に使う）
+    const repoDocBase = "https://github.com/aztechaz357/embedded-dx-starter/blob/main/"
+      + document.querySelector('meta[name="repo-doc-path"]').content;
+    const requested = new URLSearchParams(location.search).get("doc");
+    const doc = docs.includes(requested) ? requested : docs[0];
+    document.querySelectorAll("nav a[data-doc]").forEach(a => a.classList.toggle("active", a.dataset.doc === doc));
+
+    const el = document.getElementById("content");
+    try {
+      const res = await fetch(`${doc}.md`);
+      if (!res.ok) throw new Error(`${doc}.md を読み込めませんでした（HTTP ${res.status}）`);
+      el.innerHTML = marked.parse(await res.text());
+      document.title = el.querySelector("h1")?.textContent ?? document.title;
+
+      // 文書間リンク（xxx.md）はビューア内の切り替えに、リポジトリ内の他ファイルへのリンクは GitHub に向ける
+      el.querySelectorAll("a[href]").forEach(a => {
+        const href = a.getAttribute("href");
+        const m = href.match(/^([\w-]+)\.md(#.*)?$/);
+        if (m && docs.includes(m[1])) a.href = `?doc=${m[1]}${m[2] ?? ""}`;
+        else if (!/^(https?:|#|\?)/.test(href)) a.href = new URL(href, repoDocBase).href;
+      });
+
+      // 見出しにアンカーを付ける
+      el.querySelectorAll("h2, h3").forEach(h => { h.id = h.textContent.trim().replace(/\s+/g, "-"); });
+
+      el.querySelectorAll("pre code.language-mermaid").forEach(code => {
+        const div = document.createElement("div");
+        div.className = "mermaid";
+        div.textContent = code.textContent;
+        code.parentElement.replaceWith(div);
+      });
+      mermaid.initialize({ startOnLoad: false, theme: "default", securityLevel: "strict" });
+      await mermaid.run({ querySelector: "div.mermaid" });
+    } catch (e) {
+      el.innerHTML = `<p class="error">${e.message}</p>`;
+    }
+  </script>
+</body>
+</html>

@@ -16,6 +16,7 @@
 | [トップ](https://aztechaz357.github.io/embedded-dx-starter/) | 最新のシミュレーション波形と各レポートへのリンク |
 | [設計書](https://aztechaz357.github.io/embedded-dx-starter/docs/) | Doxygen + Graphviz + Mermaid（構造図・状態遷移図・シーケンス図・呼び出しグラフ） |
 | [カバレッジ](https://aztechaz357.github.io/embedded-dx-starter/coverage/) | gcovr による行・分岐カバレッジ |
+| [アーキテクチャ設計書・テスト設計書](https://aztechaz357.github.io/embedded-dx-starter/design/) | クラス図・アクティビティ図・シーケンス図・タイミングチャート・状態遷移図、テストケースとトレーサビリティ（[Rust 版](https://aztechaz357.github.io/embedded-dx-starter/rs/design/)） |
 | [Rust 版](https://aztechaz357.github.io/embedded-dx-starter/rs/) | Rust 版の波形・設計書（cargo doc）・カバレッジ（cargo-llvm-cov） |
 
 トップページには、毎日 JST 08:00 に自動更新されるプロジェクト進捗ダッシュボード（バーンダウン / バーンアップ / CFD / フィーバーチャート）も表示されます。

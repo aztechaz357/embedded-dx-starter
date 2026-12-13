@@ -1,0 +1,533 @@
+# ソフトウェアアーキテクチャ設計書 — embedded-inverter-blueprint-rs
+
+| 項目 | 内容 |
+|---|---|
+| 対象 | `embedded-inverter-blueprint-rs`（汎用インバータ模擬ソフトウェア、Rust 2021） |
+| 版 | 1.0（2026-12-14） |
+| 関連文書 | [テスト設計書](test-design.md) / [C 言語版アーキテクチャ設計書](../../../embedded-inverter-blueprint-c/docs/design/architecture-design.md) / cargo doc（`just docs`） |
+
+---
+
+## 1. 目的と範囲
+
+本書は、C 言語版と同じ仕様の汎用インバータ模擬ソフトウェアを Rust で実装した `embedded-inverter-blueprint-rs` について、構造と振る舞いを定義する。
+対象は Cargo Workspace の 5 クレートである。
+
+- `inv_app`
+- `inv_middleware`
+- `inv_hal`
+- `inv_driver_sim`
+- `app_main`（実行ファイル `sim_inv`）
+
+振る舞い（状態遷移・制御周期の処理・出力 CSV）は C 言語版と同一である。本書では、Rust で実現方法が変わる部分を中心に記述する。
+
+## 2. 要求事項
+
+要求 ID は C 言語版と共通である。REQ-10 と REQ-11 には Rust 版での実現方法を書き添える。
+
+| ID | 区分 | 要求 |
+|---|---|---|
+| REQ-01 | 機能 | 運転指令を受けると `Stop` から `Run` に遷移し、目標周波数に向けて加速する |
+| REQ-02 | 機能 | 加減速は `accel_rate_hz_s × dt` ずつ行い、目標を行き過ぎない |
+| REQ-03 | 機能 | 出力電圧は V/f 一定（`v_per_hz × freq_hz`）とし、`[0, max_voltage_v]` にクリップする |
+| REQ-04 | 機能 | 停止指令で減速し、0 Hz に到達したら `Stop` に遷移してゲートを遮断する |
+| REQ-05 | 安全 | `\|電流\| > oc_threshold_a` を検出したら、どの状態からでも同じ周期で `Fault` に遷移してゲートを遮断する。その周期は PWM を出力しない |
+| REQ-06 | 安全 | `Fault` 中は運転指令を無視し、出力停止を維持する |
+| REQ-07 | 機能 | 異常リセットで `Fault` から `Stop` に戻る。`Fault` 以外では何もしない |
+| REQ-08 | 機能 | 出力電流は制御周期ごとに計測する |
+| REQ-09 | 機能 | 状態名は `STOP` / `RUN` / `FAULT` と表記する（C 言語版と同じ） |
+| REQ-10 | 構造 | 層間の依存方向を守る。上位 3 クレート（app / middleware / hal）は `no_std` とし、ベアメタル環境（Cortex-M4F）でビルドできる |
+| REQ-11 | 出力 | CSV（`time_s,state,freq_hz,voltage_v,current_a`）を標準出力に出す。内容は C 言語版とバイト単位で一致する |
+
+## 3. 設計方針
+
+| 品質特性 | 方針 | C 言語版との違い |
+|---|---|---|
+| 移植性 | 上位 3 クレートは `#![cfg_attr(not(test), no_std)]` とし、外部クレートに依存しない | C は ctest でヘッダを検査する。Rust はクロスビルドで確かめる |
+| テスト容易性 | `InverterApp<H: HalInverter>` にジェネリクスで HAL を注入する | 関数ポインタではなくトレイトを使う。型が合わない Fake はコンパイルで弾かれる |
+| 保守性 | 依存は各クレートの `Cargo.toml` だけで決まる | 宣言していないクレートを `use` すると `error[E0432]` |
+| 安全性 | `unsafe_code = "forbid"`。過電流判定は状態別処理より先に行う | メモリ安全性をコンパイラが保証する |
+| 決定性 | ヒープを使わない（`no_std` かつ `alloc` なし）。状態は `InverterApp` が所有する | HAL を参照ではなく所有するので、寿命管理が要らない |
+| 性能 | 静的ディスパッチ（単相化）。HAL 呼び出しはインライン展開できる | C は関数ポインタによる間接呼び出し |
+
+## 4. 論理構成（Cargo Workspace）
+
+```mermaid
+flowchart TB
+    subgraph EXE["app_main（bin: sim_inv）: DI の組み立てのみ"]
+        MAIN["main()"]
+    end
+    subgraph L1["crates/01_app : inv_app（no_std）"]
+        APP["InverterApp&lt;H&gt;<br/>Stop / Run / Fault"]
+    end
+    subgraph L2["crates/02_middleware : inv_middleware（no_std）"]
+        VF["ControlVf / ControlConfig<br/>ランプ / V/f / 過電流判定"]
+    end
+    subgraph L3["crates/03_hal : inv_hal（no_std）"]
+        HAL["trait HalInverter"]
+    end
+    subgraph L4["crates/04_driver_sim : inv_driver_sim"]
+        SIM["SimMotor<br/>RL 一次遅れ模擬モータ"]
+    end
+    APP -->|uses| VF
+    APP -->|トレイト境界| HAL
+    SIM -.->|impl HalInverter| HAL
+    MAIN -->|"InverterApp::new(SimMotor, cfg)"| APP
+    MAIN -->|constructs| SIM
+```
+
+| クレート | `[dependencies]` | `no_std` | 責務 |
+|---|---|---|---|
+| `inv_app` | `inv_middleware`, `inv_hal` | ✅ | 状態遷移と制御周期処理の統括。`ControlConfig` を再エクスポートする |
+| `inv_middleware` | なし | ✅ | 加減速ランプ・V/f 演算・過電流判定 |
+| `inv_hal` | なし | ✅ | `trait HalInverter` の定義 |
+| `inv_driver_sim` | `inv_hal` | — | RL 模擬モータ（`impl HalInverter`） |
+| `app_main` | `inv_app`, `inv_driver_sim` | — | DI とシナリオの実行 |
+
+`app_main` は `inv_middleware` に直接依存しない。設定型 `ControlConfig` は `inv_app` が再エクスポートしたものを使い、依存の経路を最小にする。
+
+## 5. クラス図
+
+```mermaid
+classDiagram
+    direction LR
+    class InverterApp~H: HalInverter~ {
+        <<struct / inv_app>>
+        -H hal
+        -ControlVf vf
+        -InverterState state
+        -bool run_cmd
+        -f64 current_a
+        -f64 voltage_v
+        +new(hal: H, cfg: ControlConfig) Self
+        +start(target_hz: f64)
+        +stop()
+        +reset_fault()
+        +tick(dt_s: f64)
+        -handle_run(dt_s: f64)
+        -shutdown_output()
+        +state() InverterState
+        +freq_hz() f64
+        +voltage_v() f64
+        +current_a() f64
+        +hal() &H
+        +hal_mut() &mut H
+    }
+    class InverterState {
+        <<enum / inv_app>>
+        Stop
+        Run
+        Fault
+        +as_str() &'static str
+    }
+    class ControlVf {
+        <<struct / inv_middleware>>
+        -ControlConfig cfg
+        -f64 freq_hz
+        -f64 target_hz
+        +new(cfg) Self
+        +config() &ControlConfig
+        +reset()
+        +set_target(target_hz: f64)
+        +target_hz() f64
+        +freq_hz() f64
+        +ramp_step(dt_s: f64) f64
+    }
+    class ControlConfig {
+        <<struct / inv_middleware>>
+        +f64 v_per_hz
+        +f64 max_voltage_v
+        +f64 accel_rate_hz_s
+        +f64 oc_threshold_a
+    }
+    class inv_middleware {
+        <<module functions>>
+        +calc_voltage(cfg, freq_hz) f64
+        +is_overcurrent(cfg, current_a) bool
+        -abs(x: f64) f64
+    }
+    class HalInverter {
+        <<trait / inv_hal>>
+        +set_pwm_voltage(&mut self, voltage_v: f64)
+        +read_current_a(&self) f64
+        +gate_shutdown(&mut self)
+    }
+    class SimMotor {
+        <<struct / inv_driver_sim>>
+        -f64 resistance_ohm
+        -f64 inductance_h
+        -f64 current_a
+        -f64 voltage_v
+        -bool gate_on
+        +new(r, l) Self
+        +set_resistance(r: f64)
+        +resistance_ohm() f64
+        +gate_on() bool
+        +step(dt_s: f64)
+    }
+    InverterApp *-- ControlVf : 所有
+    InverterApp --> InverterState : state
+    InverterApp *-- HalInverter : H を所有（ムーブ）
+    InverterApp ..> inv_middleware : 呼び出し
+    ControlVf *-- ControlConfig : 所有
+    inv_middleware ..> ControlConfig : 参照
+    SimMotor ..|> HalInverter : impl
+```
+
+| 要素 | 設計上の要点 |
+|---|---|
+| `HalInverter` | `&self` と `&mut self` の使い分けで、読み出し（電流の計測）と状態の変更（PWM・遮断）を型の上で区別する |
+| `InverterApp<H>` | HAL をムーブで受け取って所有する。シミュレーションでは `hal_mut()` で模擬モータを進める。Rust の借用規則により、アプリが HAL を使っている最中に外から書き換えることはできない |
+| `InverterState` | `match` で全状態を網羅しないとコンパイルエラーになる。そのため C 版の `"UNKNOWN"` のような範囲外の値は存在しない |
+| `ControlVf` | フィールドは非公開。テストも公開 API だけで状態を作る（C 版のテストは構造体のフィールドに直接書き込んでいる） |
+| `abs` | `f64::abs` は `std` 側の機能なので、`no_std` でも使えるよう `const fn` で自前実装する |
+
+## 6. 状態遷移図
+
+```mermaid
+stateDiagram-v2
+    [*] --> Stop : new
+    Stop --> Run : tick [run_cmd]
+    Run --> Run : tick / ランプ・V/f 出力
+    Run --> Stop : tick [!run_cmd かつ freq ≤ 0] / gate_shutdown
+    Stop --> Fault : tick [|I| > 15 A] / gate_shutdown
+    Run --> Fault : tick [|I| > 15 A] / gate_shutdown
+    Fault --> Fault : tick / 出力停止を維持
+    Fault --> Stop : reset_fault
+
+    note right of Run
+        Stop から遷移した周期にも
+        handle_run を実行する
+    end note
+    note right of Fault
+        start は無視（REQ-06）
+        過電流判定は Fault 中には行わない
+    end note
+```
+
+**状態遷移表**（`—` は遷移しないことを表す）
+
+| 現在の状態 ＼ イベント | 過電流（\|I\| > 15 A） | `run_cmd` = true | `run_cmd` = false かつ 0 Hz 到達 | `reset_fault()` |
+|---|---|---|---|---|
+| **Stop** | → Fault（ゲート遮断） | → Run（同じ周期でランプ開始） | — | —（無視） |
+| **Run** | → Fault（ゲート遮断） | Run（ランプ・V/f 出力） | → Stop（ゲート遮断） | —（無視） |
+| **Fault** | —（判定しない） | —（`start()` 自体を無視） | — | → Stop |
+
+## 7. アクティビティ図
+
+### 7.1 制御周期処理 `InverterApp::tick`
+
+```mermaid
+flowchart TD
+    S((開始)) --> A["self.current_a = self.hal.read_current_a()"]
+    A --> B{"state != Fault かつ<br/>is_overcurrent(cfg, current_a) ?"}
+    B -- Yes --> F1["state = Fault<br/>run_cmd = false<br/>vf.reset()"]
+    F1 --> F2["shutdown_output()<br/>voltage_v = 0, hal.gate_shutdown()"]
+    F2 --> E((終了))
+    B -- No --> C{"match state"}
+    C -- Stop --> D{"run_cmd ?"}
+    D -- No --> E
+    D -- Yes --> D2["state = Run"]
+    D2 --> R
+    C -- Run --> R["handle_run: freq = vf.ramp_step(dt)"]
+    C -- Fault --> E
+    R --> G{"!run_cmd かつ freq ≤ 0.0 ?"}
+    G -- Yes --> H1["state = Stop"]
+    H1 --> H2["shutdown_output()"]
+    H2 --> E
+    G -- No --> I["voltage_v = calc_voltage(cfg, freq)"]
+    I --> J["hal.set_pwm_voltage(voltage_v)"]
+    J --> E
+```
+
+### 7.2 加減速ランプ `ControlVf::ramp_step`
+
+```mermaid
+flowchart TD
+    S((開始)) --> A["step = cfg.accel_rate_hz_s × dt_s"]
+    A --> B{"freq_hz と target_hz"}
+    B -- "freq < target" --> C["freq += step"]
+    C --> C2{"freq > target ?"}
+    C2 -- Yes --> C3["freq = target"]
+    C2 -- No --> Z
+    C3 --> Z
+    B -- "freq > target" --> D["freq -= step"]
+    D --> D2{"freq < target ?"}
+    D2 -- Yes --> D3["freq = target"]
+    D2 -- No --> Z
+    D3 --> Z
+    B -- "等しい" --> Z["freq を返す"]
+    Z --> E((終了))
+```
+
+### 7.3 シミュレーション実行 `main`
+
+```mermaid
+flowchart TD
+    S((開始)) --> A["let mut app = InverterApp::new(SimMotor::new(20.0, 0.5), cfg)"]
+    A --> B["BufWriter で CSV ヘッダを出力"]
+    B --> L{"k in 0..=250"}
+    L -- 終了 --> FL["out.flush()"] --> E((終了))
+    L -- 次の k --> C{"k == 10 ?"}
+    C -- Yes --> C1["app.start(50.0)"]
+    C -- No --> D
+    C1 --> D{"k == 150 ?"}
+    D -- Yes --> D1["app.hal_mut().set_resistance(5.0)"]
+    D -- No --> T
+    D1 --> T["app.tick(0.01)"]
+    T --> P["writeln!（CSV 1 行）"]
+    P --> M["app.hal_mut().step(0.01)"]
+    M --> L
+```
+
+## 8. シーケンス図
+
+### 8.1 起動と依存性注入（所有権のムーブ）
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Main as main()
+    participant Sim as SimMotor
+    participant App as InverterApp<SimMotor>
+    participant VF as ControlVf
+    Main->>Sim: SimMotor::new(20.0, 0.5)
+    Sim-->>Main: motor（値）
+    Main->>App: InverterApp::new(motor, cfg)
+    Note over Main,App: motor の所有権が App にムーブされる
+    App->>VF: ControlVf::new(cfg)
+    Note over App: state = Stop, run_cmd = false
+```
+
+### 8.2 通常運転の 1 周期（Run）
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Main as main()
+    participant App as InverterApp::tick
+    participant VF as inv_middleware
+    participant HAL as H = SimMotor
+    Main->>App: app.tick(0.01)
+    App->>HAL: read_current_a(&self)
+    HAL-->>App: current_a
+    App->>VF: is_overcurrent(cfg, current_a)
+    VF-->>App: false
+    App->>VF: vf.ramp_step(0.01)
+    VF-->>App: freq_hz
+    App->>VF: calc_voltage(cfg, freq_hz)
+    VF-->>App: voltage_v
+    App->>HAL: set_pwm_voltage(&mut self, voltage_v)
+    Note over HAL: gate_on = true
+    Main->>Main: writeln!（CSV 1 行）
+    Main->>App: app.hal_mut()
+    App-->>Main: &mut SimMotor
+    Main->>HAL: step(0.01)
+    Note over HAL: i += dt·(V − R·i)/L
+```
+
+### 8.3 負荷急変から過電流トリップまで（t = 1.50〜1.52 s）
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Main as main()
+    participant App as InverterApp
+    participant VF as inv_middleware
+    participant HAL as SimMotor
+    Main->>HAL: hal_mut().set_resistance(5.0)（k = 150）
+    Main->>App: tick（t = 1.50）
+    App->>HAL: read_current_a()
+    HAL-->>App: 10.000 A
+    App->>HAL: set_pwm_voltage(200.0)
+    Main->>HAL: step → 13.000 A
+    Main->>App: tick（t = 1.51）
+    App->>HAL: read_current_a()
+    HAL-->>App: 13.000 A（しきい値以下）
+    App->>HAL: set_pwm_voltage(200.0)
+    Main->>HAL: step → 15.700 A
+    Main->>App: tick（t = 1.52）
+    App->>HAL: read_current_a()
+    HAL-->>App: 15.700 A
+    App->>VF: is_overcurrent(15.700)
+    VF-->>App: true
+    App->>VF: vf.reset()
+    App->>HAL: gate_shutdown()
+    Note over App: state = Fault（同じ周期に PWM は出さない）
+    Main->>HAL: step → 14.130 A（V = 0 V で減衰）
+```
+
+### 8.4 停止指令から停止まで
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant User as 上位（操作）
+    participant App as InverterApp
+    participant VF as ControlVf
+    participant HAL as H: HalInverter
+    User->>App: stop()
+    App->>VF: set_target(0.0)
+    Note over App: run_cmd = false
+    loop freq > 0 の間（毎周期）
+        App->>VF: ramp_step(dt)
+        VF-->>App: freq（50 Hz/s で減少）
+        App->>HAL: set_pwm_voltage(V/f)
+    end
+    App->>VF: ramp_step(dt)
+    VF-->>App: 0.0 Hz
+    App->>HAL: gate_shutdown()
+    Note over App: state = Stop
+```
+
+### 8.5 異常リセットと再起動
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant User as 上位（操作）
+    participant App as InverterApp
+    participant VF as ControlVf
+    User->>App: start(50.0)（Fault 中）
+    Note over App: 無視（REQ-06）
+    User->>App: reset_fault()
+    App->>VF: reset()
+    Note over App: state = Stop, run_cmd = false, voltage_v = 0
+    User->>App: start(50.0)
+    App->>VF: set_target(50.0)
+    Note over App: 次の tick で Run
+```
+
+## 9. タイミングチャート
+
+出力 CSV が C 言語版と一致するため、信号のタイミングも C 言語版と同じになる。
+
+### 9.1 全体（0〜2.5 s）
+
+```mermaid
+gantt
+    title 標準シナリオのタイミング（横軸は秒）
+    dateFormat x
+    axisFormat %-S.%L
+    tickInterval 250millisecond
+    section 状態
+    Stop                 : 0, 100
+    Run                  : 100, 1520
+    Fault                : crit, 1520, 2500
+    section run_cmd
+    true                 : 100, 1520
+    section ゲート
+    ON（PWM 出力）       : 100, 1520
+    OFF（遮断）          : crit, 1520, 2500
+    section 周波数
+    加速（50 Hz/s）      : 100, 1090
+    50 Hz 一定           : 1090, 1520
+    section 負荷抵抗
+    20 Ω                 : 0, 1500
+    5 Ω                  : crit, 1500, 2500
+    section イベント
+    start 50 Hz          : milestone, 100, 0ms
+    50 Hz・200 V 到達    : milestone, 1090, 0ms
+    set_resistance 5 Ω   : milestone, 1500, 0ms
+    過電流トリップ       : milestone, 1520, 0ms
+```
+
+### 9.2 トリップ前後の拡大（1.48〜1.56 s、1 マス = 1 制御周期）
+
+```mermaid
+gantt
+    title 過電流トリップ前後（10 ms 周期）
+    dateFormat x
+    axisFormat %-S.%L
+    tickInterval 10millisecond
+    section 計測電流
+    10.000 A     : 1480, 1510
+    13.000 A     : active, 1510, 1520
+    15.700 A     : crit, 1520, 1530
+    14.130 A     : 1530, 1540
+    12.717 A     : 1540, 1550
+    section 状態
+    Run          : 1480, 1520
+    Fault        : crit, 1520, 1560
+    section ゲート
+    ON           : 1480, 1520
+    OFF          : crit, 1520, 1560
+    section 負荷抵抗
+    20 Ω         : 1480, 1500
+    5 Ω          : crit, 1500, 1560
+```
+
+### 9.3 アナログ量
+
+周波数（青の線、最大 50 Hz）と出力電圧（橙の線、最大 200 V）
+
+```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#1f6feb, #e36209"}}}}%%
+xychart-beta
+    title "周波数 [Hz] と出力電圧 [V]"
+    x-axis "時刻 [s]" [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5]
+    y-axis "Hz / V" 0 --> 220
+    line [0, 0.5, 5.5, 10.5, 15.5, 20.5, 25.5, 30.5, 35.5, 40.5, 45.5, 50, 50, 50, 50, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    line [0, 2, 22, 42, 62, 82, 102, 122, 142, 162, 182, 200, 200, 200, 200, 200, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+```
+
+出力電流（緑の線、トリップ前後を 10 ms 刻みで表示）と過電流しきい値 15 A（赤の線）
+
+```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#2da44e, #d1242f"}}}}%%
+xychart-beta
+    title "出力電流 [A]（1.45〜1.60 s）"
+    x-axis "時刻 [s]" [1.45, 1.46, 1.47, 1.48, 1.49, 1.50, 1.51, 1.52, 1.53, 1.54, 1.55, 1.56, 1.57, 1.58, 1.59, 1.60]
+    y-axis "A" 0 --> 18
+    line [10, 10, 10, 10, 10, 10, 13.0, 15.7, 14.13, 12.717, 11.445, 10.301, 9.271, 8.344, 7.509, 6.758]
+    line [15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15]
+```
+
+## 10. 物理構成
+
+```text
+embedded-inverter-blueprint-rs/
+├── Cargo.toml                  # Workspace と共通 lint（unsafe_code = forbid, missing_docs = warn）
+├── crates/
+│   ├── 01_app/         inv_app         src/lib.rs（状態遷移 ＋ FakeHal を使うテスト）
+│   ├── 02_middleware/  inv_middleware  src/lib.rs
+│   ├── 03_hal/         inv_hal         src/lib.rs
+│   ├── 04_driver_sim/  inv_driver_sim  src/lib.rs
+│   └── app_main/       sim_inv         src/main.rs
+├── docs/mermaid-header.html    # cargo doc に Mermaid を埋め込むためのヘッダ
+└── justfile
+```
+
+### 依存ルールを機械的に強制する仕組み
+
+1. Cargo は `[dependencies]` に書いたクレートしかリンクしない。
+   - 例: `inv_app` で `use inv_driver_sim::SimMotor;` と書くと `error[E0432]: unresolved import` になる。
+2. `just nostd` で、上位 3 クレートを `thumbv7em-none-eabihf`（Cortex-M4F、OS なし）向けにビルドする。`std` を使うとビルドに失敗する（REQ-10）。
+3. `cargo clippy -- -D warnings` と `unsafe_code = "forbid"` で、警告と unsafe を 1 件も残さない。
+
+## 11. パラメータ
+
+| 名前 | 値 | 単位 | 定義場所 |
+|---|---|---|---|
+| `v_per_hz` | 4.0 | V/Hz | `main.rs`（`ControlConfig`） |
+| `max_voltage_v` | 200.0 | V | 同上 |
+| `accel_rate_hz_s` | 50.0 | Hz/s | 同上 |
+| `oc_threshold_a` | 15.0 | A | 同上 |
+| 制御周期 `SIM_DT_S` | 0.01 | s | `main.rs` |
+| 模擬モータ R / L | 20 → 5 / 0.5 | Ω / H | `main.rs` |
+
+## 12. 拡張方針
+
+- **実機への移植**: `crates/04_driver_stm32` などを追加し、`impl HalInverter` を書く。`embedded-hal` の PWM / ADC トレイトの上に実装すれば、マイコンのベンダーに依存しない。アプリ層は変更しない。
+- **割り込みとの共有**: 制御周期をタイマ割り込みで回す場合は、`InverterApp` を `critical_section::Mutex<RefCell<…>>` に入れて共有する。所有権のモデルはそのまま使える。
+- **過電流フィルタ**: ミドルウェア層に判定器を追加する。C 言語版と同時に変更し、`just parity` で両者の一致を確かめる。
+
+## 13. 設計判断の記録
+
+| ID | 判断 | 理由 | 代わりの案 |
+|---|---|---|---|
+| ADR-1 | ジェネリクス `InverterApp<H: HalInverter>` による静的ディスパッチ | 間接呼び出しがなく、`no_std` でヒープも要らない。Fake への差し替えも型で保証される | `&mut dyn HalInverter`: 寿命パラメータが要り、呼び出しは間接になる |
+| ADR-2 | HAL を所有する（ムーブ） ＋ `hal_mut()` | 寿命の注釈が要らず、借用規則で同時アクセスを防げる | `&'a mut H` を保持する: シミュレーションのループで借用が衝突する |
+| ADR-3 | `f64` を使う | プロンプト（仕様）の指定。M4F では倍精度の演算がソフトウェア処理になるため、実機では `f32` を再検討する | `f32`: C 言語版と同じ精度になる |
+| ADR-4 | `ControlConfig` を `inv_app` から再エクスポートする | `app_main` の依存を app と driver の 2 つだけにする | `app_main` が middleware にも依存する |
+| ADR-5 | 過電流判定は状態別処理より先、`Stop → Run` の周期にランプも実行 | C 言語版と同じ振る舞いにし、CSV を一致させる（REQ-11） | — |

@@ -85,6 +85,9 @@ jobs:
           cp -r target/llvm-cov/html/. "$site/coverage/"
           cp docs/metrics/*.png "$site/metrics/"
           cp docs/site/index.html "$site/index.html"
+          mkdir -p "$site/design"
+          cp docs/site/design.html "$site/design/index.html"
+          cp docs/design/*.md "$site/design/"
           ls -R "$site" | head -n 20
 
       - name: Configure Pages
