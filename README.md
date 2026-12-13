@@ -29,6 +29,7 @@
 
 [GitHub Projects「embedded-dx-starter 開発ロードマップ」](https://github.com/users/aztechaz357/projects/11) の親 Issue（`epic` ラベル）ごとに、営業日ベースの計画と実績・次の 1 日 / 1 週で必要な伸びを毎朝 JST 08:00 に自動更新します。
 列の意味は [embedded-inverter-blueprint-c/README.md](embedded-inverter-blueprint-c/README.md#アイテム別の進捗今日今週どれだけ進めればよいか) を参照してください。
+自動更新には、トークン `ADD_TO_PROJECT_PAT` の登録が必要です（[手順](#token-setup)）。
 
 <!-- item-progress:start -->
 **基準日: 2026-12-14（朝の時点）**
@@ -47,6 +48,87 @@
 
 差: 🟢 計画どおりか先行 / 🟡 10 ポイント未満の遅れ / 🔴 10 ポイント以上の遅れ。計画は営業日（土日・祝日・設定した休日を除く）で計算。日次・週次の実績は前の営業日（5 営業日前）の記録があるときに出ます。
 <!-- item-progress:end -->
+
+## 🔑 GitHub Projects 連携の設定（トークンの登録）<a id="token-setup"></a>
+
+毎朝の進捗集計（[daily-metrics.yml](.github/workflows/daily-metrics.yml)）と、Issue / PR を Project に自動で入れる処理（[project-auto-add.yml](.github/workflows/project-auto-add.yml)）は、
+[GitHub Projects「embedded-dx-starter 開発ロードマップ」](https://github.com/users/aztechaz357/projects/11) を読み書きします。
+Actions が自動で使う `GITHUB_TOKEN` はリポジトリの中しか操作できず、ユーザーが持つ Project には触れられないため、
+**個人のトークン（PAT）を Secret `ADD_TO_PROJECT_PAT` として登録**します。トークンも Actions も無料です（public リポジトリは Actions の実行時間が無制限）。
+
+| 登録するもの | 場所 | 値 |
+|---|---|---|
+| Secret `ADD_TO_PROJECT_PAT` | Settings → Secrets and variables → Actions → **Secrets** | 手順 1 で作るトークン |
+| Variable `PROJECT_URL` | Settings → Secrets and variables → Actions → **Variables** | `https://github.com/users/aztechaz357/projects/11` |
+
+> **順番に注意**: 先に Secret を登録してから Variable を登録します。
+> `PROJECT_URL` があると project-auto-add が動き始めるため、Secret がない状態だと Issue を作るたびにジョブが失敗します。
+
+### 1. トークン（classic PAT）を作る
+
+1. GitHub にログインし、[Settings → Developer settings → Personal access tokens → Tokens (classic)](https://github.com/settings/tokens) を開く
+   （右上のアイコン → **Settings** → 左のメニューの一番下 **Developer settings**）
+2. **Generate new token** → **Generate new token (classic)** を選ぶ
+   - スコープを選んだ状態で開くリンク: [新しいトークンを作る（project・public_repo）](https://github.com/settings/tokens/new?scopes=project,public_repo&description=embedded-dx-starter%20ADD_TO_PROJECT_PAT)
+3. 次のとおり入力して **Generate token** を押す
+
+   | 項目 | 入力 |
+   |---|---|
+   | Note | `embedded-dx-starter ADD_TO_PROJECT_PAT`（何に使うかわかる名前） |
+   | Expiration | `90 days` など（無期限は避ける） |
+   | Select scopes | **`project`**（Project の読み書き）と **`public_repo`**（public リポジトリの Issue の読み取り）だけにチェック |
+
+   リポジトリを private にした場合は、`public_repo` の代わりに `repo` を選びます。
+4. 表示された `ghp_...` で始まる文字列をコピーする。**この画面を閉じると二度と表示されない**ので、次の手順まで閉じない
+
+### 2. Secret `ADD_TO_PROJECT_PAT` を登録する
+
+**ブラウザで登録する場合**
+
+1. [リポジトリの Settings → Secrets and variables → Actions](https://github.com/aztechaz357/embedded-dx-starter/settings/secrets/actions) を開く
+2. **Secrets** タブの **New repository secret** を押す
+3. **Name** に `ADD_TO_PROJECT_PAT`、**Secret** に手順 1 でコピーしたトークンを貼り付けて **Add secret** を押す
+
+**gh コマンドで登録する場合**
+
+```powershell
+gh secret set ADD_TO_PROJECT_PAT -R aztechaz357/embedded-dx-starter
+```
+
+`? Paste your secret` と表示されたらトークンを貼り付けて Enter を押します（入力は画面に表示されません）。
+トークンをコマンドの引数に直接書くと、シェルの履歴に残るので避けてください。
+
+### 3. Variable `PROJECT_URL` を登録する
+
+**ブラウザ**: 同じ画面の **Variables** タブ → **New repository variable** → Name `PROJECT_URL`、Value `https://github.com/users/aztechaz357/projects/11` → **Add variable**
+
+**gh コマンド**:
+
+```powershell
+gh variable set PROJECT_URL -R aztechaz357/embedded-dx-starter --body "https://github.com/users/aztechaz357/projects/11"
+```
+
+### 4. 動作を確認する
+
+1. [Actions → Daily project metrics](https://github.com/aztechaz357/embedded-dx-starter/actions/workflows/daily-metrics.yml) の **Run workflow** を押す（または下のコマンド）
+
+   ```powershell
+   gh workflow run daily-metrics.yml -R aztechaz357/embedded-dx-starter
+   ```
+
+2. 成功すると `chore(metrics): daily snapshot …` のコミットが自動で入り、README の表と [進捗ページ](https://aztechaz357.github.io/embedded-dx-starter/progress/) が更新される
+3. Issue を 1 件作り、Project に自動で追加されることを確かめる
+
+ログの `updated history.csv: …` と `updated items.json …` の行が、Project から読めた印です。
+`running in offline mode` と出る場合は、Secret か Variable の名前が違っています。
+
+### トークンの期限が切れたとき・漏れたとき
+
+- 期限の 1 週間ほど前に GitHub からメールが届きます。[Tokens (classic)](https://github.com/settings/tokens) でトークンを開き **Regenerate token** を押し、手順 2 で Secret を上書きします
+- 期限が切れると daily-metrics が `401 Client Error: Unauthorized` で失敗し、進捗が更新されなくなります
+- `project not found or not accessible` や `GraphQL: … INSUFFICIENT_SCOPES` で失敗する場合は、トークンに `project` スコープが付いていません
+- トークンを Issue・チャット・コミットに貼らないでください。漏れた場合は、すぐに [Tokens (classic)](https://github.com/settings/tokens) で **Delete** し、作り直して登録し直します
+- Secret の値はログに表示されません（Actions が `***` に置き換えます）
 
 ## 📦 プロジェクト
 

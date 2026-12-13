@@ -200,12 +200,13 @@ GitHub Projects (v2) のステータス件数（Todo / In Progress / In Review /
 3. PR は [テンプレート](../.github/PULL_REQUEST_TEMPLATE.md) に沿って `Closes #<番号>` を書き、[CI](../.github/workflows/ci.yml)（`just all`）の通過を確認してマージする
 4. マージで Issue がクローズされ、Projects 上で Done に移動 → 翌朝のチャートに反映される
 
-**初期設定（初回のみ）**
+**初期設定（初回のみ）** — このリポジトリでは手順 1・2 は済んでいます（[Project 11](https://github.com/users/aztechaz357/projects/11)）
 
 1. GitHub Projects (v2) を作成し、Status 列を `Todo` / `In Progress` / `In Review` / `Done` にする（既定の 3 列に **In Review** を追加）
    - アイテム別の進捗表を使う場合は、フィールド **開始日**（Date）・**完了予定日**（Date）・**Action**（Text）・**見積 (人日)**（Number、任意）も追加する
 2. Project の **Workflows** で標準ワークフロー **Item closed → Done**（あわせて **Pull request merged → Done**）を ON にする
-3. classic PAT（スコープ: `project`, `repo`）を作成し、リポジトリの **Settings → Secrets and variables → Actions → Secrets** に `ADD_TO_PROJECT_PAT` として登録する
+3. classic PAT（スコープ: `project`, `public_repo`。private リポジトリなら `repo`）を作成し、リポジトリの **Settings → Secrets and variables → Actions → Secrets** に `ADD_TO_PROJECT_PAT` として登録する
+   - 画面ごとの詳しい手順は [ルートの README の「GitHub Projects 連携の設定」](../README.md#token-setup) を参照
 4. 同じ画面の **Variables** に `PROJECT_URL`（例: `https://github.com/users/<ユーザー名>/projects/<番号>`）を登録する
    - 2 つのワークフロー（project-auto-add / daily-metrics）はこの 1 つの変数を共有するため、YAML の書き換えは不要です
    - 未登録の間、project-auto-add はスキップされ、daily-metrics は history.csv だけからチャートを描き直します
@@ -230,7 +231,7 @@ GitHub Projects (v2) のステータス件数（Todo / In Progress / In Review /
 | `/coverage/` | gcovr カバレッジレポート |
 | `/metrics/` | 波形などのチャート画像 |
 
-**初期設定（初回のみ）**
+**初期設定（初回のみ）** — このリポジトリでは手順 1・2 は済んでいます（[Project 11](https://github.com/users/aztechaz357/projects/11)）
 
 1. GitHub のリポジトリで **Settings → Pages** を開く
 2. **Build and deployment → Source** を **GitHub Actions** に切り替える
