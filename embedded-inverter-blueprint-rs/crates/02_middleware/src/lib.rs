@@ -111,10 +111,20 @@ const fn abs(x: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    //! ミドルウェア層の単体テスト（UT-MW-01〜14）
+    //!
+    //! - 共通の前提: `cfg()` のパラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s（1 周期のランプ幅 0.5 Hz）
+    //! - 浮動小数の比較: `assert_close`（|実測 − 期待| < 1e-9）
+    //! - 技法: 同値分割と境界値分析（テスト設計書 4.1 節）
+    //! - テストケース ID（UT-xx-nn）と要求 ID（REQ-xx）は `docs/design/test-design.md` と対応する。
+    //! - 各テストの doc コメントに、目的・要求 / 技法・前提・手順・期待値を書く。
+
     use super::*;
 
+    /// テストの制御周期 [s]（1 周期のランプ幅 = 50 Hz/s × 0.01 s = 0.5 Hz）
     const DT: f64 = 0.01;
 
+    /// 標準パラメータ（製品の `main.rs` と同じ値）
     fn cfg() -> ControlConfig {
         ControlConfig {
             v_per_hz: 4.0,
@@ -124,6 +134,7 @@ mod tests {
         }
     }
 
+    /// 浮動小数を許容誤差 1e-9 で比較する（失敗時は期待値と実測値を表示）
     fn assert_close(actual: f64, expected: f64) {
         assert!(
             (actual - expected).abs() < 1e-9,
@@ -132,6 +143,14 @@ mod tests {
     }
 
     // ---- 初期化・リセット ----
+    /// UT-MW-01 生成直後は周波数・目標とも 0 Hz
+    ///
+    /// - **目的**: 起動直後に出力周波数が 0 Hz であること（意図しない出力が出ないこと）を確認する。
+    /// - **要求 / 技法**: REQ-01 / 初期状態の確認
+    /// - **前提**: `ControlVf::new(cfg())` 直後
+    /// - **期待値**:
+    ///   - `freq_hz()` = 0.0、`target_hz()` = 0.0
+    ///   - `config()` が渡した `cfg()` と等しい
     #[test]
     fn new_starts_at_zero() {
         let vf = ControlVf::new(cfg());
@@ -140,6 +159,16 @@ mod tests {
         assert_eq!(vf.config(), &cfg());
     }
 
+    /// UT-MW-02 リセットで周波数・目標が 0 に戻り、パラメータは保持される
+    ///
+    /// - **目的**: 過電流トリップ時・異常リセット時に呼ばれる `reset()` が、運転状態だけを消して設定値を壊さないことを確認する。
+    /// - **要求 / 技法**: REQ-05、REQ-07 / 正常系
+    /// - **前提**: 目標 50 Hz で 1 周期ランプ済み（0.5 Hz）
+    /// - **手順**:
+    ///   1. `reset()` を呼ぶ
+    /// - **期待値**:
+    ///   - `freq_hz()` = 0.0、`target_hz()` = 0.0
+    ///   - `config().v_per_hz` = 4.0（保持）
     #[test]
     fn reset_clears_frequency_and_target_but_keeps_config() {
         let mut vf = ControlVf::new(cfg());
@@ -152,6 +181,16 @@ mod tests {
     }
 
     // ---- ランプ上昇 ----
+    /// UT-MW-03 加速ランプは 1 周期に accel_rate × dt だけ増える
+    ///
+    /// - **目的**: 加速レート 50 Hz/s が周期 0.01 s あたり 0.5 Hz の増分として反映されることを確認する。
+    /// - **要求 / 技法**: REQ-02 / 同値分割（目標までの残差 > 1 周期の幅）
+    /// - **前提**: 周波数 0 Hz、目標 50 Hz
+    /// - **手順**:
+    ///   1. `ramp_step(DT)` を 2 回呼ぶ
+    /// - **期待値**:
+    ///   - 1 回目の戻り値 = 0.5 Hz
+    ///   - 2 回目の戻り値 = 1.0 Hz
     #[test]
     fn ramp_up_increases_by_accel_rate_times_dt() {
         let mut vf = ControlVf::new(cfg());
@@ -160,6 +199,15 @@ mod tests {
         assert_close(vf.ramp_step(DT), 1.0);
     }
 
+    /// UT-MW-04 加速ランプは目標を行き過ぎない
+    ///
+    /// - **目的**: 残差が 1 周期の幅より小さいとき、目標ちょうどで止まる（オーバーシュートしない）ことを確認する。
+    /// - **要求 / 技法**: REQ-02 / 境界値分析（残差 0.3 Hz < 幅 0.5 Hz）
+    /// - **前提**: 周波数 0 Hz、目標 0.3 Hz
+    /// - **手順**:
+    ///   1. `ramp_step(DT)` を 1 回呼ぶ
+    /// - **期待値**:
+    ///   - 戻り値 = 0.3 Hz（0.5 Hz にならない）
     #[test]
     fn ramp_up_does_not_overshoot_target() {
         let mut vf = ControlVf::new(cfg());
@@ -167,6 +215,15 @@ mod tests {
         assert_close(vf.ramp_step(DT), 0.3);
     }
 
+    /// UT-MW-05 加速を続けると目標周波数に到達して保持する
+    ///
+    /// - **目的**: 0 → 50 Hz の加速（理論上 100 周期 = 1.0 s）で目標に到達し、その後も目標を保つことを確認する。
+    /// - **要求 / 技法**: REQ-02 / 正常系（長時間の繰り返し）
+    /// - **前提**: 周波数 0 Hz、目標 50 Hz
+    /// - **手順**:
+    ///   1. `ramp_step(DT)` を 120 回呼ぶ（到達に必要な 100 回より多い）
+    /// - **期待値**:
+    ///   - `freq_hz()` = 50.0 Hz（誤差が蓄積しても目標でクランプされる）
     #[test]
     fn ramp_up_reaches_target_after_one_second() {
         let mut vf = ControlVf::new(cfg());
@@ -178,6 +235,16 @@ mod tests {
     }
 
     // ---- ランプ下降 ----
+    /// UT-MW-06 減速ランプは 1 周期に accel_rate × dt だけ減る
+    ///
+    /// - **目的**: 停止指令後の減速が加速と同じレート（0.5 Hz/周期）で行われることを確認する。
+    /// - **要求 / 技法**: REQ-02、REQ-04 / 同値分割（目標までの残差 > 1 周期の幅）
+    /// - **前提**: 目標 10 Hz で 20 周期ランプして 10 Hz（フィールドは非公開のため公開 API で状態を作る）
+    /// - **手順**:
+    ///   1. 目標を 0 Hz にする
+    ///   2. `ramp_step(DT)` を 1 回呼ぶ
+    /// - **期待値**:
+    ///   - 戻り値 = 9.5 Hz
     #[test]
     fn ramp_down_decreases_by_accel_rate_times_dt() {
         let mut vf = ControlVf::new(cfg());
@@ -189,6 +256,16 @@ mod tests {
         assert_close(vf.ramp_step(DT), 9.5);
     }
 
+    /// UT-MW-07 減速ランプは目標を下回らない
+    ///
+    /// - **目的**: 残差が 1 周期の幅より小さいとき、0 Hz ちょうどで止まる（負の周波数にならない）ことを確認する。
+    /// - **要求 / 技法**: REQ-02、REQ-04 / 境界値分析（残差 0.2 Hz < 幅 0.5 Hz）
+    /// - **前提**: 目標 0.2 Hz で 1 周期ランプして 0.2 Hz
+    /// - **手順**:
+    ///   1. 目標を 0 Hz にする
+    ///   2. `ramp_step(DT)` を 1 回呼ぶ
+    /// - **期待値**:
+    ///   - 戻り値 = 0.0 Hz（−0.3 Hz にならない）
     #[test]
     fn ramp_down_does_not_undershoot_target() {
         let mut vf = ControlVf::new(cfg());
@@ -198,6 +275,15 @@ mod tests {
         assert_close(vf.ramp_step(DT), 0.0);
     }
 
+    /// UT-MW-08 目標に到達済みならランプは周波数を変えない
+    ///
+    /// - **目的**: 周波数 = 目標のとき、ランプ処理が周波数を変化させないことを確認する。
+    /// - **要求 / 技法**: REQ-02 / 同値分割（残差 = 0）
+    /// - **前提**: 周波数 0 Hz、目標 0 Hz
+    /// - **手順**:
+    ///   1. `ramp_step(DT)` を 1 回呼ぶ
+    /// - **期待値**:
+    ///   - 戻り値 = 0.0 Hz
     #[test]
     fn ramp_holds_when_at_target() {
         let mut vf = ControlVf::new(cfg());
@@ -205,33 +291,82 @@ mod tests {
     }
 
     // ---- V/f 一定制御・電圧クリップ ----
+    /// UT-MW-09 比例領域では電圧 = V/f 比 × 周波数
+    ///
+    /// - **目的**: V/f 一定制御の基本式（V = 4.0 × f）を確認する。
+    /// - **要求 / 技法**: REQ-03 / 同値分割（比例領域の代表値）
+    /// - **手順**:
+    ///   1. `calc_voltage(&cfg(), 25.0)` を呼ぶ
+    /// - **期待値**:
+    ///   - 戻り値 = 100.0 V
     #[test]
     fn voltage_is_proportional_to_frequency() {
         assert_close(calc_voltage(&cfg(), 25.0), 100.0);
     }
 
+    /// UT-MW-10 電圧は上限 max_voltage_v でクリップされる
+    ///
+    /// - **目的**: 出力電圧が上限 200 V を超えないこと（境界ちょうどと上限超えの両方）を確認する。
+    /// - **要求 / 技法**: REQ-03 / 境界値分析（50 Hz → ちょうど 200 V）・同値分割（80 Hz → 上限超え）
+    /// - **手順**:
+    ///   1. `calc_voltage` を 50 Hz で呼ぶ
+    ///   2. `calc_voltage` を 80 Hz で呼ぶ
+    /// - **期待値**:
+    ///   - どちらも 200.0 V（80 Hz でも 320 V にならない）
     #[test]
     fn voltage_is_clipped_at_max() {
         assert_close(calc_voltage(&cfg(), 50.0), 200.0);
         assert_close(calc_voltage(&cfg(), 80.0), 200.0);
     }
 
+    /// UT-MW-11 負の周波数では電圧は 0 V にクリップされる
+    ///
+    /// - **目的**: 異常な入力（負の周波数）でも負の電圧指令を出さないことを確認する（防御的設計）。
+    /// - **要求 / 技法**: REQ-03 / 同値分割（無効な入力クラス）
+    /// - **手順**:
+    ///   1. `calc_voltage` を −10 Hz で呼ぶ
+    /// - **期待値**:
+    ///   - 戻り値 = 0.0 V（−40 V にならない）
     #[test]
     fn voltage_is_clipped_at_zero_for_negative_frequency() {
         assert_close(calc_voltage(&cfg(), -10.0), 0.0);
     }
 
     // ---- 過電流判定（正負の絶対値） ----
+    /// UT-MW-12 正方向の過電流を検出する
+    ///
+    /// - **目的**: しきい値 15 A をわずかに超える正の電流で過電流と判定することを確認する。
+    /// - **要求 / 技法**: REQ-05 / 境界値分析（しきい値 + 0.1 A）
+    /// - **手順**:
+    ///   1. `is_overcurrent(&cfg(), 15.1)` を呼ぶ
+    /// - **期待値**:
+    ///   - `true`
     #[test]
     fn overcurrent_positive() {
         assert!(is_overcurrent(&cfg(), 15.1));
     }
 
+    /// UT-MW-13 負方向の過電流も検出する
+    ///
+    /// - **目的**: 電流は符号付きで計測されるため、絶対値で判定して負の過電流も見逃さないことを確認する。
+    /// - **要求 / 技法**: REQ-05 / 境界値分析（−しきい値 − 0.1 A）
+    /// - **手順**:
+    ///   1. `is_overcurrent(&cfg(), -15.1)` を呼ぶ
+    /// - **期待値**:
+    ///   - `true`
     #[test]
     fn overcurrent_negative() {
         assert!(is_overcurrent(&cfg(), -15.1));
     }
 
+    /// UT-MW-14 しきい値以内（しきい値ちょうどを含む）は過電流ではない
+    ///
+    /// - **目的**: 判定が「>」（しきい値ちょうどは正常）であること、正常範囲で誤トリップしないことを確認する。
+    /// - **要求 / 技法**: REQ-05 / 境界値分析（±14.9 A：境界の内側、±15.0 A：境界ちょうど）
+    /// - **手順**:
+    ///   1. `is_overcurrent` を 14.9、−14.9、15.0、−15.0 A で呼ぶ
+    /// - **期待値**:
+    ///   - すべて `false`
     #[test]
     fn no_overcurrent_within_threshold() {
         assert!(!is_overcurrent(&cfg(), 14.9));

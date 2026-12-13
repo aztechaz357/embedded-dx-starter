@@ -281,6 +281,13 @@ just test    # 単体テストとアーキテクチャテストだけを実行
 just cov     # build-cov/html/index.html にカバレッジレポートを出力
 ```
 
+### テストコードのコメント
+
+各テストには、本書と同じ項目（ケース ID・目的・要求 / 技法・前提・手順・期待値）を Doxygen コメント（`@test`）で書いている。
+`just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 28 件のテストが一覧になる。
+各テストのページには、そのテストが呼び出す製品コードの関数も表示される（`REFERENCES_RELATION`）。
+GoogleTest の `TEST_F` / `TEST` マクロは、Doxyfile の `PREDEFINED` 設定で通常の関数として解釈させている。
+
 ## 9. 既知の課題と今後の追加候補
 
 | 内容 | 対応案 |

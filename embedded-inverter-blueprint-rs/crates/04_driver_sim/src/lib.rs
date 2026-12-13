@@ -70,8 +70,23 @@ impl HalInverter for SimMotor {
 
 #[cfg(test)]
 mod tests {
+    //! ドライバ層（模擬モータ）の単体テスト（UT-DRV-01〜03）
+    //!
+    //! - 目的: シミュレーションの物理モデル（RL 一次遅れ回路）と HAL 実装を検証する（C 言語版にはないテスト）
+    //! - テストケース ID（UT-xx-nn）と要求 ID（REQ-xx）は `docs/design/test-design.md` と対応する。
+    //! - 各テストの doc コメントに、目的・要求 / 技法・前提・手順・期待値を書く。
+
     use super::*;
 
+    /// UT-DRV-01 一定電圧を加え続けると電流は V/R に収束する
+    ///
+    /// - **目的**: 模擬モータ（RL 一次遅れ回路）の前進オイラー積分が、定常電流 V/R を正しく再現することを確認する。
+    /// - **要求 / 技法**: REQ-11（シミュレーションの物理モデル）/ 正常系
+    /// - **前提**: R = 20 Ω、L = 0.5 H、`set_pwm_voltage(200.0)`（ゲート ON）
+    /// - **手順**:
+    ///   1. `step(0.001)` を 1000 回呼ぶ（1 s = 時定数 L/R = 25 ms の 40 倍）
+    /// - **期待値**:
+    ///   - `read_current_a()` が 10.0 A に一致（誤差 1e-6 未満）
     #[test]
     fn current_converges_to_v_over_r() {
         let mut m = SimMotor::new(20.0, 0.5);
@@ -82,6 +97,17 @@ mod tests {
         assert!((m.read_current_a() - 10.0).abs() < 1e-6);
     }
 
+    /// UT-DRV-02 ゲート遮断後は印加電圧 0 V で電流が減衰する
+    ///
+    /// - **目的**: HAL の `gate_shutdown` が模擬モータへの電圧印加を止めることを確認する（Fault 後の電流減衰の前提）。
+    /// - **要求 / 技法**: REQ-05 / 正常系
+    /// - **前提**: R = 5 Ω、L = 0.5 H、100 V で 1 ステップ通電（電流 > 0）
+    /// - **手順**:
+    ///   1. `gate_shutdown()`
+    ///   2. `step(0.01)` を 1 回呼ぶ
+    /// - **期待値**:
+    ///   - `gate_on()` = `false`
+    ///   - 電流が遮断前より小さい
     #[test]
     fn gate_shutdown_removes_voltage() {
         let mut m = SimMotor::new(5.0, 0.5);
@@ -95,6 +121,15 @@ mod tests {
         assert!(m.read_current_a() < before); // 減衰する
     }
 
+    /// UT-DRV-03 負荷抵抗を変更できる
+    ///
+    /// - **目的**: シナリオの負荷急変（20 Ω → 5 Ω）に使う `set_resistance` が抵抗値を書き換えることを確認する。
+    /// - **要求 / 技法**: REQ-11（シナリオの再現）/ 正常系
+    /// - **前提**: R = 20 Ω
+    /// - **手順**:
+    ///   1. `set_resistance(5.0)`
+    /// - **期待値**:
+    ///   - `resistance_ohm()` = 5.0 Ω
     #[test]
     fn set_resistance_changes_load() {
         let mut m = SimMotor::new(20.0, 0.5);

@@ -22,6 +22,8 @@ STRIP_FROM_PATH        = .
 EXTRACT_ALL            = YES
 EXTRACT_STATIC         = YES
 EXTRACT_PRIVATE        = YES
+# テストコード（tests/*.cpp）は無名名前空間に置いているため、その中も抽出する
+EXTRACT_ANON_NSPACES   = YES
 SOURCE_BROWSER         = YES
 INLINE_SOURCES         = NO
 REFERENCED_BY_RELATION = YES
@@ -32,8 +34,9 @@ REFERENCES_RELATION    = YES
 #---------------------------------------------------------------------------
 INPUT                  = docs/architecture.md \
                          layers \
-                         app_main
-FILE_PATTERNS          = *.c *.h *.md
+                         app_main \
+                         tests
+FILE_PATTERNS          = *.c *.h *.md *.cpp
 RECURSIVE              = YES
 USE_MDFILE_AS_MAINPAGE = docs/architecture.md
 EXCLUDE_PATTERNS       = */build*/* */_deps/*
@@ -42,6 +45,15 @@ EXCLUDE_PATTERNS       = */build*/* */_deps/*
 # Mermaid: @mermaid ... @endmermaid  →  <pre class="mermaid"> ... </pre>
 #   docs/footer.html で Mermaid v11 (ESM) を読み込み、描画する
 #---------------------------------------------------------------------------
+# ---- GoogleTest のテストを Doxygen の関数として扱う ----
+# TEST_F(VfTest, InitStartsAtZero) を void VfTest_InitStartsAtZero() に展開し、
+# 各テストの @test コメント（目的・前提・手順・期待値）を関数の説明として出力する。
+# @test を付けたテストは「テスト一覧」ページ（test.html）にも集約される。
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = "TEST_F(fixture,name)=void fixture##_##name()" \
+                         "TEST(suite,name)=void suite##_##name()"
 ALIASES                = "mermaid=\htmlonly[block]<pre class=\"mermaid\">" \
                          "endmermaid=</pre>\endhtmlonly"
 

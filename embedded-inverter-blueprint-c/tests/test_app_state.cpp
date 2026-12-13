@@ -1,21 +1,57 @@
-// App 層（app_state）の単体テスト：Fake HAL を注入して振る舞いを検証する
+/**
+ * @file test_app_state.cpp
+ * @brief アプリ層（app_state）の単体テスト（UT-APP-01〜14）
+ *
+ * @par テスト対象
+ * app_state.h の状態遷移（STOP / RUN / FAULT）と制御周期処理 app_tick。
+ *
+ * @par テスト構成
+ * 実ドライバ（sim_motor）はリンクせず、HAL に Fake（FakeHal）を注入する。
+ * FakeHal は HAL の呼び出し回数と最後の引数を記録し、read_current_a が返す電流をテストから自由に設定できる。
+ * これにより「同じ周期に PWM を出さない」「遮断を重複して呼ばない」といった呼び出しの順序・回数まで検証する。
+ *
+ * @par 共通の前提条件
+ * - パラメータ: v_per_hz = 4.0 V/Hz、max_voltage_v = 200 V、accel_rate_hz_s = 50 Hz/s、oc_threshold_a = 15 A
+ * - 周期 kDt = 0.01 s（1 周期のランプ幅は 0.5 Hz）
+ * - 各テストの開始時は STOP、電流 0 A、HAL の呼び出し回数 0
+ * - 浮動小数の比較は EXPECT_FLOAT_EQ（4 ULP 以内）
+ *
+ * @par テスト技法
+ * 状態遷移テスト（遷移 T0〜T7 の網羅と無効遷移）とデシジョンテーブル（R1〜R7）。
+ * docs/design/test-design.md の 4.2 節・4.3 節を参照。
+ *
+ * @see docs/design/test-design.md
+ */
 #include <gtest/gtest.h>
 
 #include "app_state.h"
 
 namespace {
 
+/** @brief テストの制御周期 [s]（1 周期のランプ幅 = 0.5 Hz） */
 constexpr float kDt = 0.01f;
 
 // ---- Fake HAL ----
+
+/**
+ * @brief HAL のテストダブル（Fake）
+ *
+ * HalInverter の ctx に渡し、各関数ポインタ（FakeSetPwm / FakeReadCurrent / FakeGateShutdown）から更新される。
+ */
 struct FakeHal {
-    float current_a = 0.0f;  // read_current_a() が返す値
-    float last_voltage_v = -1.0f;
-    float last_freq_hz = -1.0f;
-    int pwm_calls = 0;
-    int shutdown_calls = 0;
+    float current_a = 0.0f;         ///< read_current_a() が返す電流 [A]（テストで設定する入力）
+    float last_voltage_v = -1.0f;   ///< 最後に set_pwm_voltage へ渡された電圧 [V]（未呼び出しは −1）
+    float last_freq_hz = -1.0f;     ///< 最後に set_pwm_voltage へ渡された周波数 [Hz]（未呼び出しは −1）
+    int pwm_calls = 0;              ///< set_pwm_voltage の呼び出し回数
+    int shutdown_calls = 0;         ///< gate_shutdown の呼び出し回数
 };
 
+/**
+ * @brief HalInverter::set_pwm_voltage の Fake 実装（引数と回数を記録する）
+ * @param ctx       FakeHal へのポインタ
+ * @param voltage_v 電圧指令 [V]
+ * @param freq_hz   周波数指令 [Hz]
+ */
 void FakeSetPwm(void *ctx, float voltage_v, float freq_hz)
 {
     auto *f = static_cast<FakeHal *>(ctx);
@@ -24,18 +60,33 @@ void FakeSetPwm(void *ctx, float voltage_v, float freq_hz)
     ++f->pwm_calls;
 }
 
+/**
+ * @brief HalInverter::read_current_a の Fake 実装
+ * @param ctx FakeHal へのポインタ
+ * @return FakeHal::current_a に設定された電流 [A]
+ */
 float FakeReadCurrent(void *ctx)
 {
     return static_cast<FakeHal *>(ctx)->current_a;
 }
 
+/**
+ * @brief HalInverter::gate_shutdown の Fake 実装（回数を記録する）
+ * @param ctx FakeHal へのポインタ
+ */
 void FakeGateShutdown(void *ctx)
 {
     ++static_cast<FakeHal *>(ctx)->shutdown_calls;
 }
 
+/**
+ * @brief app_state のテストフィクスチャ
+ *
+ * 各テストの前に FakeHal を注入した AppContext を app_init で初期化する（テスト間で状態を共有しない）。
+ */
 class AppStateTest : public ::testing::Test {
 protected:
+    /** @brief Fake の関数ポインタを HAL に設定し、標準パラメータで app_init する */
     void SetUp() override
     {
         hal_.set_pwm_voltage = FakeSetPwm;
@@ -50,6 +101,10 @@ protected:
         app_init(&app_, &hal_, &cfg_);
     }
 
+    /**
+     * @brief 制御周期を n 回進める
+     * @param n app_tick(&app_, kDt) を呼ぶ回数
+     */
     void Tick(int n)
     {
         for (int i = 0; i < n; ++i) {
@@ -57,19 +112,44 @@ protected:
         }
     }
 
-    FakeHal fake_{};
-    HalInverter hal_{};
-    VfConfig cfg_{};
-    AppContext app_{};
+    FakeHal fake_{};     ///< HAL の Fake（入力の設定と呼び出しの記録）
+    HalInverter hal_{};  ///< fake_ を ctx に持つ HAL
+    VfConfig cfg_{};     ///< 標準パラメータ
+    AppContext app_{};   ///< テスト対象
 };
 
 // ---- 初期状態 ----
+
+/**
+ * @test UT-APP-01 初期化直後は STOP・0 Hz
+ * @par 目的
+ * 起動直後に運転状態にならない（安全側で始まる）ことを確認する。
+ * @par 要求 / 技法
+ * REQ-01 / 状態遷移テスト（初期状態）
+ * @pre app_init 直後（SetUp）
+ * @par 期待値
+ * - 状態 = STOP
+ * - 周波数 = 0.0 Hz
+ */
 TEST_F(AppStateTest, InitialStateIsStop)
 {
     EXPECT_EQ(app_get_state(&app_), INV_STATE_STOP);
     EXPECT_FLOAT_EQ(app_get_freq_hz(&app_), 0.0f);
 }
 
+/**
+ * @test UT-APP-02 運転指令がなければ STOP のまま PWM を出さない
+ * @par 目的
+ * 運転指令なしに出力が出ないことを確認する。
+ * @par 要求 / 技法
+ * REQ-01 / 状態遷移テスト（T0: STOP → STOP）・デシジョンテーブル R3
+ * @pre STOP、電流 0 A、運転指令なし
+ * @par 手順
+ * -# 5 周期進める
+ * @par 期待値
+ * - 状態 = STOP
+ * - set_pwm_voltage の呼び出し 0 回
+ */
 TEST_F(AppStateTest, StopWithoutCommandDoesNothing)
 {
     Tick(5);
@@ -78,6 +158,22 @@ TEST_F(AppStateTest, StopWithoutCommandDoesNothing)
 }
 
 // ---- 通常運転 ----
+
+/**
+ * @test UT-APP-03 運転指令を受けた周期のうちに RUN になり V/f 出力を始める
+ * @par 目的
+ * STOP → RUN の遷移と、遷移した同じ周期にランプ・V/f 演算・PWM 出力まで行うこと（ADR-3）を確認する。
+ * @par 要求 / 技法
+ * REQ-01、REQ-03 / 状態遷移テスト（T1: STOP → RUN）・デシジョンテーブル R4
+ * @pre STOP
+ * @par 手順
+ * -# app_start(50 Hz)
+ * -# 1 周期進める
+ * @par 期待値
+ * - 状態 = RUN、周波数 = 0.5 Hz
+ * - PWM 指令 = 2.0 V（0.5 Hz × 4 V/Hz）、0.5 Hz
+ * - app_get_voltage_v = 2.0 V
+ */
 TEST_F(AppStateTest, StartTransitionsToRunAndOutputsVf)
 {
     app_start(&app_, 50.0f);
@@ -89,6 +185,20 @@ TEST_F(AppStateTest, StartTransitionsToRunAndOutputsVf)
     EXPECT_FLOAT_EQ(app_get_voltage_v(&app_), 2.0f);
 }
 
+/**
+ * @test UT-APP-04 目標周波数に到達し、電圧は上限でクリップされる
+ * @par 目的
+ * 加速完了後の定速運転で、周波数が目標を保ち、電圧が 200 V に制限されることを確認する。
+ * @par 要求 / 技法
+ * REQ-02、REQ-03 / 状態遷移テスト（T2: RUN → RUN）・デシジョンテーブル R5
+ * @pre STOP、app_start(50 Hz)
+ * @par 手順
+ * -# 120 周期進める（到達に必要な 100 周期より多い）
+ * @par 期待値
+ * - 状態 = RUN、周波数 = 50.0 Hz
+ * - PWM 指令 = 200.0 V
+ * - gate_shutdown の呼び出し 0 回
+ */
 TEST_F(AppStateTest, RunReachesTargetWithClippedVoltage)
 {
     app_start(&app_, 50.0f);
@@ -99,6 +209,18 @@ TEST_F(AppStateTest, RunReachesTargetWithClippedVoltage)
     EXPECT_EQ(fake_.shutdown_calls, 0);
 }
 
+/**
+ * @test UT-APP-05 電流は毎周期 HAL から読み出される
+ * @par 目的
+ * 過電流保護の前提として、電流がどの状態でも周期ごとに計測されることを確認する。
+ * @par 要求 / 技法
+ * REQ-08 / 正常系
+ * @pre STOP、Fake の電流 = 3.5 A
+ * @par 手順
+ * -# 1 周期進める
+ * @par 期待値
+ * - app_get_current_a = 3.5 A
+ */
 TEST_F(AppStateTest, CurrentIsSampledEveryTick)
 {
     fake_.current_a = 3.5f;
@@ -107,6 +229,22 @@ TEST_F(AppStateTest, CurrentIsSampledEveryTick)
 }
 
 // ---- 停止遷移 ----
+
+/**
+ * @test UT-APP-06 停止指令で減速し、0 Hz 到達で STOP になってゲートを遮断する
+ * @par 目的
+ * 停止指令ですぐに出力を切らず減速すること、0 Hz に達した周期で STOP とゲート遮断を行うことを確認する。
+ * @par 要求 / 技法
+ * REQ-04 / 状態遷移テスト（T2 減速中、T3: RUN → STOP）・デシジョンテーブル R6、R7
+ * @pre app_start(10 Hz) で 20 周期運転し、10 Hz に到達済み
+ * @par 手順
+ * -# app_stop
+ * -# 1 周期進める（減速中の確認）
+ * -# さらに 19 周期進める（10 Hz ÷ 0.5 Hz = 20 周期で 0 Hz）
+ * @par 期待値
+ * - 手順 2 の後: 状態 = RUN、周波数 = 9.5 Hz、遮断 0 回
+ * - 手順 3 の後: 状態 = STOP、周波数 = 0.0 Hz、電圧 = 0.0 V、遮断 1 回
+ */
 TEST_F(AppStateTest, StopCommandDeceleratesThenStopsWithGateShutdown)
 {
     app_start(&app_, 10.0f);
@@ -126,6 +264,20 @@ TEST_F(AppStateTest, StopCommandDeceleratesThenStopsWithGateShutdown)
     EXPECT_EQ(fake_.shutdown_calls, 1);
 }
 
+/**
+ * @test UT-APP-07 停止後に再び運転を開始できる
+ * @par 目的
+ * RUN → STOP → RUN の往復で、内部状態（run_cmd・ランプ）が残らず再起動できることを確認する。
+ * @par 要求 / 技法
+ * REQ-01、REQ-04 / 状態遷移テスト（T1 → T3 → T1 の遷移列）
+ * @pre app_start(1 Hz) で 2 周期（1.0 Hz）
+ * @par 手順
+ * -# app_stop して 2 周期（0 Hz に到達し STOP）
+ * -# app_start(1 Hz) して 1 周期
+ * @par 期待値
+ * - 手順 1 の後: 状態 = STOP
+ * - 手順 2 の後: 状態 = RUN
+ */
 TEST_F(AppStateTest, CanRestartAfterStop)
 {
     app_start(&app_, 1.0f);
@@ -140,6 +292,24 @@ TEST_F(AppStateTest, CanRestartAfterStop)
 }
 
 // ---- 過電流トリップ ----
+
+/**
+ * @test UT-APP-08 運転中の過電流で即座に FAULT になり、同じ周期に PWM を出さない
+ * @par 目的
+ * 過電流を検出した周期のうちにゲートを遮断し、その周期に PWM 指令を出さないこと
+ * （保護処理が状態別処理より優先されること、ADR-2）を確認する。安全上もっとも重要なケース。
+ * @par 要求 / 技法
+ * REQ-05 / 状態遷移テスト（T5: RUN → FAULT）・デシジョンテーブル R1
+ * @pre app_start(50 Hz) で 10 周期運転（5 Hz）。この時点の PWM 呼び出し回数を記録
+ * @par 手順
+ * -# Fake の電流を 20 A にする
+ * -# 1 周期進める
+ * @par 期待値
+ * - 状態 = FAULT
+ * - gate_shutdown の呼び出し 1 回
+ * - set_pwm_voltage の呼び出し回数が増えていない
+ * - 電圧 = 0.0 V、周波数 = 0.0 Hz（ランプはリセット）
+ */
 TEST_F(AppStateTest, OvercurrentTripsImmediatelyWithGateShutdown)
 {
     app_start(&app_, 50.0f);
@@ -155,6 +325,20 @@ TEST_F(AppStateTest, OvercurrentTripsImmediatelyWithGateShutdown)
     EXPECT_FLOAT_EQ(app_get_freq_hz(&app_), 0.0f);
 }
 
+/**
+ * @test UT-APP-09 負方向の過電流でもトリップする
+ * @par 目的
+ * 電流の符号によらず（絶対値で）保護が働くことを、アプリ層の結合で確認する。
+ * @par 要求 / 技法
+ * REQ-05 / 状態遷移テスト（T5: RUN → FAULT）・同値分割（負の過電流）
+ * @pre app_start(50 Hz) で 5 周期運転
+ * @par 手順
+ * -# Fake の電流を −20 A にする
+ * -# 1 周期進める
+ * @par 期待値
+ * - 状態 = FAULT
+ * - gate_shutdown の呼び出し 1 回
+ */
 TEST_F(AppStateTest, NegativeOvercurrentAlsoTrips)
 {
     app_start(&app_, 50.0f);
@@ -165,6 +349,20 @@ TEST_F(AppStateTest, NegativeOvercurrentAlsoTrips)
     EXPECT_EQ(fake_.shutdown_calls, 1);
 }
 
+/**
+ * @test UT-APP-10 停止中の過電流でもトリップする
+ * @par 目的
+ * 運転していない STOP でも過電流（例: 外部要因や故障による電流）を検出して FAULT にすることを確認する。
+ * @par 要求 / 技法
+ * REQ-05 / 状態遷移テスト（T4: STOP → FAULT）・デシジョンテーブル R1
+ * @pre STOP、運転指令なし
+ * @par 手順
+ * -# Fake の電流を 16 A にする
+ * -# 1 周期進める
+ * @par 期待値
+ * - 状態 = FAULT
+ * - gate_shutdown の呼び出し 1 回
+ */
 TEST_F(AppStateTest, OvercurrentInStopAlsoTrips)
 {
     fake_.current_a = 16.0f;
@@ -173,6 +371,22 @@ TEST_F(AppStateTest, OvercurrentInStopAlsoTrips)
     EXPECT_EQ(fake_.shutdown_calls, 1);
 }
 
+/**
+ * @test UT-APP-11 FAULT 中は運転指令を無視し、出力停止を維持する
+ * @par 目的
+ * 異常リセットなしに再起動できないこと、FAULT 中に PWM を出さず、遮断も重複して呼ばないことを確認する。
+ * @par 要求 / 技法
+ * REQ-06 / 状態遷移テスト（T6: FAULT → FAULT、無効遷移: FAULT 中の app_start）・デシジョンテーブル R2
+ * @pre 電流 20 A で 1 周期進めて FAULT（遮断 1 回）
+ * @par 手順
+ * -# Fake の電流を 0 A に戻す
+ * -# app_start(50 Hz)
+ * -# 10 周期進める
+ * @par 期待値
+ * - 状態 = FAULT のまま
+ * - set_pwm_voltage の呼び出し 0 回
+ * - gate_shutdown の呼び出しは 1 回のまま（重複して呼ばない）
+ */
 TEST_F(AppStateTest, FaultHoldsOutputOffAndIgnoresStart)
 {
     fake_.current_a = 20.0f;
@@ -187,6 +401,21 @@ TEST_F(AppStateTest, FaultHoldsOutputOffAndIgnoresStart)
 }
 
 // ---- FAULT リセット ----
+
+/**
+ * @test UT-APP-12 異常リセットで STOP に戻り、再び運転できる
+ * @par 目的
+ * FAULT → STOP の復帰と、復帰後にランプが 0 Hz から正常に再開することを確認する。
+ * @par 要求 / 技法
+ * REQ-07 / 状態遷移テスト（T4 → T7 → T1 の遷移列）
+ * @pre 電流 20 A で 1 周期進めて FAULT、その後電流を 0 A に戻す
+ * @par 手順
+ * -# app_reset_fault
+ * -# app_start(50 Hz) して 1 周期
+ * @par 期待値
+ * - 手順 1 の後: 状態 = STOP
+ * - 手順 2 の後: 状態 = RUN、周波数 = 0.5 Hz（0 Hz から再加速）
+ */
 TEST_F(AppStateTest, ResetFaultReturnsToStop)
 {
     fake_.current_a = 20.0f;
@@ -202,6 +431,19 @@ TEST_F(AppStateTest, ResetFaultReturnsToStop)
     EXPECT_FLOAT_EQ(app_get_freq_hz(&app_), 0.5f);
 }
 
+/**
+ * @test UT-APP-13 FAULT 以外での異常リセットは何もしない
+ * @par 目的
+ * 運転中に誤って異常リセットを呼んでも、運転状態やランプが乱れないことを確認する。
+ * @par 要求 / 技法
+ * REQ-07 / 状態遷移テスト（無効遷移: RUN 中の app_reset_fault）
+ * @pre app_start(50 Hz) で 10 周期運転（5 Hz）
+ * @par 手順
+ * -# app_reset_fault
+ * @par 期待値
+ * - 状態 = RUN のまま
+ * - 周波数 = 5.0 Hz のまま（ランプがリセットされない）
+ */
 TEST_F(AppStateTest, ResetFaultIsIgnoredWhenNotFaulted)
 {
     app_start(&app_, 50.0f);
@@ -212,6 +454,18 @@ TEST_F(AppStateTest, ResetFaultIsIgnoredWhenNotFaulted)
 }
 
 // ---- 状態名 ----
+
+/**
+ * @test UT-APP-14 状態名は CSV・ログ用の文字列を返す
+ * @par 目的
+ * シミュレーション CSV の state 列に使う表記を固定し、範囲外の値でも NULL を返さないことを確認する。
+ * @par 要求 / 技法
+ * REQ-09 / 同値分割（有効な 3 状態 ＋ 無効値）
+ * @par 手順
+ * -# app_state_name を STOP、RUN、FAULT、範囲外の値（99）で呼ぶ
+ * @par 期待値
+ * - "STOP"、"RUN"、"FAULT"、"UNKNOWN"
+ */
 TEST(AppStateNameTest, ReturnsReadableNames)
 {
     EXPECT_STREQ(app_state_name(INV_STATE_STOP), "STOP");
