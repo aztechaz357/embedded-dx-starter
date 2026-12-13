@@ -1,0 +1,27 @@
+# プロジェクト進捗メトリクス設定（scripts/generate_charts.py が読み込む）
+#
+# 注意: metrics/history.csv の初期データはローカル動作確認用のダミーです。
+#       実運用を始めるときはヘッダ行だけ残して中身を消し、下の期間を実際の計画に合わせてください。
+
+# 計画期間（この期間で理想線とスケジュール経過率を計算する）
+start_date: 2026-12-01
+target_date: 2026-12-20        # 20 日間（start_date と同日を 1 日目として数える）
+
+# プロジェクトバッファ（遅延をここまで吸収できる日数。フィーバーチャートの 100% に相当）
+project_buffer_days: 5
+
+# GitHub Projects v2 のステータス列名 → history.csv の列への対応
+# Projects 側の列名が異なる場合はここを書き換える（大文字小文字は区別しない）
+status_mapping:
+  todo: ["Todo", "Backlog"]
+  in_progress: ["In Progress"]
+  in_review: ["In Review"]
+  done: ["Done"]
+
+# フィーバーチャートのゾーン境界（y = intercept + slope * 進捗率[%]、単位: バッファ消費率[%]）
+#   green  : y <  green_yellow
+#   yellow : green_yellow <= y < yellow_red
+#   red    : y >= yellow_red
+fever_zones:
+  green_yellow: {intercept: 20, slope: 0.5}
+  yellow_red: {intercept: 40, slope: 0.6}

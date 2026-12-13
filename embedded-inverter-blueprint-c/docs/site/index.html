@@ -39,6 +39,8 @@
     .card h2 { margin: 0 0 4px; font-size: 1.15rem; }
     .card p { margin: 0 0 14px; color: var(--muted); font-size: .95rem; }
     .card img { width: 100%; height: auto; border-radius: 6px; background: #fff; display: block; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
     ul.layers { margin: 0; padding-left: 1.2em; color: var(--muted); }
     ul.layers code { color: var(--text); }
     footer { color: var(--muted); font-size: .85rem; margin-top: 8px; }
@@ -58,6 +60,17 @@
     <h2>最新シミュレーション波形（過電流トリップ検証）</h2>
     <p>0.1 s で 50 Hz 運転開始 → 1.5 s で負荷抵抗を 20 Ω → 5 Ω に急減 → 15 A 超過で FAULT ＆ ゲート遮断</p>
     <a href="metrics/waveform.png"><img src="metrics/waveform.png" alt="Inverter simulation waveform: frequency, voltage and current with overcurrent trip"></a>
+  </section>
+
+  <section class="card">
+    <h2>プロジェクト進捗ダッシュボード</h2>
+    <p>GitHub Projects のステータス件数を毎日 JST 08:00 に収集して自動更新しています。</p>
+    <div class="grid">
+      <a href="metrics/burndown.png"><img src="metrics/burndown.png" alt="Burndown chart"></a>
+      <a href="metrics/burnup.png"><img src="metrics/burnup.png" alt="Burnup chart"></a>
+      <a href="metrics/cfd.png"><img src="metrics/cfd.png" alt="Cumulative flow diagram"></a>
+      <a href="metrics/fever.png"><img src="metrics/fever.png" alt="Fever chart"></a>
+    </div>
   </section>
 
   <section class="card">

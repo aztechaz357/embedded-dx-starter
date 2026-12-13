@@ -89,6 +89,8 @@ just docs       # 設計書生成 → build-docs/html/index.html
 just fmt        # clang-format で layers/ と app_main/ を整形
 just fmt-check  # フォーマット違反の検知（違反があれば失敗）
 just lint       # cppcheck による静的解析（警告があれば失敗）
+just charts     # 進捗 4 種チャートを metrics/history.csv から再描画（オフライン）
+just charts-live  # GitHub Projects から当日分を取得して再描画（GH_TOKEN / PROJECT_URL 必須）
 just site       # GitHub Pages 用の _site/ を組み立て（cov / wave / docs の後）
 just all        # fmt-check → lint → test → cov → wave → docs
 just clean      # build / build-cov / build-docs / _site を削除
@@ -111,6 +113,45 @@ just clean      # build / build-cov / build-docs / _site を削除
 FAULT 区間は背景を薄い赤で表示しています。
 
 ![シミュレーション波形](docs/metrics/waveform.png)
+
+## プロジェクト進捗ダッシュボード
+
+GitHub Projects (v2) のステータス件数（Todo / In Progress / In Review / Done）を
+[daily-metrics.yml](../.github/workflows/daily-metrics.yml) が毎日 JST 08:00 に収集して
+[metrics/history.csv](metrics/history.csv) に追記し、
+[scripts/generate_charts.py](scripts/generate_charts.py) で 4 種のチャートを再生成して自動コミットします。
+計画期間とバッファは [metrics/config.yaml](metrics/config.yaml) で設定します。
+
+| バーンダウン | バーンアップ |
+|:---:|:---:|
+| ![Burndown](docs/metrics/burndown.png) | ![Burnup](docs/metrics/burnup.png) |
+| **累積フロー図 (CFD)** | **フィーバーチャート** |
+| ![CFD](docs/metrics/cfd.png) | ![Fever](docs/metrics/fever.png) |
+
+- **バーンダウン**: 残作業（総スコープ − 完了）の実績と、開始日〜目標日の理想線
+- **バーンアップ**: 完了数と総スコープ。スコープ追加（途中の増加）が一目で分かる
+- **CFD**: 下から Done → In Review → In Progress → Todo の積み上げ。帯の太りはボトルネックの兆候
+- **フィーバーチャート**: 横軸＝進捗率、縦軸＝バッファ消費率（計画に対する遅延日数 ÷ バッファ日数）。緑＝安全・黄＝注意・赤＝危険
+
+> 現在の `metrics/history.csv` は動作確認用のダミーデータ（20 日計画・途中でスコープ +4）です。
+> 実運用を始めるときはヘッダ行だけを残して中身を消し、`metrics/config.yaml` の期間を実際の計画に合わせてください。
+
+## イシュー駆動開発と GitHub 連携
+
+1. Issue は **機能追加・改善** フォーム（対象レイヤー選択・受入条件必須）で起票する
+2. Issue / PR は [project-auto-add.yml](../.github/workflows/project-auto-add.yml) により GitHub Projects へ自動追加される
+3. PR は [テンプレート](../.github/PULL_REQUEST_TEMPLATE.md) に沿って `Closes #<番号>` を書き、[CI](../.github/workflows/ci.yml)（`just all`）の通過を確認してマージする
+4. マージで Issue がクローズされ、Projects 上で Done に移動 → 翌朝のチャートに反映される
+
+**初期設定（初回のみ）**
+
+1. GitHub Projects (v2) を作成し、Status 列を `Todo` / `In Progress` / `In Review` / `Done` にする（既定の 3 列に **In Review** を追加）
+2. Project の **Workflows** で標準ワークフロー **Item closed → Done**（あわせて **Pull request merged → Done**）を ON にする
+3. classic PAT（スコープ: `project`, `repo`）を作成し、リポジトリの **Settings → Secrets and variables → Actions → Secrets** に `ADD_TO_PROJECT_PAT` として登録する
+4. 同じ画面の **Variables** に `PROJECT_URL`（例: `https://github.com/users/<ユーザー名>/projects/<番号>`）を登録する
+   - 2 つのワークフロー（project-auto-add / daily-metrics）はこの 1 つの変数を共有するため、YAML の書き換えは不要です
+   - 未登録の間、project-auto-add はスキップされ、daily-metrics は history.csv だけからチャートを描き直します
+5. **Actions → Daily project metrics → Run workflow** で初回の収集を手動実行して確認する
 
 ## 品質ゲート（フォーマット・静的解析）
 

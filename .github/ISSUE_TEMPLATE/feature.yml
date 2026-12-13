@@ -1,0 +1,54 @@
+name: 機能追加・改善
+description: 新しい機能や改善を提案します（イシュー駆動開発の起点）
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        1 Issue = 1 つの検証可能な変更 を目安に起票してください。
+        PR では `Closes #<この Issue 番号>` を記載すると、マージ時に自動でクローズされ Projects 上も Done になります。
+
+  - type: dropdown
+    id: layer
+    attributes:
+      label: 対象レイヤー
+      description: 主に変更するレイヤーを選択してください（依存方向は CMake で強制されています）
+      options:
+        - 01_app
+        - 02_middleware
+        - 03_hal
+        - 04_driver
+        - その他 (CI・ドキュメント)
+    validations:
+      required: true
+
+  - type: textarea
+    id: background
+    attributes:
+      label: 仕様・背景
+      description: 何を、なぜ変更するのか。関連する仕様・制約・参考資料があれば記載してください。
+      placeholder: |
+        例) 過電流判定にフィルタ（連続 N 回超過でトリップ）を追加し、ノイズによる誤トリップを防ぐ。
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 受入条件（TDD で検証すべきチェックリスト）
+      description: 先にテストとして書ける粒度で列挙してください。すべてが GoogleTest で検証されたら完了です。
+      value: |
+        - [ ]
+        - [ ]
+        - [ ]
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: 補足（任意）
+      description: 影響範囲・懸念点・未決事項など
+    validations:
+      required: false

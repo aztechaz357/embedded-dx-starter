@@ -55,6 +55,14 @@ wave: build
     ./build/bin/sim_inv > build/sim.csv
     uv run scripts/plot_waveform.py build/sim.csv -o docs/metrics/waveform.png
 
+# プロジェクト進捗の 4 種チャートを metrics/history.csv から再描画（API 通信なし）
+charts:
+    uv run scripts/generate_charts.py --offline
+
+# GitHub Projects から当日分を取得してからチャートを描画（GH_TOKEN / PROJECT_URL が必要）
+charts-live:
+    uv run scripts/generate_charts.py
+
 # Doxygen で設計書を生成（build-docs/html/index.html）
 docs:
     cmake -E make_directory build-docs

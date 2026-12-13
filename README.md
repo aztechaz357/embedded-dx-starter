@@ -1,5 +1,6 @@
 # embedded-dx-starter
 
+[![CI](https://github.com/aztechaz357/embedded-dx-starter/actions/workflows/ci.yml/badge.svg)](https://github.com/aztechaz357/embedded-dx-starter/actions/workflows/ci.yml)
 [![Publish docs & coverage to GitHub Pages](https://github.com/aztechaz357/embedded-dx-starter/actions/workflows/pages.yml/badge.svg)](https://github.com/aztechaz357/embedded-dx-starter/actions/workflows/pages.yml)
 
 組込み C 開発のモダン化（DX）を提案するためのスターターリポジトリです。
@@ -16,6 +17,8 @@
 | [設計書](https://aztechaz357.github.io/embedded-dx-starter/docs/) | Doxygen + Graphviz + Mermaid（構造図・状態遷移図・シーケンス図・呼び出しグラフ） |
 | [カバレッジ](https://aztechaz357.github.io/embedded-dx-starter/coverage/) | gcovr による行・分岐カバレッジ |
 
+トップページには、毎日 JST 08:00 に自動更新されるプロジェクト進捗ダッシュボード（バーンダウン / バーンアップ / CFD / フィーバーチャート）も表示されます。
+
 `main` への push ごとに GitHub Actions（[.github/workflows/pages.yml](.github/workflows/pages.yml)）が自動で再生成します。
 
 ## 📦 プロジェクト
@@ -28,6 +31,8 @@
 - GoogleTest による TDD（Fake HAL 注入）、gcovr で行・分岐カバレッジ 100%
 - clang-format / cppcheck による品質ゲート
 - matplotlib による波形グラフの自動生成
+- イシュー駆動開発（Issue フォーム・PR テンプレート・GitHub Projects 自動追加）と CI（`just all`）
+- GitHub Projects のステータスから日次 4 種チャート（バーンダウン / バーンアップ / CFD / フィーバー）を自動生成
 
 ![シミュレーション波形](embedded-inverter-blueprint-c/docs/metrics/waveform.png)
 

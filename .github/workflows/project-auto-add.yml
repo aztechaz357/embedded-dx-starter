@@ -1,0 +1,30 @@
+# Issue / PR の作成時に GitHub Projects (v2) へ自動追加する
+#
+# 初期設定:
+#   1. Settings → Secrets and variables → Actions → Secrets に ADD_TO_PROJECT_PAT を登録
+#      （classic PAT: `project` + `repo` スコープ / fine-grained: Projects の Read and write）
+#   2. 同じ画面の Variables に PROJECT_URL を登録
+#      例) https://github.com/users/aztechaz357/projects/1
+#   PROJECT_URL が未登録の間はジョブをスキップする（失敗扱いにしない）
+name: Add to GitHub Projects
+
+on:
+  issues:
+    types: [opened]
+  # フォークからの PR でもシークレットを使えるよう pull_request_target を使う。
+  # このワークフローはコードをチェックアウト・実行しないため安全。
+  pull_request_target:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  add-to-project:
+    if: ${{ vars.PROJECT_URL != '' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Add issue / PR to project
+        uses: actions/add-to-project@v1.0.2
+        with:
+          project-url: ${{ vars.PROJECT_URL }}
+          github-token: ${{ secrets.ADD_TO_PROJECT_PAT }}
