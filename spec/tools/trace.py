@@ -160,7 +160,8 @@ class Model:
         return next(t["name"] for t in self.targets if t["id"] == tid)
 
     def spec_targets(self, spec: Spec) -> list[str]:
-        return spec.targets or [t["id"] for t in self.targets]
+        # targets を省略した仕様は、default: false の実装（専用ツールなど）を除く全実装が対象
+        return spec.targets or [t["id"] for t in self.targets if t.get("default", True)]
 
     def traces_of(self, spec_id: str, target: str, kind: str) -> list[Trace]:
         return [t for t in self.traces if t.spec_id == spec_id and t.target == target and t.kind == kind]

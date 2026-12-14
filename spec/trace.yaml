@@ -43,6 +43,18 @@ targets:
     components:
       - {pattern: '^crates/(\w+)/', name: '\1'}
       - {pattern: '^(Cargo\.toml|justfile)$', name: build}
+  - id: tool
+    name: 波形表示ツール（Python）
+    root: tools/waveform-viewer       # 未作成の間はタグ 0 件として扱う（#44）
+    default: false                    # targets を省略した仕様の対象に含めない（targets: [tool] と書いた仕様だけが対象）
+    sources:
+      - src/**/*.py
+      - tests/*.py
+      - pyproject.toml
+    components:
+      - {pattern: '^src/waveform_viewer/(\w+)\.py', name: '\1'}
+      - {pattern: '^tests/', name: tests}
+      - {pattern: '^pyproject\.toml$', name: build}
 
 # 生成ブロックを差し込む文書（<!-- usdm:ブロック名:start --> 〜 <!-- usdm:ブロック名:end --> を置き換える）
 inject:

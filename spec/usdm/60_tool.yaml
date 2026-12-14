@@ -1,0 +1,154 @@
+# USDM: リアルタイム波形表示エンジニアリングツール（Python）
+# 親 Issue #44。実装の置き場所は tools/waveform-viewer/（spec/trace.yaml の target: tool）
+group: TOOL
+title: リアルタイム波形表示ツール
+control_modes: [common]
+summary: 制御ソフトの動作中に、出力周波数・出力電圧・出力電流・状態をオシロスコープのように実時間で表示し、運転の操作と記録もできる Python ツール。シミュレータ（C 版・Rust 版の sim_inv）と実機（STM32 の UART）のどちらにも、データ取得部の差し替えだけでつなげる。
+
+parameters:
+  - name: tool_sample_period_s
+    value: 0.01
+    unit: s
+    text: 受信するサンプルの周期（制御周期と同じ。100 Hz）
+  - name: tool_redraw_period_s
+    value: 0.05 以下
+    unit: s
+    text: 画面の再描画周期（20 fps 以上）
+  - name: tool_latency_max_s
+    value: 0.1
+    unit: s
+    text: サンプルを受信してから画面に出るまでの遅れの上限
+  - name: tool_display_window_s
+    value: 5（1〜60）
+    unit: s
+    text: 表示する時間幅の既定値（括弧内は変えられる範囲）
+  - name: tool_buffer_length_s
+    value: 600
+    unit: s
+    text: 受信したサンプルを保持する長さ（100 Hz で 60,000 サンプル）。超えたら古い順に捨てる
+  - name: tool_pre_trigger_s
+    value: 1.0
+    unit: s
+    text: トリガ（FAULT への遷移）より前に残して表示する時間
+  - name: tool_post_trigger_s
+    value: 1.0
+    unit: s
+    text: トリガより後に表示する時間
+  - name: tool_uart_baud
+    value: 115200
+    unit: bps
+    text: 実機と UART でつなぐときの既定の通信速度
+  - name: tool_udp_port
+    value: 50000
+    unit: ""
+    text: UDP で受信するときの既定のポート番号
+  - name: tool_test_coverage_min
+    value: 80
+    unit: "%"
+    text: GUI 以外（変換・受信・バッファ）の行カバレッジの下限
+
+requirements:
+  - id: REQ-TOOL-01
+    text: 運転中の制御の振る舞いを、その場で波形として確認できること
+    reason: 今はシミュレーション結果の CSV を後から PNG にしているだけで、加速・負荷急変・過電流トリップを実行しながら確かめられないため
+    status: planned
+    since: 0.5.0
+    children:
+      - id: REQ-TOOL-01-01
+        text: 周波数・電圧・電流・状態を、同じ時間軸で見比べられること
+        reason: 指令に対する出力の追従や、電流の急増とトリップの前後関係を一目で読み取るため
+        specs:
+          - id: SPEC-TOOL-001
+            text: 出力周波数 [Hz]・出力電圧 [V]・出力電流 [A] を縦に並べた 3 つのグラフに共通の時間軸で描き、状態（STOP / RUN / FAULT）は各グラフの背景の帯として色分けする
+            targets: [tool]
+          - id: SPEC-TOOL-002
+            text: tool_sample_period_s 周期のサンプルを取りこぼさずに受け取り、tool_redraw_period_s 以下の周期で再描画する。受信から表示までの遅れは tool_latency_max_s 以下とする
+            params: [tool_sample_period_s, tool_redraw_period_s, tool_latency_max_s]
+            targets: [tool]
+      - id: REQ-TOOL-01-02
+        text: 見たい範囲に絞って観察できること
+        reason: 長時間の運転中でも、加速の数百 ms やトリップ直前の数周期を細かく見るため
+        specs:
+          - id: SPEC-TOOL-003
+            text: 表示する時間幅を tool_display_window_s の範囲で変えられ、最新の時刻に合わせて時間軸が流れる
+            params: [tool_display_window_s]
+            targets: [tool]
+          - id: SPEC-TOOL-004
+            text: 一時停止中は受信を続けたまま表示だけを止め、拡大・移動ができる。再開すると最新の時刻の表示に戻る
+            targets: [tool]
+      - id: REQ-TOOL-01-03
+        text: 異常が起きた瞬間の波形を見逃さないこと
+        reason: 過電流トリップは一瞬で起き、流れていく表示では前後の様子を確認できないため
+        specs:
+          - id: SPEC-TOOL-005
+            text: 状態が FAULT に変わったときをトリガとし、その前 tool_pre_trigger_s と後 tool_post_trigger_s の波形を止めて表示する。トリガの有効・無効は画面で切り替えられる
+            params: [tool_pre_trigger_s, tool_post_trigger_s]
+            targets: [tool]
+
+  - id: REQ-TOOL-02
+    text: シミュレータと実機を、同じツールで観測できること
+    reason: PC シミュレーションで確かめた見方をそのまま実機（STM32）に使い、検証の手間を減らすため
+    status: planned
+    since: 0.5.0
+    specs:
+      - id: SPEC-TOOL-006
+        text: データ取得を共通のインタフェース（開始・停止・サンプルの受け取り）とし、シミュレータのプロセス（標準出力）・UART（既定 tool_uart_baud）・UDP（既定ポート tool_udp_port）の 3 種類を実装する。接続先は起動オプションで選ぶ
+        params: [tool_uart_baud, tool_udp_port]
+        targets: [tool]
+      - id: SPEC-TOOL-007
+        text: 受信した 1 行を SPEC-SIM-003 の CSV 形式としてサンプル（時刻・状態・周波数・電圧・電流）に変換する。ヘッダ行・形式の違う行・途中で切れた行は捨てて件数を数え、表示は続ける
+        targets: [tool]
+      - id: SPEC-TOOL-008
+        text: 取得は描画と別のスレッドで行い、サンプルを tool_buffer_length_s 分のリングバッファに入れる。描画が遅れても受信したサンプルは捨てない（バッファが一杯のときだけ古い順に捨て、その件数を表示する）
+        params: [tool_buffer_length_s]
+        targets: [tool]
+
+  - id: REQ-TOOL-03
+    text: ツールの画面から運転を操作できること
+    reason: 指令と応答を同じ画面で確かめ、試験の手順を短くするため
+    status: planned
+    since: 0.5.0
+    specs:
+      - id: SPEC-TOOL-009
+        text: 運転（目標周波数を指定）・停止・異常リセットのボタンで、SPEC-SIM-007 の指令を接続先に送る
+        targets: [tool]
+      - id: SPEC-TOOL-010
+        text: 実行中にシミュレーション条件（負荷抵抗）を変える指令を送れる。実機に接続しているときは、シミュレーション条件の操作を無効にする
+        targets: [tool]
+
+  - id: REQ-TOOL-04
+    text: 観測した波形を残し、後から見直せること
+    reason: 不具合の報告やレビューで、そのときの波形を共有・再確認するため
+    status: planned
+    since: 0.5.0
+    specs:
+      - id: SPEC-TOOL-011
+        text: 表示中のデータを SPEC-SIM-003 と同じ CSV 形式で保存できる。保存した CSV や sim_inv の出力を読み込み、同じ画面で再生できる
+        targets: [tool]
+      - id: SPEC-TOOL-012
+        text: 表示中の画面を PNG で保存できる
+        targets: [tool]
+
+  - id: REQ-TOOL-05
+    text: 開発者が手元ですぐに使え、品質を保ったまま改良できること
+    reason: 環境構築の手間を省き、データ取得や変換の不具合を CI で早く見つけるため
+    status: planned
+    since: 0.5.0
+    specs:
+      - id: SPEC-TOOL-013
+        text: uv で依存を管理し、uv run の 1 コマンドで起動できる。Windows と Linux（WSL）で動く
+        kind: constraint
+        targets: [tool]
+        verification:
+          - method: demo
+            by: Windows と WSL で uv run による起動を確かめる
+            targets: [tool]
+      - id: SPEC-TOOL-014
+        text: GUI 以外（変換・受信・バッファ）を pytest で検査し、行カバレッジを tool_test_coverage_min 以上とする。CI で ruff と pytest を実行する
+        params: [tool_test_coverage_min]
+        kind: constraint
+        targets: [tool]
+        verification:
+          - method: analysis
+            by: CI の pytest --cov の結果
+            targets: [tool]

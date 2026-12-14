@@ -24,6 +24,17 @@
 | `oc_threshold_a` | 15.0 | A | 過電流しきい値（絶対値で判定） | PROT |
 | `motor_r_ohm` | 20.0 → 5.0 | Ω | 模擬モータの巻線抵抗（負荷相当）。1.5 s で 5 Ω に急減させる | SIM |
 | `motor_l_h` | 0.5 | H | 模擬モータのインダクタンス | SIM |
+| `sim_duration_s` | 2.5 | s | 実時間モードの既定の実行時間（標準シナリオの長さ）。0 を指定すると quit の指令まで動き続ける | SIM |
+| `tool_sample_period_s` | 0.01 | s | 受信するサンプルの周期（制御周期と同じ。100 Hz） | TOOL |
+| `tool_redraw_period_s` | 0.05 以下 | s | 画面の再描画周期（20 fps 以上） | TOOL |
+| `tool_latency_max_s` | 0.1 | s | サンプルを受信してから画面に出るまでの遅れの上限 | TOOL |
+| `tool_display_window_s` | 5（1〜60） | s | 表示する時間幅の既定値（括弧内は変えられる範囲） | TOOL |
+| `tool_buffer_length_s` | 600 | s | 受信したサンプルを保持する長さ（100 Hz で 60,000 サンプル）。超えたら古い順に捨てる | TOOL |
+| `tool_pre_trigger_s` | 1.0 | s | トリガ（FAULT への遷移）より前に残して表示する時間 | TOOL |
+| `tool_post_trigger_s` | 1.0 | s | トリガより後に表示する時間 | TOOL |
+| `tool_uart_baud` | 115200 | bps | 実機と UART でつなぐときの既定の通信速度 | TOOL |
+| `tool_udp_port` | 50000 |  | UDP で受信するときの既定のポート番号 | TOOL |
+| `tool_test_coverage_min` | 80 | % | GUI 以外（変換・受信・バッファ）の行カバレッジの下限 | TOOL |
 
 ## CMD — 運転指令と状態管理（共通）
 
@@ -81,3 +92,26 @@
 | **SPEC-SIM-002** | 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する | REQ-SIM-01 | — | 機能 | C 言語版・Rust 版 | Rust 版: テスト 2 件<br>テスト（C 言語版）: just parity（Rust 版との CSV 完全一致。Rust 版の justfile で実行） | ✅ 実装済 0.1.0 |
 | **SPEC-SIM-003** | 結果を CSV（time_s,state,freq_hz,voltage_v,current_a）で標準出力に出す。時刻・周波数・電圧は小数 2 桁、電流は小数 3 桁とする | REQ-SIM-02 | — | 機能 | C 言語版・Rust 版 | Rust 版: テスト 1 件<br>テスト（C 言語版）: just parity（Rust 版との CSV 完全一致。Rust 版の justfile で実行） | ✅ 実装済 0.1.0 |
 | **SPEC-SIM-004** | C 版と Rust 版の CSV は、同じシナリオでバイト単位で一致する | REQ-SIM-02 | — | 制約 | C 言語版・Rust 版 | Rust 版: テスト 1 件<br>テスト（C 言語版）: just parity（Rust 版との CSV 完全一致。CI の rust ジョブで毎回実行） | ✅ 実装済 0.1.0 |
+| **SPEC-SIM-005** | 起動オプション --realtime を付けると、制御周期ごとに実時間に合わせて SPEC-SIM-003 の CSV を 1 行ずつ出力し、行ごとに flush する。オプションなしの動作と出力は今までどおりとする（SPEC-SIM-004 を保つ） | REQ-SIM-03 | — | 機能 | C 言語版・Rust 版 | — | 📝 計画 0.5.0 |
+| **SPEC-SIM-006** | 実時間モードの実行時間を --duration で指定できる。既定は sim_duration_s とし、0 なら quit の指令まで動き続ける | REQ-SIM-03 | `sim_duration_s` | 機能 | C 言語版・Rust 版 | — | 📝 計画 0.5.0 |
+| **SPEC-SIM-007** | 実時間モードでは標準入力から 1 行 1 指令を受け付ける（run <周波数 Hz> / stop / reset / load <抵抗 Ω> / quit）。指令は次の制御周期の始めに反映する。形式の違う指令は無視し、理由を標準エラーに出す | REQ-SIM-04 | — | 機能 | C 言語版・Rust 版 | — | 📝 計画 0.5.0 |
+| **SPEC-SIM-008** | 指令の形式と反映のタイミングは C 版と Rust 版で同じとし、同じ指令列に対して同じ CSV を出す | REQ-SIM-04 | — | 制約 | C 言語版・Rust 版 | — | 📝 計画 0.5.0 |
+
+## TOOL — リアルタイム波形表示ツール（共通）
+
+| 仕様 ID | 仕様 | 上位の要求 | パラメータ | 種別 | 対象 | 検証方法 | 状態 |
+|---|---|---|---|---|---|---|---|
+| **SPEC-TOOL-001** | 出力周波数 [Hz]・出力電圧 [V]・出力電流 [A] を縦に並べた 3 つのグラフに共通の時間軸で描き、状態（STOP / RUN / FAULT）は各グラフの背景の帯として色分けする | REQ-TOOL-01-01 | — | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
+| **SPEC-TOOL-002** | tool_sample_period_s 周期のサンプルを取りこぼさずに受け取り、tool_redraw_period_s 以下の周期で再描画する。受信から表示までの遅れは tool_latency_max_s 以下とする | REQ-TOOL-01-01 | `tool_sample_period_s`<br>`tool_redraw_period_s`<br>`tool_latency_max_s` | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
+| **SPEC-TOOL-003** | 表示する時間幅を tool_display_window_s の範囲で変えられ、最新の時刻に合わせて時間軸が流れる | REQ-TOOL-01-02 | `tool_display_window_s` | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
+| **SPEC-TOOL-004** | 一時停止中は受信を続けたまま表示だけを止め、拡大・移動ができる。再開すると最新の時刻の表示に戻る | REQ-TOOL-01-02 | — | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
+| **SPEC-TOOL-005** | 状態が FAULT に変わったときをトリガとし、その前 tool_pre_trigger_s と後 tool_post_trigger_s の波形を止めて表示する。トリガの有効・無効は画面で切り替えられる | REQ-TOOL-01-03 | `tool_pre_trigger_s`<br>`tool_post_trigger_s` | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
+| **SPEC-TOOL-006** | データ取得を共通のインタフェース（開始・停止・サンプルの受け取り）とし、シミュレータのプロセス（標準出力）・UART（既定 tool_uart_baud）・UDP（既定ポート tool_udp_port）の 3 種類を実装する。接続先は起動オプションで選ぶ | REQ-TOOL-02 | `tool_uart_baud`<br>`tool_udp_port` | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
+| **SPEC-TOOL-007** | 受信した 1 行を SPEC-SIM-003 の CSV 形式としてサンプル（時刻・状態・周波数・電圧・電流）に変換する。ヘッダ行・形式の違う行・途中で切れた行は捨てて件数を数え、表示は続ける | REQ-TOOL-02 | — | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
+| **SPEC-TOOL-008** | 取得は描画と別のスレッドで行い、サンプルを tool_buffer_length_s 分のリングバッファに入れる。描画が遅れても受信したサンプルは捨てない（バッファが一杯のときだけ古い順に捨て、その件数を表示する） | REQ-TOOL-02 | `tool_buffer_length_s` | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
+| **SPEC-TOOL-009** | 運転（目標周波数を指定）・停止・異常リセットのボタンで、SPEC-SIM-007 の指令を接続先に送る | REQ-TOOL-03 | — | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
+| **SPEC-TOOL-010** | 実行中にシミュレーション条件（負荷抵抗）を変える指令を送れる。実機に接続しているときは、シミュレーション条件の操作を無効にする | REQ-TOOL-03 | — | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
+| **SPEC-TOOL-011** | 表示中のデータを SPEC-SIM-003 と同じ CSV 形式で保存できる。保存した CSV や sim_inv の出力を読み込み、同じ画面で再生できる | REQ-TOOL-04 | — | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
+| **SPEC-TOOL-012** | 表示中の画面を PNG で保存できる | REQ-TOOL-04 | — | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
+| **SPEC-TOOL-013** | uv で依存を管理し、uv run の 1 コマンドで起動できる。Windows と Linux（WSL）で動く | REQ-TOOL-05 | — | 制約 | 波形表示ツール（Python） | デモ（波形表示ツール（Python））: Windows と WSL で uv run による起動を確かめる | 📝 計画 0.5.0 |
+| **SPEC-TOOL-014** | GUI 以外（変換・受信・バッファ）を pytest で検査し、行カバレッジを tool_test_coverage_min 以上とする。CI で ruff と pytest を実行する | REQ-TOOL-05 | `tool_test_coverage_min` | 制約 | 波形表示ツール（Python） | 解析（波形表示ツール（Python））: CI の pytest --cov の結果 | 📝 計画 0.5.0 |
