@@ -63,7 +63,7 @@ requirements:
   - id: REQ-SIM-03
     text: 実行中のシミュレーションの経過を、外部のツールから実時間で観測できること
     reason: 波形表示ツール（REQ-TOOL-01）で、運転中の振る舞いをその場で確かめるため
-    status: planned
+    status: implemented
     since: 0.5.0
     specs:
       - id: SPEC-SIM-005

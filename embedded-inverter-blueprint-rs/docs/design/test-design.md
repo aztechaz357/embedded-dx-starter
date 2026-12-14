@@ -30,10 +30,12 @@ flowchart LR
         U1["inv_middleware<br/>14 件"]
         U2["inv_app<br/>15 件（FakeHal）"]
         U3["inv_driver_sim<br/>3 件"]
+        U4["app_main::options<br/>7 件"]
     end
     subgraph ST["シミュレーションテスト"]
         S1["sim_inv の CSV<br/>＋ 波形"]
         S2["C 言語版との<br/>CSV 一致（parity）"]
+        S3["tests/realtime.rs<br/>実時間モード 3 件"]
     end
     SA --> AT --> UT --> ST
 ```
@@ -42,13 +44,13 @@ flowchart LR
 |---|---|---|---|
 | 静的検査 | 全クレート | `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、workspace lint（`unsafe_code = "forbid"`、`missing_docs = "warn"`） | ✅ `just fmt-check` / `just lint` |
 | アーキテクチャテスト | 依存方向と `no_std` | Cargo の依存解決、ベアメタル向けクロスビルド | ✅ `just nostd`（CI） |
-| 単体テスト | middleware / app / driver | 標準のテストハーネス（`#[cfg(test)] mod tests`）。app は `FakeHal` を注入する | ✅ `just test` |
-| シミュレーションテスト | 全クレートの結合 | 標準シナリオの CSV を C 言語版の CSV とバイト単位で比べる | ✅ `just parity`（CI） |
+| 単体テスト | middleware / app / driver / 起動オプション | 標準のテストハーネス（`#[cfg(test)] mod tests`）。app は `FakeHal` を注入する | ✅ `just test` |
+| シミュレーションテスト | 全クレートの結合 | 標準シナリオの CSV を C 言語版の CSV とバイト単位で比べる。実時間モードは `sim_inv` を起動して行の到着間隔を測る（結合テスト `tests/realtime.rs`） | ✅ `just parity`（CI）、`just test`（実時間モード） |
 
 対象外とするもの:
 
 - 実機ドライバ（未実装）
-- 実時間性能
+- 制御周期の計算時間。実時間モードの出力間隔は 5.5 節で確かめる
 
 ## 3. テスト構成（テストダブル）
 
@@ -224,7 +226,37 @@ stateDiagram-v2
 
 C 言語版にはドライバ層の単体テストがない。Rust 版では、シミュレーションの物理モデルそのものも検証している。
 
-### 5.4 アーキテクチャテスト
+### 5.4 起動オプション `app_main::options::tests`（7 件）
+
+<!-- usdm:test-cases:rs:UT-OPT:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| UT-OPT-01 | `no_option_keeps_batch_mode`<br>オプションなしは今までどおりの一括出力（251 行） | 1. オプションなしで解析する<br>2. `last_step` を呼ぶ | ・realtime = false、duration_s = 2.5<br>・最後の周期 = 250（0〜2.5 s の 251 行） | SPEC-SIM-005<br>SPEC-SIM-006 |
+| UT-OPT-02 | `realtime_defaults_to_standard_scenario_length`<br>`--realtime` だけなら標準シナリオの長さで実時間出力する | 1. `--realtime` で解析する | ・realtime = true、最後の周期 = 250 | SPEC-SIM-005<br>SPEC-SIM-006 |
+| UT-OPT-03 | `duration_accepts_both_forms`<br>`--duration` は 2 つの書き方で指定でき、周期数に四捨五入される | 1. `--realtime --duration 0.5` で解析する<br>2. `--duration=10 --realtime` で解析する（順序を入れ替える） | ・手順 1: 最後の周期 = 50<br>・手順 2: 最後の周期 = 1000 | SPEC-SIM-006 |
+| UT-OPT-04 | `zero_duration_runs_until_stopped`<br>実行時間 0 は止められるまで続ける | 1. `--realtime --duration 0` で解析する | ・最後の周期 = `None`（終わりなし） | SPEC-SIM-006 |
+| UT-OPT-05 | `duration_requires_realtime`<br>`--duration` は `--realtime` なしでは使えない | 1. `--duration 1` で解析する | ・エラーになり、理由に `--realtime` を含む | SPEC-SIM-005 |
+| UT-OPT-06 | `rejects_invalid_values_and_unknown_options`<br>不正な実行時間・不明なオプションはエラーになる | 1. `--duration` の値を、なし・"-1"・"abc"・"1s"・"" にして解析する<br>2. `--fast`（不明なオプション）で解析する | ・すべてエラー<br>・不明なオプションの理由にオプション名を含む | SPEC-SIM-006 |
+| UT-OPT-07 | `help_prints_usage`<br>`--help` で使い方を出す | 1. `--help` と `-h` で解析する | ・どちらも `Parsed::Help`<br>・使い方に `--realtime` と `--duration` を含む | SPEC-SIM-005 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:rs:UT-OPT:end -->
+
+### 5.5 実時間モード `app_main/tests/realtime.rs`（3 件）
+
+実時間モードで起動した `sim_inv` を別プロセスとして起動し、標準出力の行が届いた時刻を測る（波形表示ツールと同じつなぎ方）。遅れの許容は、波形表示ツールの表示遅れの上限（0.1 s、SPEC-TOOL-002）に合わせる。
+
+<!-- usdm:test-cases:rs:ST-RT:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| ST-RT-01 | `lines_arrive_every_control_period`<br>実時間モードは 10 ms ごとに 1 行ずつ遅れなく届く | 1. `sim_inv --realtime --duration 0.5` を起動し、全行と到着時刻を記録する | ・ヘッダ 1 行 ＋ データ 51 行（0.00〜0.50 s）<br>・k 番目のデータ行は、最初のデータ行から k × 10 ms の 0.01 s 前〜0.1 s 後に届く<br>・最後の行は最初の行から 0.45 s 以上後に届く（一気に出していない） | SPEC-SIM-005<br>SPEC-SIM-006 |
+| ST-RT-02 | `realtime_values_match_batch_output`<br>実時間モードでも値はオプションなしの出力と同じ | 1. `sim_inv`（オプションなし）を起動して全行を記録する<br>2. `sim_inv --realtime --duration 0.3` を起動して全行を記録する | ・手順 1 はヘッダ ＋ 251 行<br>・手順 2 の 32 行（ヘッダ ＋ 0.00〜0.30 s）が、手順 1 の先頭 32 行と一致する | SPEC-SIM-005 |
+| ST-RT-03 | `invalid_option_prints_nothing_to_stdout`<br>不正なオプションでは何も出力せずに終了する | 1. `sim_inv --duration 1`（`--realtime` なし）を起動する | ・標準出力に 1 行も出ない（理由と使い方は標準エラーに出る） | SPEC-SIM-006 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:rs:ST-RT:end -->
+
+### 5.6 アーキテクチャテスト
 
 | ID | 名前 | 手順 | 期待結果 | 仕様 |
 |---|---|---|---|---|
@@ -232,7 +264,7 @@ C 言語版にはドライバ層の単体テストがない。Rust 版では、�
 | AT-02 | 禁止依存（手動の確認手順） | `inv_app` に `use inv_driver_sim::SimMotor;` を追加して `cargo check` | `error[E0432]: unresolved import` | SPEC-ARCH-002 |
 | AT-03 | unsafe の禁止 | workspace lint の `unsafe_code = "forbid"` | `unsafe` ブロックを書くとコンパイルエラーになる | SPEC-ARCH-002 |
 
-### 5.5 シミュレーションテスト（標準シナリオ）
+### 5.7 シミュレーションテスト（標準シナリオ）
 
 | ID | 確認時刻 | 期待値（CSV） | 仕様 |
 |---|---|---|---|
@@ -265,7 +297,7 @@ sequenceDiagram
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | 単体テスト 32 件（middleware 14 ＋ app 15 ＋ driver 3）がすべて成功 | ✅ 32/32 |
+| テスト結果 | 42 件（単体: middleware 14 ＋ app 15 ＋ driver 3 ＋ 起動オプション 7、実時間モード 3）がすべて成功 | ✅ 42/42 |
 | カバレッジ（inv_app ＋ inv_middleware、cargo-llvm-cov） | リージョン・関数・行すべて 100% | ✅ リージョン 507/507、関数 61/61、行 389/389 |
 | 静的検査 | rustfmt の差分 0、clippy の警告 0 | ✅ |
 | no_std | Cortex-M4F 向けビルドが成功 | ✅ |
@@ -309,11 +341,11 @@ sequenceDiagram
 | REQ-ARCH-02 | SPEC-ARCH-002 層の依存方向を app → middleware、app → hal、driver → hal に限り、違反はビルドエラーにする | `Cargo.toml` | レビュー・確認 | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-003 上位 3 層（app・middleware・hal）は OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std） | `01_app (crate)`, `02_middleware (crate)`, `03_hal (crate)` | just nostd | ✅ |
 | REQ-SIM-01 | SPEC-SIM-001 模擬モータを RL 一次遅れ回路とし、i ← i + dt × (V − R·i) / L で積分する。ゲート遮断中は V = 0 とする | `SimMotor::gate_shutdown`, `SimMotor::step` | UT-DRV-01, UT-DRV-02 | ✅ |
-| REQ-SIM-01 | SPEC-SIM-002 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する | `SimMotor::set_resistance`, `main` | UT-DRV-03, just parity | ✅ |
-| REQ-SIM-02 | SPEC-SIM-003 結果を CSV（time_s,state,freq_hz,voltage_v,current_a）で標準出力に出す。時刻・周波数・電圧は小数 2 桁、電流は小数 3 桁とする | `main` | just parity | ✅ |
+| REQ-SIM-01 | SPEC-SIM-002 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する | `SimMotor::set_resistance`, `run` | UT-DRV-03, just parity | ✅ |
+| REQ-SIM-02 | SPEC-SIM-003 結果を CSV（time_s,state,freq_hz,voltage_v,current_a）で標準出力に出す。時刻・周波数・電圧は小数 2 桁、電流は小数 3 桁とする | `run` | just parity | ✅ |
 | REQ-SIM-02 | SPEC-SIM-004 C 版と Rust 版の CSV は、同じシナリオでバイト単位で一致する | — | just parity | ✅ |
-| REQ-SIM-03 | SPEC-SIM-005 起動オプション --realtime を付けると、制御周期ごとに実時間に合わせて SPEC-SIM-003 の CSV を 1 行ずつ出力し、行ごとに flush する。オプションなしの動作と出力は今までどおりとする（SPEC-SIM-004 を保つ） | ❌ | ❌ | 📝 |
-| REQ-SIM-03 | SPEC-SIM-006 実時間モードの実行時間を --duration で指定できる。既定は sim_duration_s とし、0 なら quit の指令まで動き続ける | ❌ | ❌ | 📝 |
+| REQ-SIM-03 | SPEC-SIM-005 起動オプション --realtime を付けると、制御周期ごとに実時間に合わせて SPEC-SIM-003 の CSV を 1 行ずつ出力し、行ごとに flush する。オプションなしの動作と出力は今までどおりとする（SPEC-SIM-004 を保つ） | `parse`, `run` | ST-RT-01, ST-RT-02, UT-OPT-01, UT-OPT-02, UT-OPT-05, UT-OPT-07 | ✅ |
+| REQ-SIM-03 | SPEC-SIM-006 実時間モードの実行時間を --duration で指定できる。既定は sim_duration_s とし、0 なら quit の指令まで動き続ける | `SimOptions::last_step`, `parse`, `run` | ST-RT-01, ST-RT-03, UT-OPT-01, UT-OPT-02, UT-OPT-03, UT-OPT-04, UT-OPT-06 | ✅ |
 | REQ-SIM-04 | SPEC-SIM-007 実時間モードでは標準入力から 1 行 1 指令を受け付ける（run <周波数 Hz> / stop / reset / load <抵抗 Ω> / quit）。指令は次の制御周期の始めに反映する。形式の違う指令は無視し、理由を標準エラーに出す | ❌ | ❌ | 📝 |
 | REQ-SIM-04 | SPEC-SIM-008 指令の形式と反映のタイミングは C 版と Rust 版で同じとし、同じ指令列に対して同じ CSV を出す | — | ❌ | 📝 |
 
@@ -330,7 +362,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（32 件）"] --> D["just cov<br/>（llvm-cov 100%）"] --> E["just wave"] --> F["just docs"]
+    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（42 件）"] --> D["just cov<br/>（llvm-cov 100%）"] --> E["just wave"] --> F["just docs"]
     F --> G["just nostd"] --> H["just parity"]
     C -.->|失敗| X["CI 失敗 → PR をマージ不可"]
     H -.->|差分あり| X

@@ -84,9 +84,20 @@ target_link_libraries(layer_driver_sim PUBLIC layer_hal)
 target_compile_options(layer_driver_sim PRIVATE ${LAYER_WARNINGS})
 
 # ---- 実行ファイル：DI とシミュレーション実行のみ ----------------------------
-add_executable(sim_inv app_main/main.c)
-target_link_libraries(sim_inv PRIVATE layer_app layer_driver_sim)
+# 起動オプションの解析（テストからも使うのでライブラリにする）
+add_library(sim_options STATIC app_main/sim_options.c)
+target_include_directories(sim_options PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app_main)
+target_compile_options(sim_options PRIVATE ${LAYER_WARNINGS})
+if(NOT WIN32)
+    target_link_libraries(sim_options PUBLIC m)  # lround / isfinite
+endif()
+
+add_executable(sim_inv app_main/main.c app_main/sim_clock.c)
+target_link_libraries(sim_inv PRIVATE layer_app layer_driver_sim sim_options)
 target_compile_options(sim_inv PRIVATE ${LAYER_WARNINGS})
+if(WIN32)
+    target_link_libraries(sim_inv PRIVATE winmm)  # timeBeginPeriod（実時間モードの待機精度）
+endif()
 
 # =============================================================================
 # Tests (GoogleTest via FetchContent)
@@ -117,6 +128,18 @@ if(BUILD_TESTING)
     add_executable(test_app_state tests/test_app_state.cpp)
     target_link_libraries(test_app_state PRIVATE layer_app GTest::gtest_main)
     gtest_discover_tests(test_app_state DISCOVERY_MODE PRE_TEST)
+
+    # sim_inv の起動オプションの単体テスト
+    add_executable(test_sim_options tests/test_sim_options.cpp)
+    target_link_libraries(test_sim_options PRIVATE sim_options GTest::gtest_main)
+    gtest_discover_tests(test_sim_options DISCOVERY_MODE PRE_TEST)
+
+    # 実時間モードのシステムテスト（ビルドした sim_inv を別プロセスで起動する）
+    add_executable(test_sim_realtime tests/test_sim_realtime.cpp)
+    target_link_libraries(test_sim_realtime PRIVATE GTest::gtest_main)
+    target_compile_definitions(test_sim_realtime PRIVATE SIM_INV_PATH="$<TARGET_FILE:sim_inv>")
+    add_dependencies(test_sim_realtime sim_inv)
+    gtest_discover_tests(test_sim_realtime DISCOVERY_MODE PRE_TEST PROPERTIES RUN_SERIAL TRUE)
 
     # アーキテクチャ検査：01_app〜03_hal が stdbool.h 以外の標準ヘッダを使っていないこと
     add_test(NAME arch.no_stdlib_in_upper_layers

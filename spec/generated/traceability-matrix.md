@@ -12,11 +12,11 @@
 
 | 実装 | 対象の仕様（実装済） | 実装へのトレースあり | 検証ありの仕様 | 未トレース |
 |---|---:|---:|---:|---:|
-| C 言語版 | 32 | 29 / 29 | 32 / 32 | ✅ 0 |
-| Rust 版 | 31 | 28 / 28 | 31 / 31 | ✅ 0 |
+| C 言語版 | 34 | 31 / 31 | 34 / 34 | ✅ 0 |
+| Rust 版 | 33 | 30 / 30 | 33 / 33 | ✅ 0 |
 | 波形表示ツール（Python） | 0 | 0 / 0 | 0 / 0 | ✅ 0 |
 
-計画中（未実装）の仕様: 18 件。
+計画中（未実装）の仕様: 16 件。
 
 ## 2. 縦のトレース（要求 → 仕様 → 実装 → 検証）
 
@@ -76,11 +76,11 @@
 | 要求 | 仕様 | C 言語版 実装 | C 言語版 検証 | Rust 版 実装 | Rust 版 検証 | 波形表示ツール（Python） 実装 | 波形表示ツール（Python） 検証 | 判定 |
 |---|---|---|---|---|---|---|---|---|
 | REQ-SIM-01 | **SPEC-SIM-001** 模擬モータを RL 一次遅れ回路とし、i ← i + dt × (V − R·i) / L で積分する。ゲート遮断中は V = 0 とする | [sim_motor_step](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h)<br>[sim_gate_shutdown](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_motor.c) | テスト | [SimMotor::step](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[SimMotor::gate_shutdown](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | [UT-DRV-01](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[UT-DRV-02](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | 対象外 | 対象外 | ✅ |
-| REQ-SIM-01 | **SPEC-SIM-002** 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する | [main](../../embedded-inverter-blueprint-c/app_main/main.c)<br>[sim_motor_set_resistance](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | テスト | [SimMotor::set_resistance](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[main](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | [UT-DRV-03](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[just parity](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
-| REQ-SIM-02 | **SPEC-SIM-003** 結果を CSV（time_s,state,freq_hz,voltage_v,current_a）で標準出力に出す。時刻・周波数・電圧は小数 2 桁、電流は小数 3 桁とする | [main](../../embedded-inverter-blueprint-c/app_main/main.c) | テスト | [main](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | [just parity](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
+| REQ-SIM-01 | **SPEC-SIM-002** 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する | [main](../../embedded-inverter-blueprint-c/app_main/main.c)<br>[sim_motor_set_resistance](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | テスト | [SimMotor::set_resistance](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[run](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | [UT-DRV-03](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[just parity](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
+| REQ-SIM-02 | **SPEC-SIM-003** 結果を CSV（time_s,state,freq_hz,voltage_v,current_a）で標準出力に出す。時刻・周波数・電圧は小数 2 桁、電流は小数 3 桁とする | [main](../../embedded-inverter-blueprint-c/app_main/main.c) | テスト | [run](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | [just parity](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
 | REQ-SIM-02 | **SPEC-SIM-004** C 版と Rust 版の CSV は、同じシナリオでバイト単位で一致する | — | テスト | — | [just parity](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
-| REQ-SIM-03 | **SPEC-SIM-005** 起動オプション --realtime を付けると、制御周期ごとに実時間に合わせて SPEC-SIM-003 の CSV を 1 行ずつ出力し、行ごとに flush する。オプションなしの動作と出力は今までどおりとする（SPEC-SIM-004 を保つ） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-SIM-03 | **SPEC-SIM-006** 実時間モードの実行時間を --duration で指定できる。既定は sim_duration_s とし、0 なら quit の指令まで動き続ける | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-SIM-03 | **SPEC-SIM-005** 起動オプション --realtime を付けると、制御周期ごとに実時間に合わせて SPEC-SIM-003 の CSV を 1 行ずつ出力し、行ごとに flush する。オプションなしの動作と出力は今までどおりとする（SPEC-SIM-004 を保つ） | [main](../../embedded-inverter-blueprint-c/app_main/main.c) | [UT-OPT-01](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-02](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-05](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-07](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[ST-RT-01](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp)<br>[ST-RT-02](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | [run](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs)<br>[parse](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | [UT-OPT-01](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-02](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-05](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-07](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[ST-RT-01](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs)<br>[ST-RT-02](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | 対象外 | 対象外 | ✅ |
+| REQ-SIM-03 | **SPEC-SIM-006** 実時間モードの実行時間を --duration で指定できる。既定は sim_duration_s とし、0 なら quit の指令まで動き続ける | [main](../../embedded-inverter-blueprint-c/app_main/main.c) | [UT-OPT-01](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-02](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-03](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-04](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-06](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[ST-RT-01](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp)<br>[ST-RT-03](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | [run](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs)<br>[SimOptions::last_step](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[parse](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | [UT-OPT-01](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-02](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-03](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-04](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-06](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[ST-RT-01](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs)<br>[ST-RT-03](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | 対象外 | 対象外 | ✅ |
 | REQ-SIM-04 | **SPEC-SIM-007** 実時間モードでは標準入力から 1 行 1 指令を受け付ける（run <周波数 Hz> / stop / reset / load <抵抗 Ω> / quit）。指令は次の制御周期の始めに反映する。形式の違う指令は無視し、理由を標準エラーに出す | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
 | REQ-SIM-04 | **SPEC-SIM-008** 指令の形式と反映のタイミングは C 版と Rust 版で同じとし、同じ指令列に対して同じ CSV を出す | — | ❌ | — | ❌ | 対象外 | 対象外 | 📝 |
 
@@ -147,8 +147,8 @@
 | SPEC-SIM-002 |  |  |  | ●1 | ●1 |  |  |
 | SPEC-SIM-003 |  |  |  |  | ●1 |  |  |
 | SPEC-SIM-004 |  |  |  |  |  |  |  |
-| SPEC-SIM-005 |  |  |  |  |  |  |  |
-| SPEC-SIM-006 |  |  |  |  |  |  |  |
+| SPEC-SIM-005 |  |  |  |  | ●1 |  | ○6 |
+| SPEC-SIM-006 |  |  |  |  | ●1 |  | ○7 |
 | SPEC-SIM-007 |  |  |  |  |  |  |  |
 | SPEC-SIM-008 |  |  |  |  |  |  |  |
 
@@ -187,8 +187,8 @@
 | SPEC-SIM-002 |  |  |  | ●1 ○1 | ●1 | ○1 |
 | SPEC-SIM-003 |  |  |  |  | ●1 | ○1 |
 | SPEC-SIM-004 |  |  |  |  |  | ○1 |
-| SPEC-SIM-005 |  |  |  |  |  |  |
-| SPEC-SIM-006 |  |  |  |  |  |  |
+| SPEC-SIM-005 |  |  |  |  | ●2 ○6 |  |
+| SPEC-SIM-006 |  |  |  |  | ●3 ○7 |  |
 | SPEC-SIM-007 |  |  |  |  |  |  |
 | SPEC-SIM-008 |  |  |  |  |  |  |
 
@@ -243,7 +243,7 @@
 | 04_driver | [layers/04_driver/sim/include/sim_motor.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | sim_motor_step | 実装 | SPEC-SIM-001 |
 | 04_driver | [layers/04_driver/sim/include/sim_motor.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | sim_motor_as_hal | 実装 | SPEC-ARCH-001 |
 | 04_driver | [layers/04_driver/sim/src/sim_motor.c](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_motor.c) | sim_gate_shutdown | 実装 | SPEC-SIM-001 |
-| app_main | [app_main/main.c](../../embedded-inverter-blueprint-c/app_main/main.c) | main | 実装 | SPEC-SIM-002, SPEC-SIM-003 |
+| app_main | [app_main/main.c](../../embedded-inverter-blueprint-c/app_main/main.c) | main | 実装 | SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-005, SPEC-SIM-006 |
 | build | [CMakeLists.txt](../../embedded-inverter-blueprint-c/CMakeLists.txt) | CMakeLists.txt | 実装 | SPEC-ARCH-002 |
 | build | [cmake/check_layer_includes.cmake](../../embedded-inverter-blueprint-c/cmake/check_layer_includes.cmake) | check_layer_includes.cmake | 検証 | SPEC-ARCH-003 |
 | tests | [tests/test_app_state.cpp](../../embedded-inverter-blueprint-c/tests/test_app_state.cpp) | UT-APP-01 | 検証 | SPEC-CMD-001 |
@@ -274,6 +274,16 @@
 | tests | [tests/test_middleware_vf.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | UT-MW-12 | 検証 | SPEC-PROT-002 |
 | tests | [tests/test_middleware_vf.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | UT-MW-13 | 検証 | SPEC-PROT-002 |
 | tests | [tests/test_middleware_vf.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | UT-MW-14 | 検証 | SPEC-PROT-002 |
+| tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-01 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
+| tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-02 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
+| tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-03 | 検証 | SPEC-SIM-006 |
+| tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-04 | 検証 | SPEC-SIM-006 |
+| tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-05 | 検証 | SPEC-SIM-005 |
+| tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-06 | 検証 | SPEC-SIM-006 |
+| tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-07 | 検証 | SPEC-SIM-005 |
+| tests | [tests/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | ST-RT-01 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
+| tests | [tests/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | ST-RT-02 | 検証 | SPEC-SIM-005 |
+| tests | [tests/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | ST-RT-03 | 検証 | SPEC-SIM-006 |
 
 ### Rust 版
 
@@ -339,7 +349,19 @@
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | UT-DRV-01 | 検証 | SPEC-SIM-001 |
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | UT-DRV-02 | 検証 | SPEC-SIM-001 |
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | UT-DRV-03 | 検証 | SPEC-SIM-002 |
-| app_main | [crates/app_main/src/main.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | main | 実装 | SPEC-SIM-002, SPEC-SIM-003 |
+| app_main | [crates/app_main/src/main.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | run | 実装 | SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-005, SPEC-SIM-006 |
+| app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | SimOptions::last_step | 実装 | SPEC-SIM-006 |
+| app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | parse | 実装 | SPEC-SIM-005, SPEC-SIM-006 |
+| app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-01 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
+| app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-02 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
+| app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-03 | 検証 | SPEC-SIM-006 |
+| app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-04 | 検証 | SPEC-SIM-006 |
+| app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-05 | 検証 | SPEC-SIM-005 |
+| app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-06 | 検証 | SPEC-SIM-006 |
+| app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-07 | 検証 | SPEC-SIM-005 |
+| app_main | [crates/app_main/tests/realtime.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | ST-RT-01 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
+| app_main | [crates/app_main/tests/realtime.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | ST-RT-02 | 検証 | SPEC-SIM-005 |
+| app_main | [crates/app_main/tests/realtime.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | ST-RT-03 | 検証 | SPEC-SIM-006 |
 | build | [Cargo.toml](../../embedded-inverter-blueprint-rs/Cargo.toml) | Cargo.toml | 実装 | SPEC-ARCH-002 |
 | build | [justfile](../../embedded-inverter-blueprint-rs/justfile) | just nostd | 検証 | SPEC-ARCH-003 |
 | build | [justfile](../../embedded-inverter-blueprint-rs/justfile) | just parity | 検証 | SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-004 |

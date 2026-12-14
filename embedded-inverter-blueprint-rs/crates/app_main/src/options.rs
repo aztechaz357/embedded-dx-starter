@@ -1,0 +1,253 @@
+//! `sim_inv` の起動オプション（実時間モード・実行時間）の解析（C 言語版 `app_main/sim_options.c` と同じ仕様）
+//!
+//! - オプションなし: 標準シナリオ（0〜2.5 s）を一気に計算して CSV を出す（今までどおり）
+//! - `--realtime`: 制御周期ごとに実時間に合わせて 1 行ずつ出力し、行ごとに flush する
+//! - `--duration <秒>`: 実時間モードの実行時間。0 は止められるまで続ける
+
+/// 制御周期 \[s\]
+pub const SIM_DT_S: f64 = 0.01;
+/// 既定の実行時間 \[s\]（標準シナリオの長さ）
+pub const SIM_DEFAULT_DURATION_S: f64 = 2.5;
+
+/// 使い方
+pub const USAGE: &str = "usage: sim_inv [--realtime [--duration <秒>]]
+  (なし)          標準シナリオ（0〜2.5 s）を一気に計算して CSV を標準出力に出す
+  --realtime      制御周期（10 ms）ごとに実時間に合わせて 1 行ずつ出力する
+  --duration <秒> 実時間モードの実行時間（既定 2.5、0 は止められるまで続ける）
+  -h, --help      この使い方を表示する
+";
+
+/// 起動オプション
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SimOptions {
+    /// true: 実時間モード（`--realtime`）
+    pub realtime: bool,
+    /// 実行時間 \[s\]。0 は終わりなし（実時間モードのみ）
+    pub duration_s: f64,
+}
+
+impl Default for SimOptions {
+    fn default() -> Self {
+        Self {
+            realtime: false,
+            duration_s: SIM_DEFAULT_DURATION_S,
+        }
+    }
+}
+
+/// 解析の結果
+#[derive(Debug, PartialEq)]
+pub enum Parsed {
+    /// 解析できた（実行する）
+    Run(SimOptions),
+    /// `--help` が指定された（使い方を出して終了する）
+    Help,
+}
+
+impl SimOptions {
+    /// 最後に出力する制御周期の番号。`None` は終わりなし（実時間モードで実行時間 0）
+    ///
+    /// 時刻 0 s の周期を 0 番とし、実行時間 ÷ 制御周期を四捨五入した番号まで出力する（既定の 2.5 s なら 250 番 = 251 行）。
+    ///
+    /// Trace: SPEC-SIM-006
+    #[must_use]
+    pub fn last_step(&self) -> Option<u64> {
+        if self.realtime && self.duration_s <= 0.0 {
+            return None;
+        }
+        // duration_s は parse で 0 以上の有限の数に限っている
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Some((self.duration_s / SIM_DT_S).round() as u64)
+    }
+}
+
+/// 実行時間の文字列を数値にする（0 以上の有限の数だけ受け付ける）
+fn parse_duration(text: &str) -> Option<f64> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+}
+
+/// 起動オプションを解析する（`args` はプログラム名を除いた引数）
+///
+/// `--duration` は `--duration 1.5` と `--duration=1.5` のどちらでも書ける。
+/// `--duration` は `--realtime` と一緒にだけ使える（オプションなしの出力を変えないため）。
+///
+/// # Errors
+/// 不正なオプションのとき、理由を返す。
+///
+/// Trace: SPEC-SIM-005, SPEC-SIM-006
+pub fn parse<I, S>(args: I) -> Result<Parsed, String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut opt = SimOptions::default();
+    let mut has_duration = false;
+    let mut it = args.into_iter();
+    while let Some(arg) = it.next() {
+        let a = arg.as_ref();
+        let value = match a {
+            "--help" | "-h" => return Ok(Parsed::Help),
+            "--realtime" => {
+                opt.realtime = true;
+                continue;
+            }
+            "--duration" => match it.next() {
+                Some(v) => v.as_ref().to_owned(),
+                None => return Err("--duration に秒数がありません".to_owned()),
+            },
+            _ => match a.strip_prefix("--duration=") {
+                Some(v) => v.to_owned(),
+                None => return Err(format!("不明なオプション: {a}")),
+            },
+        };
+        opt.duration_s = parse_duration(&value)
+            .ok_or_else(|| format!("--duration は 0 以上の秒数で指定してください: {value}"))?;
+        has_duration = true;
+    }
+    if has_duration && !opt.realtime {
+        return Err("--duration は --realtime と一緒に指定してください".to_owned());
+    }
+    Ok(Parsed::Run(opt))
+}
+
+#[cfg(test)]
+mod tests {
+    //! `sim_inv` の起動オプション解析の単体テスト（UT-OPT-01〜07、C 言語版 `tests/test_sim_options.cpp` と同じケース）
+
+    use super::*;
+
+    /// 解析して `SimOptions` を取り出す（`Help` やエラーなら失敗）
+    fn run(args: &[&str]) -> SimOptions {
+        match parse(args) {
+            Ok(Parsed::Run(o)) => o,
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    /// UT-OPT-01 オプションなしは今までどおりの一括出力（251 行）
+    ///
+    /// - **目的**: オプションを付けない起動の動作と出力が変わらない（C 版・Rust 版の CSV 一致を保つ）ことを確認する。
+    /// - **技法**: 同値分割（オプションなし）
+    /// - **手順**:
+    ///   1. オプションなしで解析する
+    ///   2. `last_step` を呼ぶ
+    /// - **期待値**:
+    ///   - realtime = false、duration_s = 2.5
+    ///   - 最後の周期 = 250（0〜2.5 s の 251 行）
+    /// - **Verifies**: SPEC-SIM-005, SPEC-SIM-006
+    #[test]
+    fn no_option_keeps_batch_mode() {
+        let o = run(&[]);
+        assert!(!o.realtime);
+        assert!((o.duration_s - 2.5).abs() < f64::EPSILON);
+        assert_eq!(o.last_step(), Some(250));
+    }
+
+    /// UT-OPT-02 `--realtime` だけなら標準シナリオの長さで実時間出力する
+    ///
+    /// - **目的**: 実時間モードの既定の実行時間が標準シナリオの長さ（2.5 s）であることを確認する。
+    /// - **技法**: 同値分割（実時間・実行時間なし）
+    /// - **手順**:
+    ///   1. `--realtime` で解析する
+    /// - **期待値**:
+    ///   - realtime = true、最後の周期 = 250
+    /// - **Verifies**: SPEC-SIM-005, SPEC-SIM-006
+    #[test]
+    fn realtime_defaults_to_standard_scenario_length() {
+        let o = run(&["--realtime"]);
+        assert!(o.realtime);
+        assert_eq!(o.last_step(), Some(250));
+    }
+
+    /// UT-OPT-03 `--duration` は 2 つの書き方で指定でき、周期数に四捨五入される
+    ///
+    /// - **目的**: 実行時間を秒で指定でき、制御周期の数に正しく換算されることを確認する。
+    /// - **技法**: 同値分割（`--duration 値` と `--duration=値`）
+    /// - **手順**:
+    ///   1. `--realtime --duration 0.5` で解析する
+    ///   2. `--duration=10 --realtime` で解析する（順序を入れ替える）
+    /// - **期待値**:
+    ///   - 手順 1: 最後の周期 = 50
+    ///   - 手順 2: 最後の周期 = 1000
+    /// - **Verifies**: SPEC-SIM-006
+    #[test]
+    fn duration_accepts_both_forms() {
+        assert_eq!(
+            run(&["--realtime", "--duration", "0.5"]).last_step(),
+            Some(50)
+        );
+        assert_eq!(
+            run(&["--duration=10", "--realtime"]).last_step(),
+            Some(1000)
+        );
+    }
+
+    /// UT-OPT-04 実行時間 0 は止められるまで続ける
+    ///
+    /// - **目的**: 表示ツールから長時間つなぐために、終わりのない実行を指定できることを確認する。
+    /// - **技法**: 境界値（実行時間 0）
+    /// - **手順**:
+    ///   1. `--realtime --duration 0` で解析する
+    /// - **期待値**:
+    ///   - 最後の周期 = `None`（終わりなし）
+    /// - **Verifies**: SPEC-SIM-006
+    #[test]
+    fn zero_duration_runs_until_stopped() {
+        assert_eq!(run(&["--realtime", "--duration", "0"]).last_step(), None);
+    }
+
+    /// UT-OPT-05 `--duration` は `--realtime` なしでは使えない
+    ///
+    /// - **目的**: オプションなしの一括出力の長さが変わらない（parity を壊さない）ように、組み合わせを制限していることを確認する。
+    /// - **技法**: 同値分割（不正な組み合わせ）
+    /// - **手順**:
+    ///   1. `--duration 1` で解析する
+    /// - **期待値**:
+    ///   - エラーになり、理由に `--realtime` を含む
+    /// - **Verifies**: SPEC-SIM-005
+    #[test]
+    fn duration_requires_realtime() {
+        let e = parse(["--duration", "1"]).unwrap_err();
+        assert!(e.contains("--realtime"));
+    }
+
+    /// UT-OPT-06 不正な実行時間・不明なオプションはエラーになる
+    ///
+    /// - **目的**: 誤った指定で意図しない長さの実行をしないことを確認する。
+    /// - **技法**: 同値分割（不正な値）
+    /// - **手順**:
+    ///   1. `--duration` の値を、なし・"-1"・"abc"・"1s"・"" にして解析する
+    ///   2. `--fast`（不明なオプション）で解析する
+    /// - **期待値**:
+    ///   - すべてエラー
+    ///   - 不明なオプションの理由にオプション名を含む
+    /// - **Verifies**: SPEC-SIM-006
+    #[test]
+    fn rejects_invalid_values_and_unknown_options() {
+        assert!(parse(["--realtime", "--duration"]).is_err());
+        assert!(parse(["--realtime", "--duration", "-1"]).is_err());
+        assert!(parse(["--realtime", "--duration", "abc"]).is_err());
+        assert!(parse(["--realtime", "--duration", "1s"]).is_err());
+        assert!(parse(["--realtime", "--duration="]).is_err());
+        assert!(parse(["--fast"]).unwrap_err().contains("--fast"));
+    }
+
+    /// UT-OPT-07 `--help` で使い方を出す
+    ///
+    /// - **目的**: 利用者がオプションを調べられることを確認する。
+    /// - **技法**: 同値分割（ヘルプ）
+    /// - **手順**:
+    ///   1. `--help` と `-h` で解析する
+    /// - **期待値**:
+    ///   - どちらも `Parsed::Help`
+    ///   - 使い方に `--realtime` と `--duration` を含む
+    /// - **Verifies**: SPEC-SIM-005
+    #[test]
+    fn help_prints_usage() {
+        assert_eq!(parse(["--help"]), Ok(Parsed::Help));
+        assert_eq!(parse(["-h"]), Ok(Parsed::Help));
+        assert!(USAGE.contains("--realtime") && USAGE.contains("--duration"));
+    }
+}

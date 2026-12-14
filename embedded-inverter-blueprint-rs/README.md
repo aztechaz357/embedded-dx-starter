@@ -99,6 +99,18 @@ cargo install cargo-llvm-cov --locked
 | `just all` | fmt-check → lint → test → cov → wave → docs |
 | `just clean` | `cargo clean` |
 
+### 実時間モード（波形表示ツール向け）
+
+C 言語版と同じく、`--realtime` を付けると制御周期（10 ms）ごとに実時間に合わせて 1 行ずつ出力し、行ごとに flush します。
+オプションなしの出力は今までどおりで、`just parity` の結果も変わりません。
+
+```sh
+cargo run -q --bin sim_inv -- --realtime                 # 標準シナリオ（2.5 s）を実時間で出力
+cargo run -q --bin sim_inv -- --realtime --duration 10   # 10 s 続ける（0 なら Ctrl+C で止めるまで）
+```
+
+起動オプションの解析は [crates/app_main/src/options.rs](crates/app_main/src/options.rs)、行の到着間隔のテストは [crates/app_main/tests/realtime.rs](crates/app_main/tests/realtime.rs) にあります。
+
 VS Code では [Coverage Gutters](https://marketplace.visualstudio.com/items?itemName=ryanluker.vscode-coverage-gutters) が `just cov` の結果をエディタのガターに表示します。
 
 ## C 言語版と同じ結果になる理由

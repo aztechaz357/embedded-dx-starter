@@ -114,6 +114,20 @@ just clean      # build / build-cov / build-docs / _site を削除
 1.52,FAULT,0.00,0.00,15.700     # 過電流 → FAULT ＆ ゲート遮断
 ```
 
+### 実時間モード（波形表示ツール向け）
+
+`--realtime` を付けると、計算を一気に終えずに制御周期（10 ms）ごとに実時間に合わせて 1 行ずつ出力し、行ごとに flush します。
+リアルタイム波形表示ツール（[#44](https://github.com/aztechaz357/embedded-dx-starter/issues/44)）が標準出力を読んで表示するためのモードです。
+オプションなしの出力は今までどおりで、Rust 版との CSV 一致（`just parity`）も変わりません。
+
+```sh
+./build/bin/sim_inv --realtime                 # 標準シナリオ（2.5 s）を実時間で出力
+./build/bin/sim_inv --realtime --duration 10   # 10 s 続ける（0 なら Ctrl+C で止めるまで）
+./build/bin/sim_inv --help                     # 使い方
+```
+
+要求・仕様は SPEC-SIM-005 / 006、テストは `tests/test_sim_options.cpp`（起動オプション）と `tests/test_sim_realtime.cpp`（行が 10 ms ごとに届くこと）です。
+
 ## シミュレーション波形（過電流トリップ検証）
 
 `just wave` が `sim_inv` の CSV を [scripts/plot_waveform.py](scripts/plot_waveform.py)
