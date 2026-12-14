@@ -108,6 +108,18 @@
       "due": "2027-02-19",
       "action": "",
       "actual": 0.0
+    },
+    {
+      "ref": "aztechaz357/embedded-dx-starter#44",
+      "title": "リアルタイム波形表示エンジニアリングツール（Python）",
+      "url": "https://github.com/aztechaz357/embedded-dx-starter/issues/44",
+      "assignees": [
+        "aztechaz357"
+      ],
+      "start": "2027-02-22",
+      "due": "2027-03-12",
+      "action": "",
+      "actual": 0.0
     }
   ]
 }
