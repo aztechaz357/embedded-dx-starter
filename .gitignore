@@ -13,3 +13,7 @@ wheels/
 .env
 .env.*
 !.env.example
+
+# Python のテスト結果
+.coverage
+htmlcov/

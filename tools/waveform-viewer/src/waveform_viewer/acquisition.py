@@ -1,0 +1,106 @@
+"""取得スレッド: 取得元の行をサンプルに変換してバッファに入れる（SPEC-TOOL-007、SPEC-TOOL-008）.
+
+描画（GUI のスレッド）とは別のスレッドで動くので、描画が遅れても受信は止まらない。
+"""
+
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass
+
+from waveform_viewer.buffer import SampleBuffer
+from waveform_viewer.samples import CSV_HEADER, parse_line
+from waveform_viewer.sources import Source
+
+
+@dataclass(frozen=True, slots=True)
+class AcquisitionStats:
+    """取得の件数（画面の状態表示用）."""
+
+    received: int  #: 受信した行の数（ヘッダ行を除く）
+    accepted: int  #: サンプルに変換できた数
+    rejected: int  #: 形式の違う行・途中で切れた行として捨てた数
+    dropped: int  #: バッファが一杯で捨てた古いサンプルの数
+
+
+# @trace SPEC-TOOL-007 SPEC-TOOL-008
+class Acquisition:
+    """取得元から読み続け、サンプルをバッファに入れるスレッド."""
+
+    def __init__(self, source: Source, buffer: SampleBuffer) -> None:
+        """取得元と書き込み先を決める（まだ始めない）.
+
+        Args:
+            source: データの取得元
+            buffer: サンプルの書き込み先
+
+        """
+        self.source = source
+        self.buffer = buffer
+        self.error: BaseException | None = None  #: 取得中に起きた例外（なければ None）
+        self._received = 0
+        self._accepted = 0
+        self._rejected = 0
+        self._lock = threading.Lock()
+        self._thread = threading.Thread(target=self._run, name="acquisition", daemon=True)
+
+    @property
+    def running(self) -> bool:
+        """取得スレッドが動いているか."""
+        return self._thread.is_alive()
+
+    def stats(self) -> AcquisitionStats:
+        """今の件数を返す.
+
+        Returns:
+            受信・変換・破棄の件数
+
+        """
+        with self._lock:
+            return AcquisitionStats(
+                self._received, self._accepted, self._rejected, self.buffer.dropped
+            )
+
+    def start(self) -> None:
+        """取得元を開き、取得スレッドを始める."""
+        self.source.start()
+        self._thread.start()
+
+    def stop(self, timeout: float = 2.0) -> None:
+        """取得元を止め、スレッドが終わるのを待つ.
+
+        Args:
+            timeout: 待つ時間の上限 [s]
+
+        """
+        self.source.stop()
+        self.join(timeout)
+
+    def join(self, timeout: float | None = None) -> None:
+        """取得元が終わる（プロセスの終了など）まで待つ.
+
+        Args:
+            timeout: 待つ時間の上限 [s]。``None`` なら終わるまで待つ
+
+        """
+        if self._thread.is_alive():
+            self._thread.join(timeout)
+
+    def _run(self) -> None:
+        """取得スレッドの本体: 行を変換してバッファに入れる. 例外は ``error`` に残して終わる."""
+        try:
+            for line in self.source.lines():
+                if line.strip() == CSV_HEADER:
+                    continue
+                sample = parse_line(line)
+                with self._lock:
+                    self._received += 1
+                    if sample is None:
+                        self._rejected += 1
+                    else:
+                        self._accepted += 1
+                if sample is not None:
+                    self.buffer.append(sample)
+        except Exception as exc:  # noqa: BLE001  取得元の異常は画面に出すために残す
+            if not self.source.stopping:
+                self.error = exc

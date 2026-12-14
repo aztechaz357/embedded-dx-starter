@@ -48,7 +48,7 @@
 | 　REQ-TOOL-01-01 | 周波数・電圧・電流・状態を、同じ時間軸で見比べられること | SPEC-TOOL-001, SPEC-TOOL-002 | 📝 計画 0.5.0 |
 | 　REQ-TOOL-01-02 | 見たい範囲に絞って観察できること | SPEC-TOOL-003, SPEC-TOOL-004 | 📝 計画 0.5.0 |
 | 　REQ-TOOL-01-03 | 異常が起きた瞬間の波形を見逃さないこと | SPEC-TOOL-005 | 📝 計画 0.5.0 |
-| REQ-TOOL-02 | シミュレータと実機を、同じツールで観測できること | SPEC-TOOL-006, SPEC-TOOL-007, SPEC-TOOL-008 | 📝 計画 0.5.0 |
+| REQ-TOOL-02 | シミュレータと実機を、同じツールで観測できること | SPEC-TOOL-006, SPEC-TOOL-007, SPEC-TOOL-008 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-03 | ツールの画面から運転を操作できること | SPEC-TOOL-009, SPEC-TOOL-010 | 📝 計画 0.5.0 |
 | REQ-TOOL-04 | 観測した波形を残し、後から見直せること | SPEC-TOOL-011, SPEC-TOOL-012 | 📝 計画 0.5.0 |
 | REQ-TOOL-05 | 開発者が手元ですぐに使え、品質を保ったまま改良できること | SPEC-TOOL-013, SPEC-TOOL-014 | 📝 計画 0.5.0 |

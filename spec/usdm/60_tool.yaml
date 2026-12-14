@@ -88,7 +88,7 @@ requirements:
   - id: REQ-TOOL-02
     text: シミュレータと実機を、同じツールで観測できること
     reason: PC シミュレーションで確かめた見方をそのまま実機（STM32）に使い、検証の手間を減らすため
-    status: planned
+    status: implemented
     since: 0.5.0
     specs:
       - id: SPEC-TOOL-006

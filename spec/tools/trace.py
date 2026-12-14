@@ -270,6 +270,7 @@ SYMBOL_RULES: list[tuple[re.Pattern, callable]] = [
     (re.compile(r"\b(?!(?:if|for|while|switch|return|sizeof)\b)(\w+)\s*\("), lambda m: m[1]),  # C 関数の宣言・定義
 ]
 JUST_RECIPE_RE = re.compile(r"^([\w-]+)(?:\s+[^:=]*)?:(?!=)")
+PY_DEF_RE = re.compile(r"^(\s*)(?:async\s+)?(?:def|class)\s+(\w+)")
 C_KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof"}
 
 
@@ -285,6 +286,8 @@ def find_symbol(lines: list[str], idx: int, path: str) -> tuple[str, int]:
         return f"{Path(path).parent.parent.name or name} (crate)", idx
     if name == "CMakeLists.txt" or name.endswith((".cmake", ".toml")):
         return name, idx  # ビルド設定はファイル単位でトレースする
+    if name.endswith(".py"):
+        return python_symbol(lines, idx)
     for j in range(idx + 1, min(idx + 60, len(lines))):
         if is_comment(lines[j]):
             continue
@@ -305,6 +308,25 @@ def find_symbol(lines: list[str], idx: int, path: str) -> tuple[str, int]:
     return "(file)", idx
 
 
+def python_symbol(lines: list[str], idx: int) -> tuple[str, int]:
+    """Python: タグ行の後（デコレータは読み飛ばす）の def / class の名前. メソッドは Class.method."""
+    for j in range(idx + 1, min(idx + 60, len(lines))):
+        s = lines[j].strip()
+        if not s or s.startswith(("#", "@")):
+            continue
+        m = PY_DEF_RE.match(lines[j])
+        if not m:
+            return s[:40], j
+        indent, name = len(m[1]), m[2]
+        if indent:
+            for k in range(j - 1, -1, -1):
+                o = PY_DEF_RE.match(lines[k])
+                if o and len(o[1]) < indent and lines[k].lstrip().startswith("class"):
+                    return f"{o[2]}.{name}", j
+        return name, j
+    return "(file)", idx
+
+
 def rust_impl_owner(lines: list[str], j: int) -> str:
     indent = len(lines[j]) - len(lines[j].lstrip())
     for k in range(j - 1, -1, -1):
@@ -318,8 +340,15 @@ def rust_impl_owner(lines: list[str], j: int) -> str:
 
 
 def comment_block(lines: list[str], idx: int) -> list[str]:
-    """タグ行を含むコメントブロック（/** ... */ または連続した /// 行）を返す."""
+    """タグ行を含むコメントブロック（/** ... */、連続した /// 行、Python の連続した # 行）を返す."""
     s = lines[idx].lstrip()
+    if s.startswith("#") and not s.startswith("#["):
+        a = b = idx
+        while a > 0 and lines[a - 1].lstrip().startswith("#"):
+            a -= 1
+        while b + 1 < len(lines) and lines[b + 1].lstrip().startswith("#"):
+            b += 1
+        return [l.lstrip()[1:].removeprefix(" ").rstrip() for l in lines[a:b + 1]]
     if s.startswith("///"):
         a = b = idx
         while a > 0 and lines[a - 1].lstrip().startswith("///"):
@@ -344,7 +373,8 @@ def parse_test_doc(block: list[str]) -> dict:
     """テストの doc コメントからケース ID・タイトル・目的・前提・手順・期待値・技法を取り出す.
 
     C（Doxygen）: @test ID タイトル / @par 目的 / @par 技法 / @pre / @par 手順（-#）/ @par 期待値（-）
-    Rust（rustdoc）: 1 行目 "ID タイトル" / - **目的**: / - **技法**: / - **前提**: / - **手順**:（1.）/ - **期待値**:（-）
+    Rust（rustdoc）・Python（# コメント）: 1 行目 "ID タイトル" / - **目的**: / - **技法**: / - **前提**: /
+    - **手順**:（1.）/ - **期待値**:（-）
     """
     info = {"id": "", "title": "", "purpose": "", "technique": "", "pre": "", "steps": [], "expected": []}
     keymap = {"目的": "purpose", "技法": "technique", "前提": "pre", "手順": "steps", "期待値": "expected"}
@@ -379,6 +409,7 @@ def parse_test_doc(block: list[str]) -> dict:
 
 
 TEST_DEF_RE = re.compile(r"^\s*TEST(?:_F)?\(\s*(\w+)\s*,\s*(\w+)\s*\)")
+PY_TEST_DEF_RE = re.compile(r"^def\s+(test_\w+)\s*\(")  # pytest のテスト関数（モジュール直下）
 
 
 def scan_sources(model: Model) -> None:
@@ -430,6 +461,8 @@ def scan_sources(model: Model) -> None:
                 elif line.strip() == "#[test]":
                     sym, _ = find_symbol(lines, i, rel)
                     name = sym
+                elif rel.endswith(".py") and (m := PY_TEST_DEF_RE.match(line)):
+                    name = m[1]
                 if name and name not in tagged_tests:
                     model.errors.append(f"{t['root']}/{rel}:{i + 1}: テスト {name} に検証する仕様（@verifies / Verifies:）がない")
 
