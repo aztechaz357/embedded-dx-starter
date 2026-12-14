@@ -4,7 +4,14 @@
  */
 #include "control_vf.h"
 
-/** @brief 絶対値（math.h 非依存） */
+/**
+ * @brief 絶対値（math.h 非依存）
+ *
+ * 上位 3 層は標準ライブラリを使わない方針（SPEC-ARCH-003）のため、fabsf の代わりに使う。
+ *
+ * @param x 値
+ * @return |x|
+ */
 static float vf_absf(float x)
 {
     return (x < 0.0f) ? -x : x;

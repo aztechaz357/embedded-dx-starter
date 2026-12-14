@@ -6,6 +6,10 @@
 
 /**
  * @brief 出力を停止し、ゲートを遮断する
+ *
+ * 電圧の記録を 0 V にしてから HAL の gate_shutdown を呼ぶ（STOP への遷移と過電流トリップで共用）。
+ *
+ * @param app アプリ層のコンテキスト（hal が設定済みであること）
  * @trace SPEC-CMD-006 SPEC-PROT-003
  */
 static void app_shutdown_output(AppContext *app)
@@ -16,6 +20,11 @@ static void app_shutdown_output(AppContext *app)
 
 /**
  * @brief RUN 状態の処理（ランプ → V/f 出力 → 0 Hz 到達で STOP）
+ *
+ * 停止指令中に周波数が 0 Hz まで下がったら STOP に遷移してゲートを遮断し、この周期は PWM を出さない。
+ *
+ * @param app  アプリ層のコンテキスト
+ * @param dt_s 制御周期 [s]
  * @trace SPEC-CMD-003 SPEC-CMD-006 SPEC-VF-004
  */
 static void app_handle_run(AppContext *app, float dt_s)

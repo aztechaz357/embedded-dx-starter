@@ -75,7 +75,7 @@
 
 | 要求 | 仕様 | C 言語版 実装 | C 言語版 検証 | Rust 版 実装 | Rust 版 検証 | 波形表示ツール（Python） 実装 | 波形表示ツール（Python） 検証 | 判定 |
 |---|---|---|---|---|---|---|---|---|
-| REQ-SIM-01 | **SPEC-SIM-001** 模擬モータを RL 一次遅れ回路とし、i ← i + dt × (V − R·i) / L で積分する。ゲート遮断中は V = 0 とする | [sim_motor_step](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h)<br>[sim_gate_shutdown](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_motor.c) | テスト | [SimMotor::step](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[SimMotor::gate_shutdown](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | [UT-DRV-01](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[UT-DRV-02](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | 対象外 | 対象外 | ✅ |
+| REQ-SIM-01 | **SPEC-SIM-001** 模擬モータを RL 一次遅れ回路とし、i ← i + dt × (V − R·i) / L で積分する。ゲート遮断中は V = 0 とする | [sim_motor_step](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h)<br>[sim_set_pwm_voltage](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_motor.c)<br>[sim_gate_shutdown](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_motor.c) | テスト | [SimMotor::step](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[SimMotor::gate_shutdown](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | [UT-DRV-01](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[UT-DRV-02](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | 対象外 | 対象外 | ✅ |
 | REQ-SIM-01 | **SPEC-SIM-002** 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する | [main](../../embedded-inverter-blueprint-c/app_main/main.c)<br>[sim_motor_set_resistance](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | テスト | [SimMotor::set_resistance](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[run](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | [UT-DRV-03](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[just parity](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
 | REQ-SIM-02 | **SPEC-SIM-003** 結果を CSV（time_s,state,freq_hz,voltage_v,current_a）で標準出力に出す。時刻・周波数・電圧は小数 2 桁、電流は小数 3 桁とする | [main](../../embedded-inverter-blueprint-c/app_main/main.c) | テスト | [run](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | [just parity](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
 | REQ-SIM-02 | **SPEC-SIM-004** C 版と Rust 版の CSV は、同じシナリオでバイト単位で一致する | — | テスト | — | [just parity](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
@@ -143,7 +143,7 @@
 | SPEC-ARCH-001 |  |  | ●1 | ●1 |  |  |  |
 | SPEC-ARCH-002 |  |  |  |  |  | ●1 |  |
 | SPEC-ARCH-003 |  |  |  |  |  | ○1 |  |
-| SPEC-SIM-001 |  |  |  | ●2 |  |  |  |
+| SPEC-SIM-001 |  |  |  | ●3 |  |  |  |
 | SPEC-SIM-002 |  |  |  | ●1 | ●1 |  |  |
 | SPEC-SIM-003 |  |  |  |  | ●1 |  |  |
 | SPEC-SIM-004 |  |  |  |  |  |  |  |
@@ -242,6 +242,7 @@
 | 04_driver | [layers/04_driver/sim/include/sim_motor.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | sim_motor_set_resistance | 実装 | SPEC-SIM-002 |
 | 04_driver | [layers/04_driver/sim/include/sim_motor.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | sim_motor_step | 実装 | SPEC-SIM-001 |
 | 04_driver | [layers/04_driver/sim/include/sim_motor.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | sim_motor_as_hal | 実装 | SPEC-ARCH-001 |
+| 04_driver | [layers/04_driver/sim/src/sim_motor.c](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_motor.c) | sim_set_pwm_voltage | 実装 | SPEC-SIM-001 |
 | 04_driver | [layers/04_driver/sim/src/sim_motor.c](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_motor.c) | sim_gate_shutdown | 実装 | SPEC-SIM-001 |
 | app_main | [app_main/main.c](../../embedded-inverter-blueprint-c/app_main/main.c) | main | 実装 | SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-005, SPEC-SIM-006 |
 | build | [CMakeLists.txt](../../embedded-inverter-blueprint-c/CMakeLists.txt) | CMakeLists.txt | 実装 | SPEC-ARCH-002 |

@@ -20,11 +20,11 @@
 #include <vector>
 
 #ifdef _WIN32
-#define SIM_POPEN  _popen
-#define SIM_PCLOSE _pclose
+#define SIM_POPEN  _popen  /**< 子プロセスを起動して標準出力を読む（Windows） */
+#define SIM_PCLOSE _pclose /**< SIM_POPEN で起動したプロセスの終了を待つ（Windows） */
 #else
-#define SIM_POPEN  popen
-#define SIM_PCLOSE pclose
+#define SIM_POPEN  popen  /**< 子プロセスを起動して標準出力を読む（POSIX） */
+#define SIM_PCLOSE pclose /**< SIM_POPEN で起動したプロセスの終了を待つ（POSIX） */
 #endif
 
 namespace {

@@ -321,7 +321,7 @@ stateDiagram-v2
 | REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断）経由に限る | `HalInverter`, `sim_motor_as_hal` | テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-002 層の依存方向を app → middleware、app → hal、driver → hal に限り、違反はビルドエラーにする | `CMakeLists.txt` | レビュー・確認 | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-003 上位 3 層（app・middleware・hal）は OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std） | — | check_layer_includes.cmake | ✅ |
-| REQ-SIM-01 | SPEC-SIM-001 模擬モータを RL 一次遅れ回路とし、i ← i + dt × (V − R·i) / L で積分する。ゲート遮断中は V = 0 とする | `sim_gate_shutdown`, `sim_motor_step` | テスト | ✅ |
+| REQ-SIM-01 | SPEC-SIM-001 模擬モータを RL 一次遅れ回路とし、i ← i + dt × (V − R·i) / L で積分する。ゲート遮断中は V = 0 とする | `sim_gate_shutdown`, `sim_motor_step`, `sim_set_pwm_voltage` | テスト | ✅ |
 | REQ-SIM-01 | SPEC-SIM-002 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する | `main`, `sim_motor_set_resistance` | テスト | ✅ |
 | REQ-SIM-02 | SPEC-SIM-003 結果を CSV（time_s,state,freq_hz,voltage_v,current_a）で標準出力に出す。時刻・周波数・電圧は小数 2 桁、電流は小数 3 桁とする | `main` | テスト | ✅ |
 | REQ-SIM-02 | SPEC-SIM-004 C 版と Rust 版の CSV は、同じシナリオでバイト単位で一致する | — | テスト | ✅ |
@@ -357,7 +357,7 @@ just cov     # build-cov/html/index.html にカバレッジレポートを出力
 ### テストコードのコメント
 
 各テストには、本書と同じ項目（ケース ID・目的・技法・前提・手順・期待値・検証する仕様）を Doxygen コメント（`@test`）で書いている。
-`just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 38 件のテストが一覧になる。
+`just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 38 件のテストが一覧になる。関数・引数・戻り値に Doxygen コメントがないと、`cmake/check_doxygen_warnings.cmake` が `just docs` を失敗させる（CI でも検査する）。
 各テストのページには、そのテストが呼び出す製品コードの関数も表示される（`REFERENCES_RELATION`）。
 GoogleTest の `TEST_F` / `TEST` マクロは、Doxyfile の `PREDEFINED` 設定で通常の関数として解釈させている。
 

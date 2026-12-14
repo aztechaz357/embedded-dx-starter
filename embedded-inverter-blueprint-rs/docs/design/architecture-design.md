@@ -103,6 +103,28 @@ flowchart TB
 
 `app_main` は `inv_middleware` に直接依存しない。設定型 `ControlConfig` は `inv_app` が再エクスポートしたものを使い、依存の経路を最小にする。
 
+### 4.1 DIP（依存性逆転の原則）とは
+
+**DIP** は **Dependency Inversion Principle**（依存性逆転の原則）の略で、オブジェクト指向設計の 5 原則 SOLID の「D」にあたる（Robert C. Martin が提唱）。次の 2 つを求める。
+
+1. 上位のモジュール（方針を決める側）は、下位のモジュール（詳細を実装する側）に依存してはならない。どちらも抽象（インタフェース）に依存する。
+2. 抽象は詳細に依存してはならない。詳細が抽象に依存する。
+
+Rust 版では、抽象をトレイト `HalInverter`（`inv_hal`）で表す。
+
+| 要素 | 役割 | 依存先 |
+|---|---|---|
+| `inv_app`（`InverterApp<H: HalInverter>`） | 上位：状態遷移と制御周期の方針 | トレイト `HalInverter` だけを知る。`inv_driver_sim` は `[dependencies]` に無い |
+| `inv_hal`（`trait HalInverter`） | 抽象：ハードウェアに求める操作 | なし |
+| `inv_driver_sim`（`SimMotor`） | 詳細：PC 用の模擬モータ | `impl HalInverter for SimMotor` でトレイトを実装する |
+| `app_main`（`main`） | 組み立て：どの実装を使うかを決める | `inv_app` と `inv_driver_sim` |
+
+実行時の呼び出しは「app → HAL → driver」の向きだが、クレートの依存は driver から HAL へ向く。これが「依存の逆転」である（上の図の点線）。
+`main` が `InverterApp::new(SimMotor::new(..), cfg)` で実装を渡すことを **DI**（Dependency Injection：依存性の注入）と呼ぶ。DIP は依存の向きの設計原則、DI はそれを実現する手段である。
+
+C 言語版は関数ポインタ構造体と `ctx` で実行時に差し替えるが、Rust 版はジェネリクスで型として注入する（静的ディスパッチ）。
+単体テストでは `FakeHal` を、実機では STM32 のドライバを、`inv_app` を変えずに差し込める。
+
 ## 5. クラス図
 
 ```mermaid

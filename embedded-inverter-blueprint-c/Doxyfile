@@ -19,7 +19,8 @@ STRIP_FROM_PATH        = .
 #---------------------------------------------------------------------------
 # Extraction
 #---------------------------------------------------------------------------
-EXTRACT_ALL            = YES
+# NO: コメントのない関数・引数・戻り値を警告させる（just docs の cmake/check_doxygen_warnings.cmake で失敗にする）
+EXTRACT_ALL            = NO
 EXTRACT_STATIC         = YES
 EXTRACT_PRIVATE        = YES
 # テストコード（tests/*.cpp）は無名名前空間に置いているため、その中も抽出する
@@ -92,3 +93,4 @@ QUIET                  = YES
 WARNINGS               = YES
 WARN_IF_UNDOCUMENTED   = YES
 WARN_NO_PARAMDOC       = YES
+WARN_LOGFILE           = build-docs/doxygen-warnings.log

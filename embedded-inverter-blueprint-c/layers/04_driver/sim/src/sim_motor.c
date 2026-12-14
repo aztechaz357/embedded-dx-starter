@@ -29,6 +29,16 @@ void sim_motor_step(SimMotor *m, float dt_s)
 
 /* ---- HAL アダプタ ---- */
 
+/**
+ * @brief HAL の set_pwm_voltage：電圧指令を記録し、ゲートを ON にする
+ *
+ * 模擬モータは周波数で応答が変わらない（RL 回路の直流近似）ため、freq_hz は記録だけする。
+ *
+ * @param ctx       SimMotor へのポインタ
+ * @param voltage_v 電圧指令 [V]
+ * @param freq_hz   周波数指令 [Hz]
+ * @trace SPEC-SIM-001
+ */
 static void sim_set_pwm_voltage(void *ctx, float voltage_v, float freq_hz)
 {
     SimMotor *m = (SimMotor *)ctx;
@@ -37,7 +47,14 @@ static void sim_set_pwm_voltage(void *ctx, float voltage_v, float freq_hz)
     m->gate_on = true;
 }
 
-/* HAL のコールバック型 float (*)(void *) に合わせるため ctx は非 const のまま */
+/**
+ * @brief HAL の read_current_a：模擬モータの現在の電流を返す
+ *
+ * HAL のコールバック型 float (*)(void *) に合わせるため、ctx は読むだけでも非 const のまま受け取る。
+ *
+ * @param ctx SimMotor へのポインタ
+ * @return 電流 [A]
+ */
 /* cppcheck-suppress constParameterCallback */
 static float sim_read_current_a(void *ctx)
 {
@@ -47,6 +64,7 @@ static float sim_read_current_a(void *ctx)
 
 /**
  * @brief HAL の gate_shutdown：ゲートを遮断し、印加電圧を 0 V にする
+ * @param ctx SimMotor へのポインタ
  * @trace SPEC-SIM-001
  */
 static void sim_gate_shutdown(void *ctx)

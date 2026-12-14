@@ -3,7 +3,8 @@
  * @brief 実時間モード用の時計（sim_clock.h を参照）
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200809L /* clock_gettime / clock_nanosleep */
+/** @brief POSIX の clock_gettime / clock_nanosleep を使うための機能テストマクロ（C11 の厳密モードでは既定で無効） */
+#define _POSIX_C_SOURCE 200809L
 #endif
 
 #include "sim_clock.h"

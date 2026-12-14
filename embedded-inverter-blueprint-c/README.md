@@ -94,7 +94,7 @@ just run        # ビルドして模擬インバータを実行（CSV を標準�
 just test       # GoogleTest をビルド・実行
 just cov        # カバレッジ計測 → build-cov/html/index.html, build-cov/lcov.info
 just wave       # シミュレーション波形 → docs/metrics/waveform.png
-just docs       # 設計書生成 → build-docs/html/index.html
+just docs       # 設計書生成 → build-docs/html/index.html（Doxygen コメントのない関数・引数・戻り値があれば失敗）
 just fmt        # clang-format で layers/ と app_main/ を整形
 just fmt-check  # フォーマット違反の検知（違反があれば失敗）
 just lint       # cppcheck による静的解析（警告があれば失敗）

@@ -22,8 +22,11 @@ pub struct ControlConfig {
 /// V/f 制御器（加減速ランプの状態を持つ）
 #[derive(Debug, Clone, PartialEq)]
 pub struct ControlVf {
+    /// 制御パラメータ
     cfg: ControlConfig,
+    /// 現在の出力周波数 \[Hz\]
     freq_hz: f64,
+    /// 目標周波数 \[Hz\]
     target_hz: f64,
 }
 

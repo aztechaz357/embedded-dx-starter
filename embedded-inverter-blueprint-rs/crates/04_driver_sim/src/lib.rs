@@ -8,10 +8,15 @@ use inv_hal::HalInverter;
 /// RL 一次遅れ回路の模擬モータ
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimMotor {
+    /// 巻線抵抗 \[Ω\]（負荷相当。`set_resistance` で変えられる）
     resistance_ohm: f64,
+    /// インダクタンス \[H\]
     inductance_h: f64,
+    /// 電流 \[A\]
     current_a: f64,
+    /// 印加電圧の指令 \[V\]（ゲート OFF のときは使わない）
     voltage_v: f64,
+    /// ゲートが ON か（`gate_shutdown` で OFF）
     gate_on: bool,
 }
 

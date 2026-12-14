@@ -67,6 +67,7 @@ charts-live:
 docs:
     cmake -E make_directory build-docs
     doxygen Doxyfile
+    cmake -DLOG=build-docs/doxygen-warnings.log -P cmake/check_doxygen_warnings.cmake
 
 # GitHub Pages 用に _site/ を組み立てる（事前に cov / wave / docs を実行しておくこと）
 site:

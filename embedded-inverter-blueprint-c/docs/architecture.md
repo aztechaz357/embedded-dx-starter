@@ -2,7 +2,7 @@
 
 汎用インバータ模擬ソフトウェア `embedded-inverter-blueprint-c` は、組込み C 開発の
 モダン化（DX）を示すためのミニマムモデルケースです。
-物理フォルダ分割された **4 層レイヤードアーキテクチャ** と **依存性逆転（DIP）** を採用し、
+物理フォルダ分割された **4 層レイヤードアーキテクチャ** と **依存性逆転の原則（DIP: Dependency Inversion Principle）** を採用し、
 許可されていない依存方向の `#include` は CMake のターゲット定義によりコンパイルエラーになります。
 
 ## 4層レイヤード構造と DIP
@@ -39,6 +39,14 @@ flowchart TB
 | `layer_app` | STATIC | `layer_middleware`, `layer_hal` | 状態遷移・制御ループ統括 |
 | `layer_driver_sim` | STATIC | `layer_hal` | PC 用 RL 模擬モータ |
 | `sim_inv` | 実行ファイル | `layer_app`, `layer_driver_sim` | DI とシミュレーション実行 |
+
+## DIP（依存性逆転の原則）
+
+**DIP**（Dependency Inversion Principle）は「上位のモジュールは下位のモジュールに依存せず、どちらも抽象に依存する」という設計原則です（SOLID の D）。
+アプリ層は抽象 `HalInverter`（関数ポインタ ＋ `ctx`）だけを知り、模擬モータ（ドライバ層）がそれを実装します。
+実行時の呼び出しは app → HAL → driver ですが、ソースコードの依存は driver → HAL と逆向きになります。
+どの実装を使うかは `main` だけが決めて渡します（DI：依存性の注入）。そのため、テストでは Fake HAL、実機では PWM ドライバに、アプリ層を変えずに差し替えられます。
+詳しくは設計書「アーキテクチャ設計書」4.1 節を参照してください。
 
 ## 依存ルールの機械的な強制
 

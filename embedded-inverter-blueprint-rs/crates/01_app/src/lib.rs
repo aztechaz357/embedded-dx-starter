@@ -79,11 +79,17 @@ impl InverterState {
 /// インバータアプリケーション（HAL をジェネリクスで注入する静的ディスパッチ）
 #[derive(Debug)]
 pub struct InverterApp<H: HalInverter> {
+    /// 注入されたハードウェア抽象（テストでは `FakeHal`、シミュレーションでは `SimMotor`）
     hal: H,
+    /// V/f 制御器（加減速ランプの状態）
     vf: ControlVf,
+    /// 現在の状態
     state: InverterState,
+    /// 運転指令中か（`start` で true、`stop` で false）
     run_cmd: bool,
+    /// 最後に読み出した電流 \[A\]
     current_a: f64,
+    /// 最後に出力した電圧指令 \[V\]
     voltage_v: f64,
 }
 
