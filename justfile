@@ -2,6 +2,7 @@
 #   just trace        USDM から要求仕様書・仕様書・トレーサビリティマトリクスを生成し、設計書の生成ブロックを更新する
 #   just trace-check  生成物が最新か・トレース漏れがないかを検査する（CI と同じ）
 #   just trace-xlsx   上記に加えて Excel（build/spec/usdm.xlsx）も出力する
+#   just github-env   .env のトークンと Project URL を GitHub の Secret / Variable に登録する
 
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
@@ -19,3 +20,11 @@ trace-check:
 # Excel（build/spec/usdm.xlsx）も出力する
 trace-xlsx:
     uv run --script spec/tools/trace.py --xlsx build/spec/usdm.xlsx
+
+# .env の ADD_TO_PROJECT_PAT / PROJECT_URL を GitHub の Secret / Variable に登録する
+github-env:
+    uv run --script scripts/github_env.py
+
+# .env に値が入っているかだけを確認する（GitHub には送らない）
+github-env-check:
+    uv run --script scripts/github_env.py --check

@@ -83,6 +83,32 @@ Actions が自動で使う `GITHUB_TOKEN` はリポジトリの中しか操作�
 
 ### 2. Secret `ADD_TO_PROJECT_PAT` を登録する
 
+**.env で管理する場合（おすすめ）**
+
+トークンをリポジトリ直下の `.env` に保存しておくと、GitHub への登録と、手元での集計（`just charts-live`）の両方で同じ値を使えます。
+`.env` は [.gitignore](.gitignore) に入っているのでコミットされません（コミットされるのはひな形の [.env.example](.env.example) だけです）。
+
+```powershell
+Copy-Item .env.example .env
+```
+
+```powershell
+notepad .env
+```
+
+`ADD_TO_PROJECT_PAT=` の後ろに手順 1 のトークンを貼り付けて保存し、次のコマンドで値が入っているかを確認します（GitHub には送りません）。
+
+```powershell
+just github-env-check
+```
+
+問題なければ、Secret `ADD_TO_PROJECT_PAT` と Variable `PROJECT_URL` を、この順にまとめて登録します（手順 3 も済みます）。
+トークンは `gh` の標準入力に渡すので、コマンドの履歴には残りません。
+
+```powershell
+just github-env
+```
+
 **ブラウザで登録する場合**
 
 1. [リポジトリの Settings → Secrets and variables → Actions](https://github.com/aztechaz357/embedded-dx-starter/settings/secrets/actions) を開く
@@ -124,7 +150,7 @@ gh variable set PROJECT_URL -R aztechaz357/embedded-dx-starter --body "https://g
 
 ### トークンの期限が切れたとき・漏れたとき
 
-- 期限の 1 週間ほど前に GitHub からメールが届きます。[Tokens (classic)](https://github.com/settings/tokens) でトークンを開き **Regenerate token** を押し、手順 2 で Secret を上書きします
+- 期限の 1 週間ほど前に GitHub からメールが届きます。[Tokens (classic)](https://github.com/settings/tokens) でトークンを開き **Regenerate token** を押し、`.env` を書き換えて `just github-env` を実行します（手順 2 で Secret を上書きするのと同じです）
 - 期限が切れると daily-metrics が `401 Client Error: Unauthorized` で失敗し、進捗が更新されなくなります
 - `project not found or not accessible` や `GraphQL: … INSUFFICIENT_SCOPES` で失敗する場合は、トークンに `project` スコープが付いていません
 - トークンを Issue・チャット・コミットに貼らないでください。漏れた場合は、すぐに [Tokens (classic)](https://github.com/settings/tokens) で **Delete** し、作り直して登録し直します

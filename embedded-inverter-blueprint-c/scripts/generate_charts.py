@@ -13,9 +13,12 @@ Usage:
     uv run scripts/generate_charts.py --offline   # draw from metrics/history.csv only
 
 Environment (online mode):
-    GH_TOKEN     token that can read the project (classic PAT: `project` / `read:project`)
+    GH_TOKEN     token that can read the project (classic PAT: `project` / `read:project`);
+                 falls back to ADD_TO_PROJECT_PAT
     PROJECT_URL  https://github.com/users/<login>/projects/<n>
                  or https://github.com/orgs/<org>/projects/<n>
+Unset variables are also read from the repository-root .env (see .env.example), so
+local runs pick up the same token that is registered as the Actions secret.
 If either is missing (or PROJECT_URL is still a placeholder) the script falls back to
 offline mode with a warning, so the daily workflow keeps working before setup.
 
@@ -47,6 +50,7 @@ import yaml  # noqa: E402
 import item_progress as ip  # noqa: E402  (scripts/item_progress.py)
 
 ROOT = Path(__file__).resolve().parent.parent
+REPO_ENV = ROOT.parent / ".env"
 DEFAULT_CONFIG = ROOT / "metrics" / "config.yaml"
 DEFAULT_HISTORY = ROOT / "metrics" / "history.csv"
 DEFAULT_OUTDIR = ROOT / "docs" / "metrics"
@@ -451,6 +455,20 @@ def write_item_table(cfg: Config, today: dt.date, outdir: Path) -> None:
           + (", demo" if demo else "") + f"); README updated: {', '.join(injected) or 'none'}")
 
 
+def load_dotenv(path: Path) -> None:
+    """Set KEY=VALUE pairs from *path* without overriding variables already set."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip().strip("'\"")
+        if key and value and not os.environ.get(key):
+            os.environ[key] = value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--offline", action="store_true",
@@ -467,7 +485,9 @@ def main() -> int:
     today = args.date or today_jst()
 
     if not args.offline:
-        token = os.environ.get("GH_TOKEN", "").strip()
+        load_dotenv(REPO_ENV)
+        token = (os.environ.get("GH_TOKEN", "").strip()
+                 or os.environ.get("ADD_TO_PROJECT_PAT", "").strip())
         url = os.environ.get("PROJECT_URL", "").strip()
         if not token or not url or parse_project_url(url) is None:
             print("warning: GH_TOKEN / PROJECT_URL not configured; running in offline mode",

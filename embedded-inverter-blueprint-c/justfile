@@ -59,7 +59,7 @@ wave: build
 charts:
     uv run scripts/generate_charts.py --offline
 
-# GitHub Projects から当日分を取得してからチャートを描画（GH_TOKEN / PROJECT_URL が必要）
+# GitHub Projects から当日分を取得してからチャートを描画（GH_TOKEN / PROJECT_URL。未設定ならリポジトリ直下の .env を読む）
 charts-live:
     uv run scripts/generate_charts.py
 
