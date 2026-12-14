@@ -81,6 +81,34 @@ void app_reset_fault(AppContext *app);
  * @brief 制御周期ごとの処理（電流計測 → 過電流判定 → 状態別処理）
  * @param app  アプリケーションコンテキスト
  * @param dt_s 制御周期 [s]
+ *
+ * ### シーケンス図
+ * @mermaid
+ * sequenceDiagram
+ *     participant Main as main (10ms周期)
+ *     participant App as App層 app_tick
+ *     participant VF as Middleware層 control_vf
+ *     participant HAL as HAL (注入された Driver)
+ *     Main->>App: app_tick(dt)
+ *     App->>HAL: read_current_a()
+ *     HAL-->>App: current_a
+ *     App->>VF: vf_is_overcurrent(current_a)
+ *     alt 過電流 (最優先)
+ *         App->>HAL: gate_shutdown()
+ *         Note over App: state = FAULT
+ *     else RUN 状態
+ *         App->>VF: vf_ramp_step(dt)
+ *         VF-->>App: freq_hz
+ *         alt 停止指令かつ 0 Hz 到達
+ *             App->>HAL: gate_shutdown()
+ *             Note over App: state = STOP
+ *         else 運転継続
+ *             App->>VF: vf_calc_voltage(freq_hz)
+ *             VF-->>App: voltage_v
+ *             App->>HAL: set_pwm_voltage(voltage_v, freq_hz)
+ *         end
+ *     end
+ * @endmermaid
  * @trace SPEC-CMD-002 SPEC-CMD-003 SPEC-CMD-004 SPEC-PROT-001 SPEC-PROT-003 SPEC-PROT-004 SPEC-PROT-005 SPEC-PROT-007
  */
 void app_tick(AppContext *app, float dt_s);
