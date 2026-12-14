@@ -1,12 +1,12 @@
 /**
  * @file test_sim_realtime.cpp
- * @brief sim_inv の実時間モードのシステムテスト（ST-RT-01〜03）
+ * @brief sim_inv の実時間モードと指令のシステムテスト（ST-RT-01〜06）
  *
  * @par テスト対象
  * ビルドした sim_inv を別プロセスとして起動し、標準出力を 1 行ずつ読む（波形表示ツールと同じつなぎ方）。
  *
  * @par 共通の前提条件
- * - sim_inv のパスは CMake が SIM_INV_PATH として渡す
+ * - sim_inv のパスは CMake が SIM_INV_PATH として、指令ファイルのフォルダは SIM_SCENARIO_DIR として渡す
  * - 行が届いた時刻は、このテストのプロセスで std::chrono::steady_clock により測る
  * - CI の負荷を考え、遅れの許容は波形表示ツールの表示遅れの上限（0.1 s）に合わせる
  *
@@ -16,7 +16,10 @@
 
 #include <chrono>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -141,6 +144,175 @@ TEST(SimRealtimeTest, InvalidOptionPrintsNothingToStdout)
     const auto lines = RunSim("--duration 1 2>/dev/null");
 #endif
     EXPECT_TRUE(lines.empty());
+}
+
+/**
+ * @brief ファイルの全行を読む（行末の CR は除く）
+ * @param path ファイル
+ * @return 行の一覧
+ */
+std::vector<std::string> ReadLines(const std::string &path)
+{
+    std::ifstream in(path);
+    std::vector<std::string> lines;
+    std::string s;
+    while (std::getline(in, s)) {
+        if (!s.empty() && s.back() == '\r') {
+            s.pop_back();
+        }
+        lines.push_back(s);
+    }
+    return lines;
+}
+
+/**
+ * @brief CSV の 1 行から列を取り出す
+ * @param line  CSV の行
+ * @param index 列の番号（0 始まり）
+ * @return 列の文字列
+ */
+std::string Field(const std::string &line, int index)
+{
+    std::stringstream ss(line);
+    std::string f;
+    for (int i = 0; i <= index; ++i) {
+        std::getline(ss, f, ',');
+    }
+    return f;
+}
+
+/**
+ * @brief 状態の列から、続けて同じ状態を 1 つにまとめた並びを返す
+ * @param lines CSV の全行（ヘッダを含む）
+ * @return 状態の並び（例: STOP RUN FAULT）
+ */
+std::string StateSequence(const std::vector<std::string> &lines)
+{
+    std::string seq;
+    std::string prev;
+    for (size_t i = 1; i < lines.size(); ++i) {
+        const std::string st = Field(lines[i], 1);
+        if (st != prev) {
+            seq += (seq.empty() ? "" : " ") + st;
+            prev = st;
+        }
+    }
+    return seq;
+}
+
+/**
+ * @test ST-RT-04 実時間モードで標準入力の指令を反映し、形式の違う指令は理由を出して無視する
+ * @par 目的
+ * 表示ツールの操作パネルから送った運転・終了の指令が、動いているシミュレーションに届くことを確認する。
+ * @verifies SPEC-SIM-007
+ * @par 技法
+ * システムテスト（別プロセスの標準入力に書き込む）
+ * @par 手順
+ * -# sim_inv --realtime --manual --duration 3 を起動する（標準出力・標準エラーはファイルへ）
+ * -# 標準入力に "run 30" と "bogus 1" を書く
+ * -# 0.5 s 待って "quit" を書き、終了を待つ
+ * @par 期待値
+ * - 最初の RUN の行は 0.2 s 以内（指令は次の制御周期で反映する）
+ * - RUN の間、周波数は増え続ける
+ * - quit で 3 s より前に終わる（最後の行は 2 s より前）
+ * - 標準エラーに "bogus" を含む理由が出る
+ */
+TEST(SimRealtimeTest, StdinCommandsAreAppliedNextPeriod)
+{
+    const std::string dir = ::testing::TempDir();
+    const std::string out = dir + "sim_rt04_out.csv";
+    const std::string err = dir + "sim_rt04_err.txt";
+    std::string cmd = std::string("\"") + SIM_INV_PATH + "\" --realtime --manual --duration 3 >\"" +
+                      out + "\" 2>\"" + err + "\"";
+#ifdef _WIN32
+    cmd = "\"" + cmd + "\""; /* cmd /c が外側の引用符を外すため */
+#endif
+    FILE *p = SIM_POPEN(cmd.c_str(), "w");
+    ASSERT_NE(p, nullptr);
+    std::fputs("run 30\nbogus 1\n", p);
+    std::fflush(p);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    std::fputs("quit\n", p);
+    std::fflush(p);
+    SIM_PCLOSE(p);
+
+    const auto lines = ReadLines(out);
+    ASSERT_GT(lines.size(), 2U);
+    double first_run = -1.0;
+    double prev_freq = -1.0;
+    for (size_t i = 1; i < lines.size(); ++i) {
+        if (Field(lines[i], 1) != "RUN") {
+            continue;
+        }
+        const double t = std::stod(Field(lines[i], 0));
+        const double f = std::stod(Field(lines[i], 2));
+        if (first_run < 0.0) {
+            first_run = t;
+        } else {
+            EXPECT_GT(f, prev_freq) << lines[i];
+        }
+        prev_freq = f;
+    }
+    ASSERT_GE(first_run, 0.0) << "RUN の行がない";
+    EXPECT_LE(first_run, 0.2);
+    EXPECT_LT(std::stod(Field(lines.back(), 0)), 2.0);
+    std::ifstream e(err);
+    const std::string err_text((std::istreambuf_iterator<char>(e)), std::istreambuf_iterator<char>());
+    EXPECT_NE(err_text.find("bogus"), std::string::npos) << err_text;
+}
+
+/**
+ * @test ST-RT-05 標準シナリオの指令ファイルで、オプションなしと同じ CSV を出す
+ * @par 目的
+ * 指令ファイルの反映のタイミングが標準シナリオと同じ（周期の始め）であることを確認する。
+ * Rust 版でも同じファイルで同じ CSV を出すことは just parity で確かめる。
+ * @verifies SPEC-SIM-008
+ * @par 技法
+ * システムテスト（2 つの起動方法の出力の比較）
+ * @par 手順
+ * -# sim_inv（オプションなし）を起動する
+ * -# sim_inv --commands scenarios/standard.txt を起動する
+ * @par 期待値
+ * - 2 つの出力が全行一致する（ヘッダ ＋ 251 行）
+ */
+TEST(SimRealtimeTest, StandardCommandsFileMatchesBuiltInScenario)
+{
+    const auto batch = RunSim("");
+    const auto file = RunSim(std::string("--commands \"") + SIM_SCENARIO_DIR "/standard.txt\"");
+    ASSERT_EQ(batch.size(), 252U);
+    ASSERT_EQ(file.size(), batch.size());
+    for (size_t i = 0; i < batch.size(); ++i) {
+        EXPECT_EQ(file[i].text, batch[i].text) << "line " << i;
+    }
+}
+
+/**
+ * @test ST-RT-06 指令ファイルで過電流から復帰して再運転できる
+ * @par 目的
+ * 異常リセット・負荷抵抗の変更・停止・終了の指令が、決まった周期に反映されることを確認する。
+ * @verifies SPEC-SIM-007 SPEC-SIM-008
+ * @par 技法
+ * システムテスト（状態遷移）
+ * @par 手順
+ * -# sim_inv --commands scenarios/overload-recovery.txt --duration 5 を起動する
+ * @par 期待値
+ * - 状態は STOP → RUN → FAULT → STOP → RUN → STOP の順に変わる
+ * - 2.00 s の行は STOP（reset を周期の始めに反映）、2.10 s の行は RUN
+ * - 4.00 s の quit で終わる（最後の行は 3.99 s、ヘッダ ＋ 400 行）
+ */
+TEST(SimRealtimeTest, OverloadRecoveryCommandsFile)
+{
+    const auto rows = RunSim(std::string("--commands \"") + SIM_SCENARIO_DIR +
+                             "/overload-recovery.txt\" --duration 5");
+    std::vector<std::string> lines;
+    for (const auto &r : rows) {
+        lines.push_back(r.text);
+    }
+    ASSERT_EQ(lines.size(), 401U);
+    EXPECT_EQ(StateSequence(lines), "STOP RUN FAULT STOP RUN STOP");
+    EXPECT_EQ(lines[201].rfind("2.00,STOP,", 0), 0U) << lines[201];
+    EXPECT_EQ(lines[211].rfind("2.10,RUN,", 0), 0U) << lines[211];
+    EXPECT_EQ(lines.back().rfind("3.99,", 0), 0U) << lines.back();
 }
 
 }  // namespace

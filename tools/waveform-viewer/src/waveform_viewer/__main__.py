@@ -53,6 +53,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="シミュレータの実行時間 [s]（0 は止めるまで。--sim のとき）",
     )
     p.add_argument(
+        "--manual",
+        action="store_true",
+        help="シミュレータを標準シナリオなしで起動し、操作パネルの指令だけで動かす（--sim のとき）",
+    )
+    p.add_argument(
         "--window", type=float, default=DEFAULT_WINDOW_S, help="表示する時間幅 [s]（1〜60）"
     )
     p.add_argument("--no-trigger", action="store_true", help="FAULT への遷移で波形を止めない")
@@ -74,7 +79,10 @@ def make_source(args: argparse.Namespace) -> Source:
 
     """
     if args.sim:
-        return ProcessSource([args.sim, "--realtime", "--duration", str(args.duration)])
+        command = [args.sim, "--realtime", "--duration", str(args.duration)]
+        if args.manual:
+            command.append("--manual")
+        return ProcessSource(command)
     if args.serial:
         return SerialSource(args.serial, args.baud)
     return UdpSource(args.udp)

@@ -75,7 +75,7 @@ requirements:
   - id: REQ-SIM-04
     text: 実行中のシミュレーションに、外部から指令と条件の変更を与えられること
     reason: 波形表示ツールの操作パネル（REQ-TOOL-03）から運転・停止・負荷変動を試すため
-    status: planned
+    status: implemented
     since: 0.5.0
     specs:
       - id: SPEC-SIM-007

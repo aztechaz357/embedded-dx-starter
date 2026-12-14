@@ -84,19 +84,23 @@ target_link_libraries(layer_driver_sim PUBLIC layer_hal)
 target_compile_options(layer_driver_sim PRIVATE ${LAYER_WARNINGS})
 
 # ---- 実行ファイル：DI とシミュレーション実行のみ ----------------------------
-# 起動オプションの解析（テストからも使うのでライブラリにする）
-add_library(sim_options STATIC app_main/sim_options.c)
+# 起動オプションと指令の解析（テストからも使うのでライブラリにする）
+add_library(sim_options STATIC app_main/sim_options.c app_main/sim_command.c)
 target_include_directories(sim_options PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app_main)
+target_link_libraries(sim_options PUBLIC layer_app layer_driver_sim)  # 指令を App と Driver に反映する
 target_compile_options(sim_options PRIVATE ${LAYER_WARNINGS})
 if(NOT WIN32)
     target_link_libraries(sim_options PUBLIC m)  # lround / isfinite
 endif()
 
-add_executable(sim_inv app_main/main.c app_main/sim_clock.c)
+add_executable(sim_inv app_main/main.c app_main/sim_clock.c app_main/sim_input.c)
 target_link_libraries(sim_inv PRIVATE layer_app layer_driver_sim sim_options)
 target_compile_options(sim_inv PRIVATE ${LAYER_WARNINGS})
 if(WIN32)
     target_link_libraries(sim_inv PRIVATE winmm)  # timeBeginPeriod（実時間モードの待機精度）
+else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(sim_inv PRIVATE Threads::Threads)  # 標準入力を読むスレッド（sim_input.c）
 endif()
 
 # =============================================================================
@@ -134,10 +138,16 @@ if(BUILD_TESTING)
     target_link_libraries(test_sim_options PRIVATE sim_options GTest::gtest_main)
     gtest_discover_tests(test_sim_options DISCOVERY_MODE PRE_TEST)
 
-    # 実時間モードのシステムテスト（ビルドした sim_inv を別プロセスで起動する）
+    # sim_inv への指令（解析・反映・指令ファイル）の単体テスト
+    add_executable(test_sim_command tests/test_sim_command.cpp)
+    target_link_libraries(test_sim_command PRIVATE sim_options GTest::gtest_main)
+    gtest_discover_tests(test_sim_command DISCOVERY_MODE PRE_TEST)
+
+    # 実時間モードと指令のシステムテスト（ビルドした sim_inv を別プロセスで起動する）
     add_executable(test_sim_realtime tests/test_sim_realtime.cpp)
     target_link_libraries(test_sim_realtime PRIVATE GTest::gtest_main)
-    target_compile_definitions(test_sim_realtime PRIVATE SIM_INV_PATH="$<TARGET_FILE:sim_inv>")
+    target_compile_definitions(test_sim_realtime PRIVATE SIM_INV_PATH="$<TARGET_FILE:sim_inv>"
+                               SIM_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
     add_dependencies(test_sim_realtime sim_inv)
     gtest_discover_tests(test_sim_realtime DISCOVERY_MODE PRE_TEST PROPERTIES RUN_SERIAL TRUE)
 

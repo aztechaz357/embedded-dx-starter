@@ -62,14 +62,18 @@ nostd:
     cargo build -p inv_app -p inv_middleware -p inv_hal --target thumbv7em-none-eabihf
 
 # C 言語版と Rust 版のシミュレーション CSV が 1 バイト残らず一致することを確認
-# Verifies: SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-004
+# Verifies: SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-004, SPEC-SIM-008
 parity: build
     cmake -S ../embedded-inverter-blueprint-c -B target/c-parity -DCMAKE_BUILD_TYPE=Release
     cmake --build target/c-parity --target sim_inv
     cargo run -q --bin sim_inv > target/sim_rs.csv
     {{ if os_family() == "windows" { "target/c-parity/bin/sim_inv.exe" } else { "target/c-parity/bin/sim_inv" } }} > target/sim_c.csv
     git diff --no-index --exit-code target/sim_c.csv target/sim_rs.csv
-    @echo "parity OK: C と Rust の CSV は完全一致"
+    # 指令ファイル（C 版の scenarios/）でも、同じ指令列から同じ CSV を出すことを確かめる（SPEC-SIM-008）
+    cargo run -q --bin sim_inv -- --commands ../embedded-inverter-blueprint-c/scenarios/overload-recovery.txt --duration 5 > target/sim_rs_cmd.csv
+    {{ if os_family() == "windows" { "target/c-parity/bin/sim_inv.exe" } else { "target/c-parity/bin/sim_inv" } }} --commands ../embedded-inverter-blueprint-c/scenarios/overload-recovery.txt --duration 5 > target/sim_c_cmd.csv
+    git diff --no-index --exit-code target/sim_c_cmd.csv target/sim_rs_cmd.csv
+    @echo "parity OK: C と Rust の CSV は完全一致（標準シナリオ・指令ファイル）"
 
 # fmt-check → lint → test → cov → wave → docs を一括実行
 all: fmt-check lint test cov wave docs

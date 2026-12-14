@@ -4,7 +4,9 @@
  *
  * - オプションなし: 標準シナリオ（0〜2.5 s）を一気に計算して CSV を出す（今までどおり）
  * - `--realtime`: 制御周期ごとに実時間に合わせて 1 行ずつ出力し、行ごとに flush する
- * - `--duration <秒>`: 実時間モードの実行時間。0 は止められるまで続ける
+ * - `--duration <秒>`: 実行時間。実時間モードの 0 は止められるまで続ける
+ * - `--commands <ファイル>`: 標準シナリオの代わりに、時刻付きの指令ファイル（sim_command.h）を使う
+ * - `--manual`: 実時間モードで標準シナリオを使わず、標準入力の指令だけで動かす
  *
  * 層の外（app_main）の部品なので、標準ライブラリを使ってよい。
  */
@@ -25,7 +27,9 @@ extern "C" {
 /** @brief 起動オプション */
 typedef struct {
     bool realtime;     /**< true: 実時間モード（--realtime） */
-    double duration_s; /**< 実行時間 [s]。0 は終わりなし（実時間モードのみ） */
+    double duration_s; /**< 実行時間 [s]。実時間モードの 0 は終わりなし */
+    const char *commands_path; /**< 時刻付きの指令ファイル（--commands）。NULL は標準シナリオ */
+    bool manual; /**< true: 標準シナリオを使わない（--manual、実時間モードのみ） */
 } SimOptions;
 
 /** @brief sim_parse_options の結果 */
@@ -39,7 +43,9 @@ typedef enum {
  * @brief 起動オプションを解析する
  *
  * `--duration` は `--duration 1.5` と `--duration=1.5` のどちらでも書ける。
- * `--duration` は `--realtime` と一緒にだけ使える（オプションなしの出力を変えないため）。
+ * `--duration` は `--realtime` か `--commands` と一緒にだけ使える（オプションなしの出力を変えないため）。
+ * `--commands` も `--commands <ファイル>` と `--commands=<ファイル>` のどちらでも書ける。
+ * `--manual` は `--realtime` と一緒にだけ使え、`--commands` とは一緒に使えない。
  *
  * @param argc    main の argc
  * @param argv    main の argv（argv[0] はプログラム名として読み飛ばす）
@@ -47,7 +53,7 @@ typedef enum {
  * @param[out] err エラーの理由（SIM_OPT_ERROR のとき）。NULL 可
  * @param errlen  err の大きさ [byte]
  * @return 解析結果
- * @trace SPEC-SIM-005 SPEC-SIM-006
+ * @trace SPEC-SIM-005 SPEC-SIM-006 SPEC-SIM-007 SPEC-SIM-008
  */
 SimOptResult sim_parse_options(int argc, const char *const argv[], SimOptions *out, char *err,
                                size_t errlen);

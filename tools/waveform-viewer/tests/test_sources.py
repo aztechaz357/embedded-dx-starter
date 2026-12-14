@@ -27,6 +27,7 @@ class FakeSerial:
         self.opened = (port, baud, timeout)
         self._chunks = list(chunks)
         self.closed = False
+        self.written: list[bytes] = []
 
     @property
     def in_waiting(self) -> int:
@@ -39,6 +40,11 @@ class FakeSerial:
             return self._chunks.pop(0)
         time.sleep(0.01)
         return b""
+
+    def write(self, data: bytes) -> int:
+        """書いたバイト列を記録する."""
+        self.written.append(data)
+        return len(data)
 
     def close(self) -> None:
         """閉じたことを記録する."""

@@ -1,0 +1,9 @@
+# 過電流 → 異常リセット → 負荷を戻して再運転 → 減速停止 → 終了
+# sim_inv --commands scenarios/overload-recovery.txt --duration 5
+0.10 run 50
+1.50 load 5
+2.00 reset
+2.00 load 20
+2.10 run 30
+3.00 stop
+4.00 quit

@@ -106,7 +106,7 @@ requirements:
   - id: REQ-TOOL-03
     text: ツールの画面から運転を操作できること
     reason: 指令と応答を同じ画面で確かめ、試験の手順を短くするため
-    status: planned
+    status: implemented
     since: 0.5.0
     specs:
       - id: SPEC-TOOL-009

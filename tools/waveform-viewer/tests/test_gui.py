@@ -1,4 +1,4 @@
-"""波形表示の画面（gui）のテスト（UT-GUI-01〜06）. 画面を出さない Qt（offscreen）で動かす."""
+"""波形表示の画面（gui）のテスト（UT-GUI-01〜06、操作パネル UT-PNL-01〜03）. 画面を出さない Qt（offscreen）で動かす."""
 
 from __future__ import annotations
 
@@ -18,6 +18,29 @@ from waveform_viewer.buffer import SampleBuffer  # noqa: E402
 from waveform_viewer.display import REDRAW_PERIOD_S, DisplayController, Mode  # noqa: E402
 from waveform_viewer.gui import WaveformWindow  # noqa: E402
 from waveform_viewer.samples import Sample  # noqa: E402
+
+
+class RecordingSource(ListSource):
+    """送った指令を記録する取得元（受信する行はない）."""
+
+    def __init__(self, simulation: bool, connected: bool = True, fail: bool = False) -> None:
+        """シミュレータか実機か、送れるか、送ると失敗するかを決める."""
+        super().__init__([])
+        self.simulation = simulation
+        self._connected = connected
+        self._fail = fail
+        self.sent: list[str] = []
+
+    @property
+    def can_send(self) -> bool:
+        """決めたとおりに送れるかを返す."""
+        return self._connected
+
+    def send(self, line: str) -> None:
+        """送った行を記録する（fail なら ConnectionError）."""
+        if self._fail:
+            raise ConnectionError("closed")
+        self.sent.append(line)
 
 
 @pytest.fixture(scope="module")
@@ -168,3 +191,75 @@ def test_status_shows_counts_and_close_stops_acquisition(app):
     assert "取得元が終了しました" in text
     win.close()
     assert src.stopping
+
+
+# UT-PNL-01 操作パネルのボタンで指令を送る
+#
+# - **目的**: 運転（目標周波数）・停止・異常リセット・負荷抵抗のボタンで、決まった形式の指令を送ることを確認する。
+# - **技法**: 操作のテスト（送った行を記録する取得元）
+# - **手順**:
+#   1. シミュレータとして振る舞う記録用の取得元で画面を作る
+#   2. 目標周波数を 30 にして運転、停止、異常リセットを押す
+#   3. 負荷抵抗を 5 にして変更を押す
+# - **期待値**:
+#   - 送った行は "run 30"、"stop"、"reset"、"load 5" の順
+#   - パネルに最後に送った指令 "送信: load 5" が出る
+# - **Verifies**: SPEC-TOOL-009 SPEC-TOOL-010
+def test_panel_buttons_send_commands(app):
+    src = RecordingSource(simulation=True)
+    win = WaveformWindow(DisplayController(SampleBuffer()), Acquisition(src, SampleBuffer()))
+    panel = win.control_panel
+    panel.freq_spin.setValue(30.0)
+    panel.run_button.click()
+    panel.stop_button.click()
+    panel.reset_button.click()
+    panel.load_spin.setValue(5.0)
+    panel.load_button.click()
+    assert src.sent == ["run 30", "stop", "reset", "load 5"]
+    assert panel.message.text() == "送信: load 5"
+
+
+# UT-PNL-02 実機につないでいるときは、負荷抵抗の操作を無効にする
+#
+# - **目的**: シミュレーションの条件を、実機に送らないことを確認する。
+# - **技法**: 同値分割（シミュレータ / 実機 / 送れない）
+# - **手順**:
+#   1. シミュレータとして振る舞う取得元で画面を作り、refresh する
+#   2. 実機として振る舞う取得元で画面を作り、refresh する
+#   3. 送れない取得元（終了した）で画面を作り、refresh する
+# - **期待値**:
+#   - 手順 1: 運転と負荷抵抗の変更がどちらも有効
+#   - 手順 2: 運転は有効、負荷抵抗の変更は無効
+#   - 手順 3: すべて無効
+# - **Verifies**: SPEC-TOOL-010
+def test_panel_disables_load_for_hardware(app):
+    windows = []  # 画面を最後まで残す（パネルだけ持つと、画面と一緒に消される）
+
+    def panel_for(src: RecordingSource):
+        win = WaveformWindow(DisplayController(SampleBuffer()), Acquisition(src, SampleBuffer()))
+        win.refresh()
+        windows.append(win)
+        return win.control_panel
+
+    sim = panel_for(RecordingSource(simulation=True))
+    assert sim.run_button.isEnabled() and sim.load_button.isEnabled()
+    hw = panel_for(RecordingSource(simulation=False))
+    assert hw.run_button.isEnabled() and not hw.load_button.isEnabled()
+    gone = panel_for(RecordingSource(simulation=True, connected=False))
+    assert not gone.run_button.isEnabled() and not gone.load_button.isEnabled()
+
+
+# UT-PNL-03 送れなかったときは理由をパネルに出す
+#
+# - **目的**: 接続先が閉じた後にボタンを押しても落ちず、理由が分かることを確認する。
+# - **技法**: 異常系（送信の失敗）
+# - **手順**:
+#   1. 送るたびに失敗する取得元で画面を作り、停止を押す
+# - **期待値**:
+#   - パネルに "送信できません" で始まる理由が出る
+# - **Verifies**: SPEC-TOOL-009
+def test_panel_shows_send_error(app):
+    src = RecordingSource(simulation=True, fail=True)
+    win = WaveformWindow(DisplayController(SampleBuffer()), Acquisition(src, SampleBuffer()))
+    win.control_panel.stop_button.click()
+    assert win.control_panel.message.text().startswith("送信できません")

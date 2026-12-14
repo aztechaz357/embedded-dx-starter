@@ -7,6 +7,9 @@
 - :class:`UdpSource`: UDP のデータグラムを受ける（既定ポート 50000）
 
 どれも 1 行 = 1 サンプルの CSV（SPEC-SIM-003）を受け取る前提で、行への変換は :mod:`waveform_viewer.samples` が行う。
+
+指令（SPEC-SIM-007、:mod:`waveform_viewer.commands`）は :meth:`Source.send` で接続先に送る
+（シミュレータは標準入力、UART はそのポート、UDP は最後にデータを送ってきた相手）。
 """
 
 from __future__ import annotations
@@ -37,9 +40,13 @@ class Source(ABC):
     ``stop()`` は別のスレッドから呼んでよい。
     """
 
+    #: True: シミュレーションの条件（負荷抵抗）を変えられる（シミュレータにつないでいる）
+    simulation = False
+
     def __init__(self) -> None:
-        """停止の合図を用意する."""
+        """停止の合図と、送信のロックを用意する."""
         self._stopping = threading.Event()
+        self._send_lock = threading.Lock()
 
     @property
     def stopping(self) -> bool:
@@ -53,6 +60,43 @@ class Source(ABC):
     @abstractmethod
     def lines(self) -> Iterator[str]:
         """受信した行を順に返す（改行なし）."""
+
+    @property
+    def can_send(self) -> bool:
+        """今、指令を送れるか（開いていて、送り先が分かっている）."""
+        return False
+
+    # @trace SPEC-TOOL-009
+    def send(self, line: str) -> None:
+        """指令を 1 行送る（改行はここで付ける）. 別のスレッドから呼んでよい.
+
+        Args:
+            line: 指令（改行なし）
+
+        Raises:
+            ConnectionError: 送れない（未接続・送り先が分からない・接続先が閉じた）
+
+        """
+        if not self.can_send:
+            raise ConnectionError(f"指令を送れません: {self.describe()}")
+        data = (line.strip() + "\n").encode("utf-8")
+        with self._send_lock:
+            try:
+                self._write(data)
+            except OSError as e:
+                raise ConnectionError(f"指令を送れません: {e}") from e
+
+    def _write(self, data: bytes) -> None:
+        """指令のバイト列を送る（送れる取得元だけが実装する）.
+
+        Args:
+            data: 送るバイト列（改行付き）
+
+        Raises:
+            NotImplementedError: 送れない取得元
+
+        """
+        raise NotImplementedError
 
     def stop(self) -> None:
         """取得を止める. ``lines()`` は次の受信待ちの区切りで終わる."""
@@ -70,7 +114,9 @@ class Source(ABC):
 
 # @trace SPEC-TOOL-006
 class ProcessSource(Source):
-    """シミュレータのプロセスを起動し、標準出力を 1 行ずつ読む."""
+    """シミュレータのプロセスを起動し、標準出力を 1 行ずつ読む. 指令は標準入力に書く."""
+
+    simulation = True
 
     def __init__(self, command: Sequence[str]) -> None:
         """起動するコマンドを決める（まだ起動しない）.
@@ -100,6 +146,22 @@ class ProcessSource(Source):
             errors="replace",
             bufsize=1,
         )
+
+    @property
+    def can_send(self) -> bool:
+        """プロセスが動いていれば送れる."""
+        return self._proc is not None and self._proc.stdin is not None and self._proc.poll() is None
+
+    def _write(self, data: bytes) -> None:
+        """標準入力に書いてすぐ流す.
+
+        Args:
+            data: 送るバイト列（改行付き）
+
+        """
+        assert self._proc is not None and self._proc.stdin is not None
+        self._proc.stdin.write(data.decode("utf-8"))
+        self._proc.stdin.flush()
 
     def lines(self) -> Iterator[str]:
         """プロセスの標準出力を 1 行ずつ返す. プロセスが終わるか止められたら終わる.
@@ -160,6 +222,20 @@ class SerialSource(Source):
             factory = serial.Serial
         self._serial = factory(self._port, self._baud, timeout=POLL_TIMEOUT_S)
 
+    @property
+    def can_send(self) -> bool:
+        """ポートが開いていれば送れる."""
+        return self._serial is not None and not self.stopping
+
+    def _write(self, data: bytes) -> None:
+        """ポートに書く.
+
+        Args:
+            data: 送るバイト列（改行付き）
+
+        """
+        self._serial.write(data)
+
     def lines(self) -> Iterator[str]:
         """受信した行を返す. 止められるまで続ける.
 
@@ -200,6 +276,7 @@ class UdpSource(Source):
         self._addr = (host, port)
         self._bound_port = port
         self._sock: socket.socket | None = None
+        self._peer: tuple[str, int] | None = None  # 最後にデータを送ってきた相手（指令の送り先）
         self.splitter = LineSplitter()  #: 行の組み立て（捨てた断片の数を持つ）
 
     @property
@@ -226,7 +303,7 @@ class UdpSource(Source):
             raise RuntimeError("start() has not been called")
         while not self.stopping:
             try:
-                data = self._sock.recv(65_535)
+                data, self._peer = self._sock.recvfrom(65_535)
             except TimeoutError:
                 continue
             except OSError:
@@ -236,6 +313,21 @@ class UdpSource(Source):
             if not data.endswith(b"\n"):
                 data += b"\n"  # データグラムの終わりは行の終わりとみなす
             yield from self.splitter.feed(data)
+
+    @property
+    def can_send(self) -> bool:
+        """データを受け取った後なら、その相手に送れる."""
+        return self._sock is not None and self._peer is not None and not self.stopping
+
+    def _write(self, data: bytes) -> None:
+        """最後にデータを送ってきた相手にデータグラムで送る.
+
+        Args:
+            data: 送るバイト列（改行付き）
+
+        """
+        assert self._sock is not None and self._peer is not None
+        self._sock.sendto(data, self._peer)
 
     def _close(self) -> None:
         """ソケットを閉じる."""

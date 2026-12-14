@@ -1,6 +1,6 @@
 /**
  * @file test_sim_options.cpp
- * @brief sim_inv の起動オプション解析（sim_options）の単体テスト（UT-OPT-01〜07）
+ * @brief sim_inv の起動オプション解析（sim_options）の単体テスト（UT-OPT-01〜09）
  *
  * @par テスト対象
  * app_main/sim_options.h の sim_parse_options と sim_options_last_step。
@@ -129,7 +129,7 @@ TEST_F(SimOptionsTest, ZeroDurationRunsUntilStopped)
 }
 
 /**
- * @test UT-OPT-05 --duration は --realtime なしでは使えない
+ * @test UT-OPT-05 --duration は --realtime（または --commands）なしでは使えない
  * @par 目的
  * オプションなしの一括出力の長さが変わらない（parity を壊さない）ように、組み合わせを制限していることを確認する。
  * @verifies SPEC-SIM-005
@@ -193,6 +193,66 @@ TEST_F(SimOptionsTest, HelpPrintsUsage)
     const std::string usage = sim_options_usage();
     EXPECT_NE(usage.find("--realtime"), std::string::npos);
     EXPECT_NE(usage.find("--duration"), std::string::npos);
+}
+
+/**
+ * @test UT-OPT-08 指令ファイルとシナリオなしを指定できる
+ * @par 目的
+ * 時刻付きの指令ファイル（--commands）と、標準シナリオなし（--manual）を選べることを確認する。
+ * @verifies SPEC-SIM-007 SPEC-SIM-008
+ * @par 技法
+ * 同値分割（2 つの書き方 / 実時間モードとの組み合わせ）
+ * @par 手順
+ * -# オプションなしで解析する
+ * -# --commands cmds.txt で解析する
+ * -# --realtime --commands=cmds.txt で解析する
+ * -# --realtime --manual で解析する
+ * -# --commands cmds.txt --duration 4（実時間モードなし）で解析する
+ * @par 期待値
+ * - 手順 1: commands_path は NULL、manual は false
+ * - 手順 2・3: SIM_OPT_OK、commands_path は "cmds.txt"
+ * - 手順 4: SIM_OPT_OK、manual は true
+ * - 手順 5: SIM_OPT_OK、最後の周期は 400 番（指令ファイルなら一気に計算する時間も変えられる）
+ */
+TEST_F(SimOptionsTest, AcceptsCommandsFileAndManual)
+{
+    ASSERT_EQ(Parse({}), SIM_OPT_OK);
+    EXPECT_EQ(opt_.commands_path, nullptr);
+    EXPECT_FALSE(opt_.manual);
+    ASSERT_EQ(Parse({"--commands", "cmds.txt"}), SIM_OPT_OK);
+    EXPECT_STREQ(opt_.commands_path, "cmds.txt");
+    ASSERT_EQ(Parse({"--realtime", "--commands=cmds.txt"}), SIM_OPT_OK);
+    EXPECT_STREQ(opt_.commands_path, "cmds.txt");
+    EXPECT_TRUE(opt_.realtime);
+    ASSERT_EQ(Parse({"--realtime", "--manual"}), SIM_OPT_OK);
+    EXPECT_TRUE(opt_.manual);
+    ASSERT_EQ(Parse({"--commands", "cmds.txt", "--duration", "4"}), SIM_OPT_OK);
+    EXPECT_FALSE(opt_.realtime);
+    EXPECT_EQ(sim_options_last_step(&opt_), 400L);
+}
+
+/**
+ * @test UT-OPT-09 指令ファイル・シナリオなしの誤った指定はエラーになる
+ * @par 目的
+ * 意味のない組み合わせで起動したとき、理由を示して止まることを確認する。
+ * @verifies SPEC-SIM-007
+ * @par 技法
+ * 同値分割（異常系）
+ * @par 手順
+ * -# --commands（ファイルなし）、--commands=（空）で解析する
+ * -# --manual（--realtime なし）で解析する
+ * -# --realtime --manual --commands cmds.txt で解析する
+ * @par 期待値
+ * - すべて SIM_OPT_ERROR
+ * - 手順 3 の理由に "--manual" を含む
+ */
+TEST_F(SimOptionsTest, RejectsInvalidCommandsAndManual)
+{
+    EXPECT_EQ(Parse({"--commands"}), SIM_OPT_ERROR);
+    EXPECT_EQ(Parse({"--commands="}), SIM_OPT_ERROR);
+    EXPECT_EQ(Parse({"--manual"}), SIM_OPT_ERROR);
+    ASSERT_EQ(Parse({"--realtime", "--manual", "--commands", "cmds.txt"}), SIM_OPT_ERROR);
+    EXPECT_NE(std::string(err_).find("--manual"), std::string::npos);
 }
 
 }  // namespace

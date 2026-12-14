@@ -11,16 +11,106 @@
  * 起動オプション（sim_options.h）:
  * - なし: 一気に計算して出力する（Rust 版と CSV がバイト単位で一致する）
  * - `--realtime [--duration <秒>]`: 制御周期ごとに実時間に合わせて 1 行ずつ出力する
+ * - `--commands <ファイル>`: 上のシナリオの代わりに、時刻付きの指令ファイルを使う
+ * - `--manual`: 実時間モードでシナリオを使わない
+ *
+ * 実時間モードでは、標準入力から指令（sim_command.h）を受け付け、次の制御周期の始めに反映する。
  */
 #include <stdio.h>
 
 #include "app_state.h"
 #include "sim_clock.h"
+#include "sim_command.h"
+#include "sim_input.h"
 #include "sim_motor.h"
 #include "sim_options.h"
 
-#define SIM_START_STEP 10  /**< 0.1 s で運転開始 */
-#define SIM_LOAD_STEP  150 /**< 1.5 s で負荷急変 */
+/** @brief 標準シナリオ（0.1 s で 50 Hz 運転、1.5 s で負荷抵抗を 5 Ω に急減） */
+static SimTimedCommand g_scenario[] = {
+    {10, {SIM_CMD_RUN, 50.0}},
+    {150, {SIM_CMD_LOAD, 5.0}},
+};
+
+/**
+ * @brief 使うシナリオを決める（標準シナリオ・指令ファイル・なし）
+ * @param opt          起動オプション
+ * @param[out] script  シナリオ
+ * @return true: 決められた / false: 指令ファイルを読めなかった（理由は標準エラーに出す）
+ * @trace SPEC-SIM-002 SPEC-SIM-008
+ */
+static bool load_scenario(const SimOptions *opt, SimScript *script)
+{
+    char err[200];
+    FILE *fp;
+    bool ok;
+
+    script->next = 0U;
+    script->owned = false;
+    if (opt->manual) {
+        script->items = NULL;
+        script->count = 0U;
+        return true;
+    }
+    if (opt->commands_path == NULL) {
+        script->items = g_scenario;
+        script->count = sizeof g_scenario / sizeof g_scenario[0];
+        return true;
+    }
+    fp = fopen(opt->commands_path, "r");
+    if (fp == NULL) {
+        (void)fprintf(stderr, "sim_inv: 指令ファイルを開けません: %s\n", opt->commands_path);
+        return false;
+    }
+    ok = sim_script_load(fp, SIM_DT_S, script, err, sizeof err);
+    (void)fclose(fp);
+    if (!ok) {
+        (void)fprintf(stderr, "sim_inv: %s: %s\n", opt->commands_path, err);
+    }
+    return ok;
+}
+
+/**
+ * @brief この周期に反映する指令（シナリオ、続けて標準入力）をすべて反映する
+ * @param script   シナリオ
+ * @param step     今の制御周期の番号
+ * @param use_stdin true: 標準入力から届いた指令も反映する
+ * @param app      アプリケーションコンテキスト
+ * @param motor    モータのシミュレーション
+ * @return true: 続ける / false: quit を受け取った
+ * @trace SPEC-SIM-007
+ */
+static bool apply_commands(SimScript *script, long step, bool use_stdin, AppContext *app,
+                           SimMotor *motor)
+{
+    const SimCommand *cmd;
+    char line[SIM_INPUT_LINE];
+
+    while ((cmd = sim_script_next(script, step)) != NULL) {
+        if (cmd->kind == SIM_CMD_QUIT) {
+            return false;
+        }
+        sim_command_apply(cmd, app, motor);
+    }
+    while (use_stdin && sim_input_poll(line, sizeof line)) {
+        SimCommand in;
+        char err[160];
+        switch (sim_command_parse(line, &in, err, sizeof err)) {
+        case SIM_CMD_PARSE_OK:
+            if (in.kind == SIM_CMD_QUIT) {
+                return false;
+            }
+            sim_command_apply(&in, app, motor);
+            break;
+        case SIM_CMD_PARSE_ERROR:
+            (void)fprintf(stderr, "sim_inv: 指令を無視しました（%s）\n", err);
+            break;
+        case SIM_CMD_PARSE_EMPTY:
+        default:
+            break;
+        }
+    }
+    return true;
+}
 
 /**
  * @brief シナリオを実行し、CSV を標準出力に出す
@@ -30,8 +120,8 @@
  *
  * @param argc 引数の数
  * @param argv 引数（sim_options.h を参照）
- * @return 0: 正常終了 / 2: 不正なオプション
- * @trace SPEC-SIM-002 SPEC-SIM-003 SPEC-SIM-005 SPEC-SIM-006
+ * @return 0: 正常終了 / 2: 不正なオプション・読めない指令ファイル
+ * @trace SPEC-SIM-002 SPEC-SIM-003 SPEC-SIM-005 SPEC-SIM-006 SPEC-SIM-007
  */
 int main(int argc, char *argv[])
 {
@@ -45,6 +135,8 @@ int main(int argc, char *argv[])
     SimOptions opt;
     char err[160];
     SimMotor motor;
+    SimScript script;
+    bool use_stdin = false;
     HalInverter hal;
     AppContext app;
     long last_step;
@@ -63,6 +155,9 @@ int main(int argc, char *argv[])
         break;
     }
     last_step = sim_options_last_step(&opt);
+    if (!load_scenario(&opt, &script)) {
+        return 2;
+    }
 
     /* --- DI: Driver(sim) を HAL として App へ注入 --- */
     sim_motor_init(&motor, 20.0f, 0.5f);
@@ -70,6 +165,7 @@ int main(int argc, char *argv[])
     app_init(&app, &hal, &cfg);
 
     if (opt.realtime) {
+        use_stdin = sim_input_begin();
         sim_clock_begin();
         t0 = sim_clock_now_s();
     }
@@ -80,11 +176,8 @@ int main(int argc, char *argv[])
         if (opt.realtime) {
             sim_clock_sleep_until(t0 + (double)k * SIM_DT_S);
         }
-        if (k == SIM_START_STEP) {
-            app_start(&app, 50.0f);
-        }
-        if (k == SIM_LOAD_STEP) {
-            sim_motor_set_resistance(&motor, 5.0f);
+        if (!apply_commands(&script, k, use_stdin, &app, &motor)) {
+            break; /* quit */
         }
 
         app_tick(&app, dt);
@@ -99,5 +192,6 @@ int main(int argc, char *argv[])
     if (opt.realtime) {
         sim_clock_end();
     }
+    sim_script_free(&script);
     return 0;
 }

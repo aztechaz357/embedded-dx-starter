@@ -1,0 +1,4 @@
+# 標準シナリオ（sim_inv をオプションなしで動かしたときと同じ CSV になる）
+# 形式: <時刻 s> <指令>（指令は run <Hz> / stop / reset / load <Ω> / quit）
+0.10 run 50
+1.50 load 5

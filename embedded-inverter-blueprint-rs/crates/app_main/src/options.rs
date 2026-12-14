@@ -2,7 +2,9 @@
 //!
 //! - オプションなし: 標準シナリオ（0〜2.5 s）を一気に計算して CSV を出す（今までどおり）
 //! - `--realtime`: 制御周期ごとに実時間に合わせて 1 行ずつ出力し、行ごとに flush する
-//! - `--duration <秒>`: 実時間モードの実行時間。0 は止められるまで続ける
+//! - `--duration <秒>`: 実行時間。実時間モードの 0 は止められるまで続ける
+//! - `--commands <ファイル>`: 標準シナリオの代わりに、時刻付きの指令ファイル（[`crate::command`]）を使う
+//! - `--manual`: 実時間モードで標準シナリオを使わず、標準入力の指令だけで動かす
 
 /// 制御周期 \[s\]
 pub const SIM_DT_S: f64 = 0.01;
@@ -10,20 +12,30 @@ pub const SIM_DT_S: f64 = 0.01;
 pub const SIM_DEFAULT_DURATION_S: f64 = 2.5;
 
 /// 使い方
-pub const USAGE: &str = "usage: sim_inv [--realtime [--duration <秒>]]
+pub const USAGE: &str =
+    "usage: sim_inv [--realtime [--manual]] [--commands <ファイル>] [--duration <秒>]
   (なし)          標準シナリオ（0〜2.5 s）を一気に計算して CSV を標準出力に出す
   --realtime      制御周期（10 ms）ごとに実時間に合わせて 1 行ずつ出力する
-  --duration <秒> 実時間モードの実行時間（既定 2.5、0 は止められるまで続ける）
+  --duration <秒> 実行時間（既定 2.5。実時間モードの 0 は止められるまで続ける）
+  --manual        実時間モードで標準シナリオを使わない（標準入力の指令だけで動かす）
+  --commands <ファイル>
+                  標準シナリオの代わりに、時刻付きの指令（例: 0.10 run 50）を使う
   -h, --help      この使い方を表示する
+実時間モードでは、標準入力から 1 行 1 指令を受け付ける:
+  run <Hz> / stop / reset / load <Ω> / quit（次の制御周期の始めに反映する）
 ";
 
 /// 起動オプション
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SimOptions {
     /// true: 実時間モード（`--realtime`）
     pub realtime: bool,
-    /// 実行時間 \[s\]。0 は終わりなし（実時間モードのみ）
+    /// 実行時間 \[s\]。実時間モードの 0 は終わりなし
     pub duration_s: f64,
+    /// 時刻付きの指令ファイル（`--commands`）。`None` は標準シナリオ
+    pub commands_path: Option<String>,
+    /// true: 標準シナリオを使わない（`--manual`、実時間モードのみ）
+    pub manual: bool,
 }
 
 impl Default for SimOptions {
@@ -31,6 +43,8 @@ impl Default for SimOptions {
         Self {
             realtime: false,
             duration_s: SIM_DEFAULT_DURATION_S,
+            commands_path: None,
+            manual: false,
         }
     }
 }
@@ -71,12 +85,14 @@ fn parse_duration(text: &str) -> Option<f64> {
 /// 起動オプションを解析する（`args` はプログラム名を除いた引数）
 ///
 /// `--duration` は `--duration 1.5` と `--duration=1.5` のどちらでも書ける。
-/// `--duration` は `--realtime` と一緒にだけ使える（オプションなしの出力を変えないため）。
+/// `--duration` は `--realtime` か `--commands` と一緒にだけ使える（オプションなしの出力を変えないため）。
+/// `--commands` も `--commands <ファイル>` と `--commands=<ファイル>` のどちらでも書ける。
+/// `--manual` は `--realtime` と一緒にだけ使え、`--commands` とは一緒に使えない。
 ///
 /// # Errors
 /// 不正なオプションのとき、理由を返す。
 ///
-/// Trace: SPEC-SIM-005, SPEC-SIM-006
+/// Trace: SPEC-SIM-005, SPEC-SIM-006, SPEC-SIM-007, SPEC-SIM-008
 pub fn parse<I, S>(args: I) -> Result<Parsed, String>
 where
     I: IntoIterator<Item = S>,
@@ -93,28 +109,54 @@ where
                 opt.realtime = true;
                 continue;
             }
+            "--manual" => {
+                opt.manual = true;
+                continue;
+            }
+            "--commands" => match it.next() {
+                Some(v) if !v.as_ref().is_empty() => {
+                    opt.commands_path = Some(v.as_ref().to_owned());
+                    continue;
+                }
+                _ => return Err("--commands にファイルがありません".to_owned()),
+            },
             "--duration" => match it.next() {
                 Some(v) => v.as_ref().to_owned(),
                 None => return Err("--duration に秒数がありません".to_owned()),
             },
-            _ => match a.strip_prefix("--duration=") {
-                Some(v) => v.to_owned(),
-                None => return Err(format!("不明なオプション: {a}")),
-            },
+            _ => {
+                if let Some(path) = a.strip_prefix("--commands=") {
+                    if path.is_empty() {
+                        return Err("--commands にファイルがありません".to_owned());
+                    }
+                    opt.commands_path = Some(path.to_owned());
+                    continue;
+                }
+                match a.strip_prefix("--duration=") {
+                    Some(v) => v.to_owned(),
+                    None => return Err(format!("不明なオプション: {a}")),
+                }
+            }
         };
         opt.duration_s = parse_duration(&value)
             .ok_or_else(|| format!("--duration は 0 以上の秒数で指定してください: {value}"))?;
         has_duration = true;
     }
-    if has_duration && !opt.realtime {
-        return Err("--duration は --realtime と一緒に指定してください".to_owned());
+    if has_duration && !opt.realtime && opt.commands_path.is_none() {
+        return Err("--duration は --realtime か --commands と一緒に指定してください".to_owned());
+    }
+    if opt.manual && !opt.realtime {
+        return Err("--manual は --realtime と一緒に指定してください".to_owned());
+    }
+    if opt.manual && opt.commands_path.is_some() {
+        return Err("--manual と --commands は一緒に指定できません".to_owned());
     }
     Ok(Parsed::Run(opt))
 }
 
 #[cfg(test)]
 mod tests {
-    //! `sim_inv` の起動オプション解析の単体テスト（UT-OPT-01〜07、C 言語版 `tests/test_sim_options.cpp` と同じケース）
+    //! `sim_inv` の起動オプション解析の単体テスト（UT-OPT-01〜09、C 言語版 `tests/test_sim_options.cpp` と同じケース）
 
     use super::*;
 
@@ -198,7 +240,7 @@ mod tests {
         assert_eq!(run(&["--realtime", "--duration", "0"]).last_step(), None);
     }
 
-    /// UT-OPT-05 `--duration` は `--realtime` なしでは使えない
+    /// UT-OPT-05 `--duration` は `--realtime`（または `--commands`）なしでは使えない
     ///
     /// - **目的**: オプションなしの一括出力の長さが変わらない（parity を壊さない）ように、組み合わせを制限していることを確認する。
     /// - **技法**: 同値分割（不正な組み合わせ）
@@ -249,5 +291,60 @@ mod tests {
         assert_eq!(parse(["--help"]), Ok(Parsed::Help));
         assert_eq!(parse(["-h"]), Ok(Parsed::Help));
         assert!(USAGE.contains("--realtime") && USAGE.contains("--duration"));
+    }
+
+    /// UT-OPT-08 指令ファイルとシナリオなしを指定できる
+    ///
+    /// - **目的**: 時刻付きの指令ファイル（`--commands`）と、標準シナリオなし（`--manual`）を選べることを確認する。
+    /// - **技法**: 同値分割（2 つの書き方 / 実時間モードとの組み合わせ）
+    /// - **手順**:
+    ///   1. オプションなしで解析する
+    ///   2. `--commands cmds.txt` で解析する
+    ///   3. `--realtime --commands=cmds.txt` で解析する
+    ///   4. `--realtime --manual` で解析する
+    ///   5. `--commands cmds.txt --duration 4`（実時間モードなし）で解析する
+    /// - **期待値**:
+    ///   - 手順 1: `commands_path` は `None`、`manual` は false
+    ///   - 手順 2・3: `commands_path` は "cmds.txt"
+    ///   - 手順 4: `manual` は true
+    ///   - 手順 5: 最後の周期は 400 番（指令ファイルなら一気に計算する時間も変えられる）
+    /// - **Verifies**: SPEC-SIM-007, SPEC-SIM-008
+    #[test]
+    fn accepts_commands_file_and_manual() {
+        let o = run(&[]);
+        assert_eq!(o.commands_path, None);
+        assert!(!o.manual);
+        assert_eq!(
+            run(&["--commands", "cmds.txt"]).commands_path.as_deref(),
+            Some("cmds.txt")
+        );
+        let o = run(&["--realtime", "--commands=cmds.txt"]);
+        assert_eq!(o.commands_path.as_deref(), Some("cmds.txt"));
+        assert!(o.realtime);
+        assert!(run(&["--realtime", "--manual"]).manual);
+        let o = run(&["--commands", "cmds.txt", "--duration", "4"]);
+        assert!(!o.realtime);
+        assert_eq!(o.last_step(), Some(400));
+    }
+
+    /// UT-OPT-09 指令ファイル・シナリオなしの誤った指定はエラーになる
+    ///
+    /// - **目的**: 意味のない組み合わせで起動したとき、理由を示して止まることを確認する。
+    /// - **技法**: 同値分割（異常系）
+    /// - **手順**:
+    ///   1. `--commands`（ファイルなし）、`--commands=`（空）で解析する
+    ///   2. `--manual`（`--realtime` なし）で解析する
+    ///   3. `--realtime --manual --commands cmds.txt` で解析する
+    /// - **期待値**:
+    ///   - すべてエラー
+    ///   - 手順 3 の理由に `--manual` を含む
+    /// - **Verifies**: SPEC-SIM-007
+    #[test]
+    fn rejects_invalid_commands_and_manual() {
+        assert!(parse(["--commands"]).is_err());
+        assert!(parse(["--commands="]).is_err());
+        assert!(parse(["--manual"]).is_err());
+        let e = parse(["--realtime", "--manual", "--commands", "cmds.txt"]).unwrap_err();
+        assert!(e.contains("--manual"));
     }
 }

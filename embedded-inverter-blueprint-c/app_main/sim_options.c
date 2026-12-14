@@ -52,11 +52,14 @@ SimOptResult sim_parse_options(int argc, const char *const argv[], SimOptions *o
                                size_t errlen)
 {
     static const char kDurationEq[] = "--duration=";
+    static const char kCommandsEq[] = "--commands=";
     bool has_duration = false;
     int i;
 
     out->realtime = false;
     out->duration_s = SIM_DEFAULT_DURATION_S;
+    out->commands_path = NULL;
+    out->manual = false;
     if (err != NULL && errlen > 0U) {
         err[0] = '\0';
     }
@@ -69,6 +72,21 @@ SimOptResult sim_parse_options(int argc, const char *const argv[], SimOptions *o
             return SIM_OPT_HELP;
         } else if (strcmp(a, "--realtime") == 0) {
             out->realtime = true;
+            continue;
+        } else if (strcmp(a, "--manual") == 0) {
+            out->manual = true;
+            continue;
+        } else if (strcmp(a, "--commands") == 0) {
+            if (i + 1 >= argc || argv[i + 1][0] == '\0') {
+                return fail(err, errlen, "--commands にファイルがありません", NULL);
+            }
+            out->commands_path = argv[++i];
+            continue;
+        } else if (strncmp(a, kCommandsEq, sizeof kCommandsEq - 1U) == 0) {
+            out->commands_path = a + (sizeof kCommandsEq - 1U);
+            if (*out->commands_path == '\0') {
+                return fail(err, errlen, "--commands にファイルがありません", NULL);
+            }
             continue;
         } else if (strcmp(a, "--duration") == 0) {
             if (i + 1 >= argc) {
@@ -87,8 +105,15 @@ SimOptResult sim_parse_options(int argc, const char *const argv[], SimOptions *o
         has_duration = true;
     }
 
-    if (has_duration && !out->realtime) {
-        return fail(err, errlen, "--duration は --realtime と一緒に指定してください", NULL);
+    if (has_duration && !out->realtime && out->commands_path == NULL) {
+        return fail(err, errlen, "--duration は --realtime か --commands と一緒に指定してください",
+                    NULL);
+    }
+    if (out->manual && !out->realtime) {
+        return fail(err, errlen, "--manual は --realtime と一緒に指定してください", NULL);
+    }
+    if (out->manual && out->commands_path != NULL) {
+        return fail(err, errlen, "--manual と --commands は一緒に指定できません", NULL);
     }
     return SIM_OPT_OK;
 }
@@ -103,9 +128,14 @@ long sim_options_last_step(const SimOptions *opt)
 
 const char *sim_options_usage(void)
 {
-    return "usage: sim_inv [--realtime [--duration <秒>]]\n"
+    return "usage: sim_inv [--realtime [--manual]] [--commands <ファイル>] [--duration <秒>]\n"
            "  (なし)          標準シナリオ（0〜2.5 s）を一気に計算して CSV を標準出力に出す\n"
            "  --realtime      制御周期（10 ms）ごとに実時間に合わせて 1 行ずつ出力する\n"
-           "  --duration <秒> 実時間モードの実行時間（既定 2.5、0 は止められるまで続ける）\n"
-           "  -h, --help      この使い方を表示する\n";
+           "  --duration <秒> 実行時間（既定 2.5。実時間モードの 0 は止められるまで続ける）\n"
+           "  --manual        実時間モードで標準シナリオを使わない（標準入力の指令だけで動かす）\n"
+           "  --commands <ファイル>\n"
+           "                  標準シナリオの代わりに、時刻付きの指令（例: 0.10 run 50）を使う\n"
+           "  -h, --help      この使い方を表示する\n"
+           "実時間モードでは、標準入力から 1 行 1 指令を受け付ける:\n"
+           "  run <Hz> / stop / reset / load <Ω> / quit（次の制御周期の始めに反映する）\n";
 }

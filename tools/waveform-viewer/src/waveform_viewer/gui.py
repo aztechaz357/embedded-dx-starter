@@ -8,6 +8,7 @@ from __future__ import annotations
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
 
+from waveform_viewer import commands
 from waveform_viewer.acquisition import Acquisition
 from waveform_viewer.display import (
     MAX_WINDOW_S,
@@ -75,6 +76,93 @@ class StateBands:
         return sum(1 for i in self._items if i.isVisible())
 
 
+# @trace SPEC-TOOL-009 SPEC-TOOL-010
+class ControlPanel(QtWidgets.QWidget):
+    """操作パネル: 運転（目標周波数）・停止・異常リセットと、負荷抵抗の変更を接続先に送る.
+
+    負荷抵抗はシミュレーションの条件なので、シミュレータにつないでいるときだけ操作できる。
+    """
+
+    def __init__(self, acquisition: Acquisition | None) -> None:
+        """ボタンと入力欄を並べる.
+
+        Args:
+            acquisition: 指令を送る取得スレッド（None なら操作をすべて無効にする）
+
+        """
+        super().__init__()
+        self.acquisition = acquisition
+        row = QtWidgets.QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+
+        row.addWidget(QtWidgets.QLabel("目標周波数 [Hz]"))
+        self.freq_spin = QtWidgets.QDoubleSpinBox()
+        self.freq_spin.setRange(0.1, commands.MAX_FREQ_HZ)
+        self.freq_spin.setDecimals(1)
+        self.freq_spin.setValue(50.0)
+        row.addWidget(self.freq_spin)
+        self.run_button = QtWidgets.QPushButton("運転")
+        self.run_button.clicked.connect(lambda: self._send(commands.run(self.freq_spin.value())))
+        row.addWidget(self.run_button)
+        self.stop_button = QtWidgets.QPushButton("停止")
+        self.stop_button.clicked.connect(lambda: self._send(commands.stop()))
+        row.addWidget(self.stop_button)
+        self.reset_button = QtWidgets.QPushButton("異常リセット")
+        self.reset_button.clicked.connect(lambda: self._send(commands.reset()))
+        row.addWidget(self.reset_button)
+
+        row.addSpacing(24)
+        self.load_label = QtWidgets.QLabel("負荷抵抗 [Ω]")
+        row.addWidget(self.load_label)
+        self.load_spin = QtWidgets.QDoubleSpinBox()
+        self.load_spin.setRange(commands.MIN_LOAD_OHM, commands.MAX_LOAD_OHM)
+        self.load_spin.setDecimals(1)
+        self.load_spin.setValue(20.0)
+        row.addWidget(self.load_spin)
+        self.load_button = QtWidgets.QPushButton("変更")
+        self.load_button.clicked.connect(lambda: self._send(commands.load(self.load_spin.value())))
+        row.addWidget(self.load_button)
+
+        self.message = QtWidgets.QLabel()  #: 最後に送った指令、または送れなかった理由
+        row.addWidget(self.message)
+        row.addStretch(1)
+        self.update_enabled()
+
+    @property
+    def simulation(self) -> bool:
+        """シミュレータにつないでいるか（負荷抵抗を変えられるか）."""
+        return self.acquisition is not None and self.acquisition.source.simulation
+
+    def update_enabled(self) -> None:
+        """接続先に合わせてボタンの有効・無効を切り替える（再描画のたびに呼ぶ）."""
+        can = self.acquisition is not None and self.acquisition.source.can_send
+        for w in (self.freq_spin, self.run_button, self.stop_button, self.reset_button):
+            w.setEnabled(can)
+        sim = can and self.simulation
+        for w in (self.load_label, self.load_spin, self.load_button):
+            w.setEnabled(sim)
+        if self.acquisition is not None and not self.acquisition.source.simulation:
+            self.load_button.setToolTip(
+                "実機につないでいるときは、シミュレーションの条件は変えられません"
+            )
+
+    def _send(self, line: str) -> None:
+        """指令を送り、結果を表示する.
+
+        Args:
+            line: 指令（改行なし）
+
+        """
+        if self.acquisition is None:
+            return
+        try:
+            self.acquisition.send(line)
+        except ConnectionError as e:
+            self.message.setText(f"送信できません: {e}")
+            return
+        self.message.setText(f"送信: {line}")
+
+
 # @trace SPEC-TOOL-001 SPEC-TOOL-002 SPEC-TOOL-003 SPEC-TOOL-004 SPEC-TOOL-005
 class WaveformWindow(QtWidgets.QMainWindow):
     """波形表示のメインウィンドウ."""
@@ -101,6 +189,8 @@ class WaveformWindow(QtWidgets.QMainWindow):
         central = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(central)
         layout.addLayout(self._build_toolbar())
+        self.control_panel = ControlPanel(acquisition)
+        layout.addWidget(self.control_panel)
         self.graphics = pg.GraphicsLayoutWidget()
         layout.addWidget(self.graphics, stretch=1)
         self.status = QtWidgets.QLabel()
@@ -211,6 +301,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
                 line.setValue(frame.trigger_s)
         self._apply_mode(frame.mode)
         self._show_status()
+        self.control_panel.update_enabled()
         return frame
 
     def _apply_mode(self, mode: Mode) -> None:

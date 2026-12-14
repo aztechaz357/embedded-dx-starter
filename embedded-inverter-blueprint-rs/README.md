@@ -111,6 +111,19 @@ cargo run -q --bin sim_inv -- --realtime --duration 10   # 10 s 続ける（0 �
 
 起動オプションの解析は [crates/app_main/src/options.rs](crates/app_main/src/options.rs)、行の到着間隔のテストは [crates/app_main/tests/realtime.rs](crates/app_main/tests/realtime.rs) にあります。
 
+### 指令（運転・停止・異常リセット・負荷抵抗）
+
+C 言語版と同じ形式で、実時間モードでは標準入力から 1 行 1 指令（`run <Hz>` / `stop` / `reset` / `load <Ω>` / `quit`）を受け付け、次の制御周期の始めに反映します。
+`--manual` で標準シナリオなしにでき、`--commands <ファイル>` で時刻付きの指令ファイル（1 行に「<時刻 s> <指令>」）を使えます。
+
+```sh
+cargo run -q --bin sim_inv -- --realtime --manual --duration 0
+cargo run -q --bin sim_inv -- --commands ../embedded-inverter-blueprint-c/scenarios/overload-recovery.txt --duration 5
+```
+
+`just parity` は、標準シナリオに加えて C 言語版の `scenarios/overload-recovery.txt` でも、C 言語版と CSV が 1 バイト残らず一致することを確かめます（SPEC-SIM-008）。
+指令の解析と反映は [crates/app_main/src/command.rs](crates/app_main/src/command.rs) にあります。
+
 VS Code では [Coverage Gutters](https://marketplace.visualstudio.com/items?itemName=ryanluker.vscode-coverage-gutters) が `just cov` の結果をエディタのガターに表示します。
 
 ## C 言語版と同じ結果になる理由

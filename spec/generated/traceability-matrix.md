@@ -12,11 +12,11 @@
 
 | 実装 | 対象の仕様（実装済） | 実装へのトレースあり | 検証ありの仕様 | 未トレース |
 |---|---:|---:|---:|---:|
-| C 言語版 | 34 | 31 / 31 | 34 / 34 | ✅ 0 |
-| Rust 版 | 33 | 30 / 30 | 33 / 33 | ✅ 0 |
-| 波形表示ツール（Python） | 8 | 8 / 8 | 8 / 8 | ✅ 0 |
+| C 言語版 | 36 | 32 / 32 | 36 / 36 | ✅ 0 |
+| Rust 版 | 35 | 31 / 31 | 35 / 35 | ✅ 0 |
+| 波形表示ツール（Python） | 10 | 10 / 10 | 10 / 10 | ✅ 0 |
 
-計画中（未実装）の仕様: 8 件。
+計画中（未実装）の仕様: 4 件。
 
 ## 2. 縦のトレース（要求 → 仕様 → 実装 → 検証）
 
@@ -76,13 +76,13 @@
 | 要求 | 仕様 | C 言語版 実装 | C 言語版 検証 | Rust 版 実装 | Rust 版 検証 | 波形表示ツール（Python） 実装 | 波形表示ツール（Python） 検証 | 判定 |
 |---|---|---|---|---|---|---|---|---|
 | REQ-SIM-01 | **SPEC-SIM-001** 模擬モータを RL 一次遅れ回路とし、i ← i + dt × (V − R·i) / L で積分する。ゲート遮断中は V = 0 とする | [sim_motor_step](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h)<br>[sim_set_pwm_voltage](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_motor.c)<br>[sim_gate_shutdown](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_motor.c) | テスト | [SimMotor::step](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[SimMotor::gate_shutdown](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | [UT-DRV-01](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[UT-DRV-02](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | 対象外 | 対象外 | ✅ |
-| REQ-SIM-01 | **SPEC-SIM-002** 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する | [main](../../embedded-inverter-blueprint-c/app_main/main.c)<br>[sim_motor_set_resistance](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | テスト | [SimMotor::set_resistance](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[run](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | [UT-DRV-03](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[just parity](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
+| REQ-SIM-01 | **SPEC-SIM-002** 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する | [load_scenario](../../embedded-inverter-blueprint-c/app_main/main.c)<br>[main](../../embedded-inverter-blueprint-c/app_main/main.c)<br>[sim_motor_set_resistance](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | テスト | [SimMotor::set_resistance](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[load_scenario](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs)<br>[run](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | [UT-DRV-03](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[just parity](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
 | REQ-SIM-02 | **SPEC-SIM-003** 結果を CSV（time_s,state,freq_hz,voltage_v,current_a）で標準出力に出す。時刻・周波数・電圧は小数 2 桁、電流は小数 3 桁とする | [main](../../embedded-inverter-blueprint-c/app_main/main.c) | テスト | [run](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | [just parity](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
 | REQ-SIM-02 | **SPEC-SIM-004** C 版と Rust 版の CSV は、同じシナリオでバイト単位で一致する | — | テスト | — | [just parity](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
 | REQ-SIM-03 | **SPEC-SIM-005** 起動オプション --realtime を付けると、制御周期ごとに実時間に合わせて SPEC-SIM-003 の CSV を 1 行ずつ出力し、行ごとに flush する。オプションなしの動作と出力は今までどおりとする（SPEC-SIM-004 を保つ） | [main](../../embedded-inverter-blueprint-c/app_main/main.c) | [UT-OPT-01](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-02](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-05](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-07](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[ST-RT-01](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp)<br>[ST-RT-02](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | [run](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs)<br>[parse](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | [UT-OPT-01](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-02](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-05](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-07](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[ST-RT-01](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs)<br>[ST-RT-02](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | 対象外 | 対象外 | ✅ |
 | REQ-SIM-03 | **SPEC-SIM-006** 実時間モードの実行時間を --duration で指定できる。既定は sim_duration_s とし、0 なら quit の指令まで動き続ける | [main](../../embedded-inverter-blueprint-c/app_main/main.c) | [UT-OPT-01](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-02](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-03](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-04](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-06](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[ST-RT-01](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp)<br>[ST-RT-03](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | [run](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs)<br>[SimOptions::last_step](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[parse](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | [UT-OPT-01](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-02](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-03](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-04](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-06](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[ST-RT-01](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs)<br>[ST-RT-03](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | 対象外 | 対象外 | ✅ |
-| REQ-SIM-04 | **SPEC-SIM-007** 実時間モードでは標準入力から 1 行 1 指令を受け付ける（run <周波数 Hz> / stop / reset / load <抵抗 Ω> / quit）。指令は次の制御周期の始めに反映する。形式の違う指令は無視し、理由を標準エラーに出す | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-SIM-04 | **SPEC-SIM-008** 指令の形式と反映のタイミングは C 版と Rust 版で同じとし、同じ指令列に対して同じ CSV を出す | — | ❌ | — | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-SIM-04 | **SPEC-SIM-007** 実時間モードでは標準入力から 1 行 1 指令を受け付ける（run <周波数 Hz> / stop / reset / load <抵抗 Ω> / quit）。指令は次の制御周期の始めに反映する。形式の違う指令は無視し、理由を標準エラーに出す | [apply_commands](../../embedded-inverter-blueprint-c/app_main/main.c)<br>[main](../../embedded-inverter-blueprint-c/app_main/main.c) | [UT-SCMD-01](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp)<br>[UT-SCMD-02](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp)<br>[UT-SCMD-03](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp)<br>[UT-SCMD-04](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp)<br>[UT-OPT-08](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[UT-OPT-09](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[ST-RT-04](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp)<br>[ST-RT-06](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | [parse_command](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[apply](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[Script::next](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[spawn_stdin_reader](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs)<br>[apply_commands](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs)<br>[run](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs)<br>[parse](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | [UT-SCMD-01](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[UT-SCMD-02](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[UT-SCMD-03](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[UT-SCMD-04](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[UT-OPT-08](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[UT-OPT-09](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[ST-RT-04](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs)<br>[ST-RT-06](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | 対象外 | 対象外 | ✅ |
+| REQ-SIM-04 | **SPEC-SIM-008** 指令の形式と反映のタイミングは C 版と Rust 版で同じとし、同じ指令列に対して同じ CSV を出す | [load_scenario](../../embedded-inverter-blueprint-c/app_main/main.c) | [UT-SCMD-01](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp)<br>[UT-SCMD-05](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp)<br>[UT-SCMD-06](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp)<br>[UT-SCMD-07](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp)<br>[UT-OPT-08](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp)<br>[ST-RT-05](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp)<br>[ST-RT-06](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | [parse_command](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[Script::next](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[load_script](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[load_scenario](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs)<br>[parse](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | [UT-SCMD-01](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[UT-SCMD-05](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[UT-SCMD-06](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[UT-SCMD-07](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[UT-OPT-08](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs)<br>[ST-RT-05](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs)<br>[ST-RT-06](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs)<br>[just parity](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
 
 ### TOOL — リアルタイム波形表示ツール
 
@@ -96,8 +96,8 @@
 | REQ-TOOL-02 | **SPEC-TOOL-006** データ取得を共通のインタフェース（開始・停止・サンプルの受け取り）とし、シミュレータのプロセス（標準出力）・UART（既定 tool_uart_baud）・UDP（既定ポート tool_udp_port）の 3 種類を実装する。接続先は起動オプションで選ぶ | 対象外 | 対象外 | 対象外 | 対象外 | [pyproject.toml](../../tools/waveform-viewer/pyproject.toml)<br>[make_source](../../tools/waveform-viewer/src/waveform_viewer/__main__.py)<br>[Source](../../tools/waveform-viewer/src/waveform_viewer/sources.py)<br>[ProcessSource](../../tools/waveform-viewer/src/waveform_viewer/sources.py)<br>[SerialSource](../../tools/waveform-viewer/src/waveform_viewer/sources.py)<br>[UdpSource](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | [UT-ACQ-04](../../tools/waveform-viewer/tests/test_acquisition.py)<br>[UT-CLI-01](../../tools/waveform-viewer/tests/test_acquisition.py)<br>[UT-CLI-02](../../tools/waveform-viewer/tests/test_acquisition.py)<br>[UT-SRC-01](../../tools/waveform-viewer/tests/test_sources.py)<br>[UT-SRC-02](../../tools/waveform-viewer/tests/test_sources.py)<br>[UT-SRC-03](../../tools/waveform-viewer/tests/test_sources.py)<br>[UT-SRC-04](../../tools/waveform-viewer/tests/test_sources.py)<br>[UT-SRC-05](../../tools/waveform-viewer/tests/test_sources.py)<br>[UT-SRC-06](../../tools/waveform-viewer/tests/test_sources.py)<br>[UT-SRC-07](../../tools/waveform-viewer/tests/test_sources.py)<br>[ST-TOOL-01](../../tools/waveform-viewer/tests/test_sources.py) | ✅ |
 | REQ-TOOL-02 | **SPEC-TOOL-007** 受信した 1 行を SPEC-SIM-003 の CSV 形式としてサンプル（時刻・状態・周波数・電圧・電流）に変換する。ヘッダ行・形式の違う行・途中で切れた行は捨てて件数を数え、表示は続ける | 対象外 | 対象外 | 対象外 | 対象外 | [Acquisition](../../tools/waveform-viewer/src/waveform_viewer/acquisition.py)<br>[Sample](../../tools/waveform-viewer/src/waveform_viewer/samples.py)<br>[parse_line](../../tools/waveform-viewer/src/waveform_viewer/samples.py)<br>[LineSplitter](../../tools/waveform-viewer/src/waveform_viewer/samples.py) | [UT-ACQ-01](../../tools/waveform-viewer/tests/test_acquisition.py)<br>[UT-ACQ-03](../../tools/waveform-viewer/tests/test_acquisition.py)<br>[UT-SMP-01](../../tools/waveform-viewer/tests/test_samples.py)<br>[UT-SMP-02](../../tools/waveform-viewer/tests/test_samples.py)<br>[UT-SMP-03](../../tools/waveform-viewer/tests/test_samples.py)<br>[UT-SMP-04](../../tools/waveform-viewer/tests/test_samples.py)<br>[UT-SMP-05](../../tools/waveform-viewer/tests/test_samples.py)<br>[UT-SMP-06](../../tools/waveform-viewer/tests/test_samples.py)<br>[UT-SMP-07](../../tools/waveform-viewer/tests/test_samples.py)<br>[UT-SRC-05](../../tools/waveform-viewer/tests/test_sources.py)<br>[UT-SRC-06](../../tools/waveform-viewer/tests/test_sources.py) | ✅ |
 | REQ-TOOL-02 | **SPEC-TOOL-008** 取得は描画と別のスレッドで行い、サンプルを tool_buffer_length_s 分のリングバッファに入れる。描画が遅れても受信したサンプルは捨てない（バッファが一杯のときだけ古い順に捨て、その件数を表示する） | 対象外 | 対象外 | 対象外 | 対象外 | [Acquisition](../../tools/waveform-viewer/src/waveform_viewer/acquisition.py)<br>[SampleBuffer](../../tools/waveform-viewer/src/waveform_viewer/buffer.py) | [UT-ACQ-01](../../tools/waveform-viewer/tests/test_acquisition.py)<br>[UT-ACQ-02](../../tools/waveform-viewer/tests/test_acquisition.py)<br>[UT-ACQ-04](../../tools/waveform-viewer/tests/test_acquisition.py)<br>[UT-BUF-01](../../tools/waveform-viewer/tests/test_buffer.py)<br>[UT-BUF-02](../../tools/waveform-viewer/tests/test_buffer.py)<br>[UT-BUF-03](../../tools/waveform-viewer/tests/test_buffer.py)<br>[UT-BUF-04](../../tools/waveform-viewer/tests/test_buffer.py)<br>[UT-BUF-05](../../tools/waveform-viewer/tests/test_buffer.py) | ✅ |
-| REQ-TOOL-03 | **SPEC-TOOL-009** 運転（目標周波数を指定）・停止・異常リセットのボタンで、SPEC-SIM-007 の指令を接続先に送る | 対象外 | 対象外 | 対象外 | 対象外 | ❌ | ❌ | 📝 |
-| REQ-TOOL-03 | **SPEC-TOOL-010** 実行中にシミュレーション条件（負荷抵抗）を変える指令を送れる。実機に接続しているときは、シミュレーション条件の操作を無効にする | 対象外 | 対象外 | 対象外 | 対象外 | ❌ | ❌ | 📝 |
+| REQ-TOOL-03 | **SPEC-TOOL-009** 運転（目標周波数を指定）・停止・異常リセットのボタンで、SPEC-SIM-007 の指令を接続先に送る | 対象外 | 対象外 | 対象外 | 対象外 | [Acquisition.send](../../tools/waveform-viewer/src/waveform_viewer/acquisition.py)<br>[run](../../tools/waveform-viewer/src/waveform_viewer/commands.py)<br>[stop](../../tools/waveform-viewer/src/waveform_viewer/commands.py)<br>[reset](../../tools/waveform-viewer/src/waveform_viewer/commands.py)<br>[ControlPanel](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[Source.send](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | [UT-TCMD-01](../../tools/waveform-viewer/tests/test_commands.py)<br>[UT-TCMD-02](../../tools/waveform-viewer/tests/test_commands.py)<br>[UT-SND-01](../../tools/waveform-viewer/tests/test_commands.py)<br>[UT-SND-02](../../tools/waveform-viewer/tests/test_commands.py)<br>[UT-SND-03](../../tools/waveform-viewer/tests/test_commands.py)<br>[UT-SND-04](../../tools/waveform-viewer/tests/test_commands.py)<br>[ST-TOOL-02](../../tools/waveform-viewer/tests/test_commands.py)<br>[UT-PNL-01](../../tools/waveform-viewer/tests/test_gui.py)<br>[UT-PNL-03](../../tools/waveform-viewer/tests/test_gui.py) | ✅ |
+| REQ-TOOL-03 | **SPEC-TOOL-010** 実行中にシミュレーション条件（負荷抵抗）を変える指令を送れる。実機に接続しているときは、シミュレーション条件の操作を無効にする | 対象外 | 対象外 | 対象外 | 対象外 | [load](../../tools/waveform-viewer/src/waveform_viewer/commands.py)<br>[ControlPanel](../../tools/waveform-viewer/src/waveform_viewer/gui.py) | [UT-TCMD-01](../../tools/waveform-viewer/tests/test_commands.py)<br>[UT-TCMD-02](../../tools/waveform-viewer/tests/test_commands.py)<br>[UT-TCMD-03](../../tools/waveform-viewer/tests/test_commands.py)<br>[ST-TOOL-02](../../tools/waveform-viewer/tests/test_commands.py)<br>[UT-PNL-01](../../tools/waveform-viewer/tests/test_gui.py)<br>[UT-PNL-02](../../tools/waveform-viewer/tests/test_gui.py) | ✅ |
 | REQ-TOOL-04 | **SPEC-TOOL-011** 表示中のデータを SPEC-SIM-003 と同じ CSV 形式で保存できる。保存した CSV や sim_inv の出力を読み込み、同じ画面で再生できる | 対象外 | 対象外 | 対象外 | 対象外 | ❌ | ❌ | 📝 |
 | REQ-TOOL-04 | **SPEC-TOOL-012** 表示中の画面を PNG で保存できる | 対象外 | 対象外 | 対象外 | 対象外 | ❌ | ❌ | 📝 |
 | REQ-TOOL-05 | **SPEC-TOOL-013** uv で依存を管理し、uv run の 1 コマンドで起動できる。Windows と Linux（WSL）で動く | 対象外 | 対象外 | 対象外 | 対象外 | — | デモ | 📝 |
@@ -144,13 +144,13 @@
 | SPEC-ARCH-002 |  |  |  |  |  | ●1 |  |
 | SPEC-ARCH-003 |  |  |  |  |  | ○1 |  |
 | SPEC-SIM-001 |  |  |  | ●3 |  |  |  |
-| SPEC-SIM-002 |  |  |  | ●1 | ●1 |  |  |
+| SPEC-SIM-002 |  |  |  | ●1 | ●2 |  |  |
 | SPEC-SIM-003 |  |  |  |  | ●1 |  |  |
 | SPEC-SIM-004 |  |  |  |  |  |  |  |
 | SPEC-SIM-005 |  |  |  |  | ●1 |  | ○6 |
 | SPEC-SIM-006 |  |  |  |  | ●1 |  | ○7 |
-| SPEC-SIM-007 |  |  |  |  |  |  |  |
-| SPEC-SIM-008 |  |  |  |  |  |  |  |
+| SPEC-SIM-007 |  |  |  |  | ●2 |  | ○8 |
+| SPEC-SIM-008 |  |  |  |  | ●1 |  | ○7 |
 
 ### Rust 版
 
@@ -184,32 +184,32 @@
 | SPEC-ARCH-002 | ●1 |  |  |  |  | ●1 |
 | SPEC-ARCH-003 | ●1 | ●1 | ●1 |  |  | ○1 |
 | SPEC-SIM-001 |  |  |  | ●2 ○2 |  |  |
-| SPEC-SIM-002 |  |  |  | ●1 ○1 | ●1 | ○1 |
+| SPEC-SIM-002 |  |  |  | ●1 ○1 | ●2 | ○1 |
 | SPEC-SIM-003 |  |  |  |  | ●1 | ○1 |
 | SPEC-SIM-004 |  |  |  |  |  | ○1 |
 | SPEC-SIM-005 |  |  |  |  | ●2 ○6 |  |
 | SPEC-SIM-006 |  |  |  |  | ●3 ○7 |  |
-| SPEC-SIM-007 |  |  |  |  |  |  |
-| SPEC-SIM-008 |  |  |  |  |  |  |
+| SPEC-SIM-007 |  |  |  |  | ●7 ○8 |  |
+| SPEC-SIM-008 |  |  |  |  | ●5 ○7 | ○1 |
 
 ### 波形表示ツール（Python）
 
-| 仕様 | __main__ | acquisition | buffer | build | display | gui | samples | sources | tests |
-|---|---|---|---|---|---|---|---|---|---|
-| SPEC-TOOL-001 |  |  |  |  | ●2 | ●1 |  |  | ○3 |
-| SPEC-TOOL-002 |  |  |  |  |  | ●1 |  |  | ○3 |
-| SPEC-TOOL-003 |  |  |  |  | ●1 | ●1 |  |  | ○3 |
-| SPEC-TOOL-004 |  |  |  |  | ●1 | ●1 |  |  | ○2 |
-| SPEC-TOOL-005 |  |  |  |  | ●2 | ●1 |  |  | ○6 |
-| SPEC-TOOL-006 | ●1 |  |  | ●1 |  |  |  | ●4 | ○11 |
-| SPEC-TOOL-007 |  | ●1 |  |  |  |  | ●3 |  | ○11 |
-| SPEC-TOOL-008 |  | ●1 | ●1 |  |  |  |  |  | ○8 |
-| SPEC-TOOL-009 |  |  |  |  |  |  |  |  |  |
-| SPEC-TOOL-010 |  |  |  |  |  |  |  |  |  |
-| SPEC-TOOL-011 |  |  |  |  |  |  |  |  |  |
-| SPEC-TOOL-012 |  |  |  |  |  |  |  |  |  |
-| SPEC-TOOL-013 |  |  |  |  |  |  |  |  |  |
-| SPEC-TOOL-014 |  |  |  |  |  |  |  |  |  |
+| 仕様 | __main__ | acquisition | buffer | build | commands | display | gui | samples | sources | tests |
+|---|---|---|---|---|---|---|---|---|---|---|
+| SPEC-TOOL-001 |  |  |  |  |  | ●2 | ●1 |  |  | ○3 |
+| SPEC-TOOL-002 |  |  |  |  |  |  | ●1 |  |  | ○3 |
+| SPEC-TOOL-003 |  |  |  |  |  | ●1 | ●1 |  |  | ○3 |
+| SPEC-TOOL-004 |  |  |  |  |  | ●1 | ●1 |  |  | ○2 |
+| SPEC-TOOL-005 |  |  |  |  |  | ●2 | ●1 |  |  | ○6 |
+| SPEC-TOOL-006 | ●1 |  |  | ●1 |  |  |  |  | ●4 | ○11 |
+| SPEC-TOOL-007 |  | ●1 |  |  |  |  |  | ●3 |  | ○11 |
+| SPEC-TOOL-008 |  | ●1 | ●1 |  |  |  |  |  |  | ○8 |
+| SPEC-TOOL-009 |  | ●1 |  |  | ●3 |  | ●1 |  | ●1 | ○9 |
+| SPEC-TOOL-010 |  |  |  |  | ●1 |  | ●1 |  |  | ○6 |
+| SPEC-TOOL-011 |  |  |  |  |  |  |  |  |  |  |
+| SPEC-TOOL-012 |  |  |  |  |  |  |  |  |  |  |
+| SPEC-TOOL-013 |  |  |  |  |  |  |  |  |  |  |
+| SPEC-TOOL-014 |  |  |  |  |  |  |  |  |  |  |
 
 ## 4. 逆引き（モジュール → 仕様）
 
@@ -244,7 +244,9 @@
 | 04_driver | [layers/04_driver/sim/include/sim_motor.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | sim_motor_as_hal | 実装 | SPEC-ARCH-001 |
 | 04_driver | [layers/04_driver/sim/src/sim_motor.c](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_motor.c) | sim_set_pwm_voltage | 実装 | SPEC-SIM-001 |
 | 04_driver | [layers/04_driver/sim/src/sim_motor.c](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_motor.c) | sim_gate_shutdown | 実装 | SPEC-SIM-001 |
-| app_main | [app_main/main.c](../../embedded-inverter-blueprint-c/app_main/main.c) | main | 実装 | SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-005, SPEC-SIM-006 |
+| app_main | [app_main/main.c](../../embedded-inverter-blueprint-c/app_main/main.c) | load_scenario | 実装 | SPEC-SIM-002, SPEC-SIM-008 |
+| app_main | [app_main/main.c](../../embedded-inverter-blueprint-c/app_main/main.c) | apply_commands | 実装 | SPEC-SIM-007 |
+| app_main | [app_main/main.c](../../embedded-inverter-blueprint-c/app_main/main.c) | main | 実装 | SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-005, SPEC-SIM-006, SPEC-SIM-007 |
 | build | [CMakeLists.txt](../../embedded-inverter-blueprint-c/CMakeLists.txt) | CMakeLists.txt | 実装 | SPEC-ARCH-002 |
 | build | [cmake/check_layer_includes.cmake](../../embedded-inverter-blueprint-c/cmake/check_layer_includes.cmake) | check_layer_includes.cmake | 検証 | SPEC-ARCH-003 |
 | tests | [tests/test_app_state.cpp](../../embedded-inverter-blueprint-c/tests/test_app_state.cpp) | UT-APP-01 | 検証 | SPEC-CMD-001 |
@@ -275,6 +277,13 @@
 | tests | [tests/test_middleware_vf.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | UT-MW-12 | 検証 | SPEC-PROT-002 |
 | tests | [tests/test_middleware_vf.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | UT-MW-13 | 検証 | SPEC-PROT-002 |
 | tests | [tests/test_middleware_vf.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | UT-MW-14 | 検証 | SPEC-PROT-002 |
+| tests | [tests/test_sim_command.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp) | UT-SCMD-01 | 検証 | SPEC-SIM-007, SPEC-SIM-008 |
+| tests | [tests/test_sim_command.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp) | UT-SCMD-02 | 検証 | SPEC-SIM-007 |
+| tests | [tests/test_sim_command.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp) | UT-SCMD-03 | 検証 | SPEC-SIM-007 |
+| tests | [tests/test_sim_command.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp) | UT-SCMD-04 | 検証 | SPEC-SIM-007 |
+| tests | [tests/test_sim_command.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp) | UT-SCMD-05 | 検証 | SPEC-SIM-008 |
+| tests | [tests/test_sim_command.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp) | UT-SCMD-06 | 検証 | SPEC-SIM-008 |
+| tests | [tests/test_sim_command.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_command.cpp) | UT-SCMD-07 | 検証 | SPEC-SIM-008 |
 | tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-01 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
 | tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-02 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
 | tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-03 | 検証 | SPEC-SIM-006 |
@@ -282,9 +291,14 @@
 | tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-05 | 検証 | SPEC-SIM-005 |
 | tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-06 | 検証 | SPEC-SIM-006 |
 | tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-07 | 検証 | SPEC-SIM-005 |
+| tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-08 | 検証 | SPEC-SIM-007, SPEC-SIM-008 |
+| tests | [tests/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_options.cpp) | UT-OPT-09 | 検証 | SPEC-SIM-007 |
 | tests | [tests/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | ST-RT-01 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
 | tests | [tests/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | ST-RT-02 | 検証 | SPEC-SIM-005 |
 | tests | [tests/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | ST-RT-03 | 検証 | SPEC-SIM-006 |
+| tests | [tests/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | ST-RT-04 | 検証 | SPEC-SIM-007 |
+| tests | [tests/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | ST-RT-05 | 検証 | SPEC-SIM-008 |
+| tests | [tests/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/test_sim_realtime.cpp) | ST-RT-06 | 検証 | SPEC-SIM-007, SPEC-SIM-008 |
 
 ### Rust 版
 
@@ -350,9 +364,23 @@
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | UT-DRV-01 | 検証 | SPEC-SIM-001 |
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | UT-DRV-02 | 検証 | SPEC-SIM-001 |
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | UT-DRV-03 | 検証 | SPEC-SIM-002 |
-| app_main | [crates/app_main/src/main.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | run | 実装 | SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-005, SPEC-SIM-006 |
+| app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | parse_command | 実装 | SPEC-SIM-007, SPEC-SIM-008 |
+| app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | apply | 実装 | SPEC-SIM-007 |
+| app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | Script::next | 実装 | SPEC-SIM-007, SPEC-SIM-008 |
+| app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | load_script | 実装 | SPEC-SIM-008 |
+| app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | UT-SCMD-01 | 検証 | SPEC-SIM-007, SPEC-SIM-008 |
+| app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | UT-SCMD-02 | 検証 | SPEC-SIM-007 |
+| app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | UT-SCMD-03 | 検証 | SPEC-SIM-007 |
+| app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | UT-SCMD-04 | 検証 | SPEC-SIM-007 |
+| app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | UT-SCMD-05 | 検証 | SPEC-SIM-008 |
+| app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | UT-SCMD-06 | 検証 | SPEC-SIM-008 |
+| app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | UT-SCMD-07 | 検証 | SPEC-SIM-008 |
+| app_main | [crates/app_main/src/main.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | load_scenario | 実装 | SPEC-SIM-002, SPEC-SIM-008 |
+| app_main | [crates/app_main/src/main.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | spawn_stdin_reader | 実装 | SPEC-SIM-007 |
+| app_main | [crates/app_main/src/main.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | apply_commands | 実装 | SPEC-SIM-007 |
+| app_main | [crates/app_main/src/main.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | run | 実装 | SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-005, SPEC-SIM-006, SPEC-SIM-007 |
 | app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | SimOptions::last_step | 実装 | SPEC-SIM-006 |
-| app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | parse | 実装 | SPEC-SIM-005, SPEC-SIM-006 |
+| app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | parse | 実装 | SPEC-SIM-005, SPEC-SIM-006, SPEC-SIM-007, SPEC-SIM-008 |
 | app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-01 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
 | app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-02 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
 | app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-03 | 検証 | SPEC-SIM-006 |
@@ -360,12 +388,17 @@
 | app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-05 | 検証 | SPEC-SIM-005 |
 | app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-06 | 検証 | SPEC-SIM-006 |
 | app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-07 | 検証 | SPEC-SIM-005 |
+| app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-08 | 検証 | SPEC-SIM-007, SPEC-SIM-008 |
+| app_main | [crates/app_main/src/options.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/options.rs) | UT-OPT-09 | 検証 | SPEC-SIM-007 |
 | app_main | [crates/app_main/tests/realtime.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | ST-RT-01 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
 | app_main | [crates/app_main/tests/realtime.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | ST-RT-02 | 検証 | SPEC-SIM-005 |
 | app_main | [crates/app_main/tests/realtime.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | ST-RT-03 | 検証 | SPEC-SIM-006 |
+| app_main | [crates/app_main/tests/realtime.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | ST-RT-04 | 検証 | SPEC-SIM-007 |
+| app_main | [crates/app_main/tests/realtime.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | ST-RT-05 | 検証 | SPEC-SIM-008 |
+| app_main | [crates/app_main/tests/realtime.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/realtime.rs) | ST-RT-06 | 検証 | SPEC-SIM-007, SPEC-SIM-008 |
 | build | [Cargo.toml](../../embedded-inverter-blueprint-rs/Cargo.toml) | Cargo.toml | 実装 | SPEC-ARCH-002 |
 | build | [justfile](../../embedded-inverter-blueprint-rs/justfile) | just nostd | 検証 | SPEC-ARCH-003 |
-| build | [justfile](../../embedded-inverter-blueprint-rs/justfile) | just parity | 検証 | SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-004 |
+| build | [justfile](../../embedded-inverter-blueprint-rs/justfile) | just parity | 検証 | SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-004, SPEC-SIM-008 |
 
 ### 波形表示ツール（Python）
 
@@ -373,17 +406,24 @@
 |---|---|---|---|---|
 | __main__ | [src/waveform_viewer/__main__.py](../../tools/waveform-viewer/src/waveform_viewer/__main__.py) | make_source | 実装 | SPEC-TOOL-006 |
 | acquisition | [src/waveform_viewer/acquisition.py](../../tools/waveform-viewer/src/waveform_viewer/acquisition.py) | Acquisition | 実装 | SPEC-TOOL-007, SPEC-TOOL-008 |
+| acquisition | [src/waveform_viewer/acquisition.py](../../tools/waveform-viewer/src/waveform_viewer/acquisition.py) | Acquisition.send | 実装 | SPEC-TOOL-009 |
 | buffer | [src/waveform_viewer/buffer.py](../../tools/waveform-viewer/src/waveform_viewer/buffer.py) | SampleBuffer | 実装 | SPEC-TOOL-008 |
 | build | [pyproject.toml](../../tools/waveform-viewer/pyproject.toml) | pyproject.toml | 実装 | SPEC-TOOL-006 |
+| commands | [src/waveform_viewer/commands.py](../../tools/waveform-viewer/src/waveform_viewer/commands.py) | run | 実装 | SPEC-TOOL-009 |
+| commands | [src/waveform_viewer/commands.py](../../tools/waveform-viewer/src/waveform_viewer/commands.py) | stop | 実装 | SPEC-TOOL-009 |
+| commands | [src/waveform_viewer/commands.py](../../tools/waveform-viewer/src/waveform_viewer/commands.py) | reset | 実装 | SPEC-TOOL-009 |
+| commands | [src/waveform_viewer/commands.py](../../tools/waveform-viewer/src/waveform_viewer/commands.py) | load | 実装 | SPEC-TOOL-010 |
 | display | [src/waveform_viewer/display.py](../../tools/waveform-viewer/src/waveform_viewer/display.py) | to_series | 実装 | SPEC-TOOL-001 |
 | display | [src/waveform_viewer/display.py](../../tools/waveform-viewer/src/waveform_viewer/display.py) | state_segments | 実装 | SPEC-TOOL-001 |
 | display | [src/waveform_viewer/display.py](../../tools/waveform-viewer/src/waveform_viewer/display.py) | TriggerDetector | 実装 | SPEC-TOOL-005 |
 | display | [src/waveform_viewer/display.py](../../tools/waveform-viewer/src/waveform_viewer/display.py) | DisplayController | 実装 | SPEC-TOOL-003, SPEC-TOOL-004, SPEC-TOOL-005 |
+| gui | [src/waveform_viewer/gui.py](../../tools/waveform-viewer/src/waveform_viewer/gui.py) | ControlPanel | 実装 | SPEC-TOOL-009, SPEC-TOOL-010 |
 | gui | [src/waveform_viewer/gui.py](../../tools/waveform-viewer/src/waveform_viewer/gui.py) | WaveformWindow | 実装 | SPEC-TOOL-001, SPEC-TOOL-002, SPEC-TOOL-003, SPEC-TOOL-004, SPEC-TOOL-005 |
 | samples | [src/waveform_viewer/samples.py](../../tools/waveform-viewer/src/waveform_viewer/samples.py) | Sample | 実装 | SPEC-TOOL-007 |
 | samples | [src/waveform_viewer/samples.py](../../tools/waveform-viewer/src/waveform_viewer/samples.py) | parse_line | 実装 | SPEC-TOOL-007 |
 | samples | [src/waveform_viewer/samples.py](../../tools/waveform-viewer/src/waveform_viewer/samples.py) | LineSplitter | 実装 | SPEC-TOOL-007 |
 | sources | [src/waveform_viewer/sources.py](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | Source | 実装 | SPEC-TOOL-006 |
+| sources | [src/waveform_viewer/sources.py](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | Source.send | 実装 | SPEC-TOOL-009 |
 | sources | [src/waveform_viewer/sources.py](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | ProcessSource | 実装 | SPEC-TOOL-006 |
 | sources | [src/waveform_viewer/sources.py](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | SerialSource | 実装 | SPEC-TOOL-006 |
 | sources | [src/waveform_viewer/sources.py](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | UdpSource | 実装 | SPEC-TOOL-006 |
@@ -398,6 +438,14 @@
 | tests | [tests/test_buffer.py](../../tools/waveform-viewer/tests/test_buffer.py) | UT-BUF-03 | 検証 | SPEC-TOOL-008 |
 | tests | [tests/test_buffer.py](../../tools/waveform-viewer/tests/test_buffer.py) | UT-BUF-04 | 検証 | SPEC-TOOL-008 |
 | tests | [tests/test_buffer.py](../../tools/waveform-viewer/tests/test_buffer.py) | UT-BUF-05 | 検証 | SPEC-TOOL-008 |
+| tests | [tests/test_commands.py](../../tools/waveform-viewer/tests/test_commands.py) | UT-TCMD-01 | 検証 | SPEC-TOOL-009, SPEC-TOOL-010 |
+| tests | [tests/test_commands.py](../../tools/waveform-viewer/tests/test_commands.py) | UT-TCMD-02 | 検証 | SPEC-TOOL-009, SPEC-TOOL-010 |
+| tests | [tests/test_commands.py](../../tools/waveform-viewer/tests/test_commands.py) | UT-TCMD-03 | 検証 | SPEC-TOOL-010 |
+| tests | [tests/test_commands.py](../../tools/waveform-viewer/tests/test_commands.py) | UT-SND-01 | 検証 | SPEC-TOOL-009 |
+| tests | [tests/test_commands.py](../../tools/waveform-viewer/tests/test_commands.py) | UT-SND-02 | 検証 | SPEC-TOOL-009 |
+| tests | [tests/test_commands.py](../../tools/waveform-viewer/tests/test_commands.py) | UT-SND-03 | 検証 | SPEC-TOOL-009 |
+| tests | [tests/test_commands.py](../../tools/waveform-viewer/tests/test_commands.py) | UT-SND-04 | 検証 | SPEC-TOOL-009 |
+| tests | [tests/test_commands.py](../../tools/waveform-viewer/tests/test_commands.py) | ST-TOOL-02 | 検証 | SPEC-TOOL-009, SPEC-TOOL-010 |
 | tests | [tests/test_display.py](../../tools/waveform-viewer/tests/test_display.py) | UT-DSP-01 | 検証 | SPEC-TOOL-001 |
 | tests | [tests/test_display.py](../../tools/waveform-viewer/tests/test_display.py) | UT-DSP-02 | 検証 | SPEC-TOOL-003 |
 | tests | [tests/test_display.py](../../tools/waveform-viewer/tests/test_display.py) | UT-DSP-03 | 検証 | SPEC-TOOL-003 |
@@ -414,6 +462,9 @@
 | tests | [tests/test_gui.py](../../tools/waveform-viewer/tests/test_gui.py) | UT-GUI-04 | 検証 | SPEC-TOOL-005 |
 | tests | [tests/test_gui.py](../../tools/waveform-viewer/tests/test_gui.py) | UT-GUI-05 | 検証 | SPEC-TOOL-002 |
 | tests | [tests/test_gui.py](../../tools/waveform-viewer/tests/test_gui.py) | UT-GUI-06 | 検証 | SPEC-TOOL-001 |
+| tests | [tests/test_gui.py](../../tools/waveform-viewer/tests/test_gui.py) | UT-PNL-01 | 検証 | SPEC-TOOL-009, SPEC-TOOL-010 |
+| tests | [tests/test_gui.py](../../tools/waveform-viewer/tests/test_gui.py) | UT-PNL-02 | 検証 | SPEC-TOOL-010 |
+| tests | [tests/test_gui.py](../../tools/waveform-viewer/tests/test_gui.py) | UT-PNL-03 | 検証 | SPEC-TOOL-009 |
 | tests | [tests/test_samples.py](../../tools/waveform-viewer/tests/test_samples.py) | UT-SMP-01 | 検証 | SPEC-TOOL-007 |
 | tests | [tests/test_samples.py](../../tools/waveform-viewer/tests/test_samples.py) | UT-SMP-02 | 検証 | SPEC-TOOL-007 |
 | tests | [tests/test_samples.py](../../tools/waveform-viewer/tests/test_samples.py) | UT-SMP-03 | 検証 | SPEC-TOOL-007 |

@@ -61,6 +61,16 @@ class Acquisition:
                 self._received, self._accepted, self._rejected, self.buffer.dropped
             )
 
+    # @trace SPEC-TOOL-009
+    def send(self, line: str) -> None:
+        """接続先に指令を 1 行送る（取得元の :meth:`~waveform_viewer.sources.Source.send` に任せる）.
+
+        Args:
+            line: 指令（改行なし）
+
+        """
+        self.source.send(line)
+
     def start(self) -> None:
         """取得元を開き、取得スレッドを始める."""
         self.source.start()

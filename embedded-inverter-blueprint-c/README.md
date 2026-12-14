@@ -128,6 +128,29 @@ just clean      # build / build-cov / build-docs / _site を削除
 
 要求・仕様は SPEC-SIM-005 / 006、テストは `tests/test_sim_options.cpp`（起動オプション）と `tests/test_sim_realtime.cpp`（行が 10 ms ごとに届くこと）です。
 
+### 指令（運転・停止・異常リセット・負荷抵抗）
+
+実時間モードでは、標準入力から 1 行 1 指令を受け付け、次の制御周期の始めに反映します（波形表示ツールの操作パネルが使います）。
+形式は Rust 版と同じです。形式の違う指令は無視し、理由を標準エラーに出します。
+
+| 指令 | 意味 |
+|---|---|
+| `run <Hz>` | 目標周波数を指定して運転（0 より大きく 400 以下。FAULT 中は無視） |
+| `stop` | 減速して停止 |
+| `reset` | FAULT をリセットして STOP へ（電流が過電流しきい値より大きいままだと、すぐ FAULT に戻る） |
+| `load <Ω>` | シミュレーションの負荷抵抗を変える（0.1〜1000） |
+| `quit` | 終了する |
+
+```sh
+./build/bin/sim_inv --realtime --manual --duration 0   # 標準シナリオなし。指令を打ち込んで動かす
+# 時刻付きの指令ファイル（1 行に「<時刻 s> <指令>」）で、決まった手順を一気に計算する
+./build/bin/sim_inv --commands scenarios/overload-recovery.txt --duration 5
+```
+
+[scenarios/](scenarios/) に指令ファイルの例があります。`standard.txt` はオプションなしと同じ CSV を、`overload-recovery.txt` は過電流 → 異常リセット → 再運転 → 停止の CSV を出します。
+Rust 版も同じ指令ファイルから同じ CSV を出します（`just parity` で確かめます）。
+要求・仕様は SPEC-SIM-007 / 008、実装は `app_main/sim_command.c`（解析・反映・指令ファイル）と `app_main/sim_input.c`（標準入力を読むスレッド）、テストは `tests/test_sim_command.cpp` と `tests/test_sim_realtime.cpp` です。
+
 ## シミュレーション波形（過電流トリップ検証）
 
 `just wave` が `sim_inv` の CSV を [scripts/plot_waveform.py](scripts/plot_waveform.py)
