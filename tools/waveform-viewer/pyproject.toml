@@ -6,7 +6,10 @@ description = "Real-time waveform viewer for the inverter simulator (C / Rust si
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "numpy>=1.26",
+    "pyqtgraph>=0.13.7",
     "pyserial>=3.5",
+    "pyside6-essentials>=6.7",  # Qt の基本部分だけ（WebEngine などは使わない）
 ]
 
 [project.scripts]

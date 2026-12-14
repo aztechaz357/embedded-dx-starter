@@ -51,7 +51,7 @@ requirements:
   - id: REQ-TOOL-01
     text: 運転中の制御の振る舞いを、その場で波形として確認できること
     reason: 今はシミュレーション結果の CSV を後から PNG にしているだけで、加速・負荷急変・過電流トリップを実行しながら確かめられないため
-    status: planned
+    status: implemented
     since: 0.5.0
     children:
       - id: REQ-TOOL-01-01

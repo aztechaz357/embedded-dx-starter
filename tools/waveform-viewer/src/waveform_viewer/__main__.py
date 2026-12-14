@@ -1,12 +1,13 @@
-"""コマンドライン: 接続先を起動オプションで選んで取得する（SPEC-TOOL-006）.
+"""コマンドライン: 接続先を起動オプションで選び、波形の画面を開く（SPEC-TOOL-006）.
 
-波形の描画（#48）ができるまでは、受信した件数と最新のサンプルを 1 秒ごとに表示する。
+``--headless`` を付けると画面を開かず、受信した件数と最新のサンプルを 1 秒ごとに表示する。
 
 例::
 
     uv run waveform-viewer --sim ../../embedded-inverter-blueprint-c/build/bin/sim_inv
     uv run waveform-viewer --serial COM3 --baud 115200
     uv run waveform-viewer --udp 50000
+    uv run waveform-viewer --sim ../../embedded-inverter-blueprint-c/build/bin/sim_inv --headless
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from collections.abc import Sequence
 
 from waveform_viewer.acquisition import Acquisition
 from waveform_viewer.buffer import SampleBuffer
+from waveform_viewer.display import DEFAULT_WINDOW_S, DisplayController
 from waveform_viewer.sources import (
     DEFAULT_BAUD,
     DEFAULT_UDP_PORT,
@@ -50,6 +52,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=0.0,
         help="シミュレータの実行時間 [s]（0 は止めるまで。--sim のとき）",
     )
+    p.add_argument(
+        "--window", type=float, default=DEFAULT_WINDOW_S, help="表示する時間幅 [s]（1〜60）"
+    )
+    p.add_argument("--no-trigger", action="store_true", help="FAULT への遷移で波形を止めない")
+    p.add_argument(
+        "--headless", action="store_true", help="画面を開かず、件数を 1 秒ごとに表示する"
+    )
     return p
 
 
@@ -72,7 +81,7 @@ def make_source(args: argparse.Namespace) -> Source:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """接続先から受信し、1 秒ごとに件数と最新のサンプルを表示する.
+    """接続先から受信し、波形の画面を開く（``--headless`` なら件数を表示する）.
 
     Args:
         argv: 起動オプション（``None`` ならコマンドラインから読む）
@@ -83,6 +92,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     args = build_parser().parse_args(argv)
     acq = Acquisition(make_source(args), SampleBuffer())
+    if not args.headless:
+        from waveform_viewer.gui import run_gui  # Qt は画面を開くときだけ読み込む
+
+        controller = DisplayController(acq.buffer, window_s=args.window)
+        controller.trigger_enabled = not args.no_trigger
+        return run_gui(acq, controller)
+    return run_headless(acq)
+
+
+def run_headless(acq: Acquisition) -> int:
+    """画面を開かずに受信し、1 秒ごとに件数と最新のサンプルを表示する.
+
+    Args:
+        acq: 取得スレッド（まだ始めていないもの）
+
+    Returns:
+        終了コード（0: 正常 / 1: 取得中の異常）
+
+    """
     print(f"connecting: {acq.source.describe()}  (Ctrl+C で終了)", file=sys.stderr)
     acq.start()
     try:

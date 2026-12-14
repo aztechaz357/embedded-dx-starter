@@ -101,11 +101,11 @@
 
 | 仕様 ID | 仕様 | 上位の要求 | パラメータ | 種別 | 対象 | 検証方法 | 状態 |
 |---|---|---|---|---|---|---|---|
-| **SPEC-TOOL-001** | 出力周波数 [Hz]・出力電圧 [V]・出力電流 [A] を縦に並べた 3 つのグラフに共通の時間軸で描き、状態（STOP / RUN / FAULT）は各グラフの背景の帯として色分けする | REQ-TOOL-01-01 | — | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
-| **SPEC-TOOL-002** | tool_sample_period_s 周期のサンプルを取りこぼさずに受け取り、tool_redraw_period_s 以下の周期で再描画する。受信から表示までの遅れは tool_latency_max_s 以下とする | REQ-TOOL-01-01 | `tool_sample_period_s`<br>`tool_redraw_period_s`<br>`tool_latency_max_s` | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
-| **SPEC-TOOL-003** | 表示する時間幅を tool_display_window_s の範囲で変えられ、最新の時刻に合わせて時間軸が流れる | REQ-TOOL-01-02 | `tool_display_window_s` | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
-| **SPEC-TOOL-004** | 一時停止中は受信を続けたまま表示だけを止め、拡大・移動ができる。再開すると最新の時刻の表示に戻る | REQ-TOOL-01-02 | — | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
-| **SPEC-TOOL-005** | 状態が FAULT に変わったときをトリガとし、その前 tool_pre_trigger_s と後 tool_post_trigger_s の波形を止めて表示する。トリガの有効・無効は画面で切り替えられる | REQ-TOOL-01-03 | `tool_pre_trigger_s`<br>`tool_post_trigger_s` | 機能 | 波形表示ツール（Python） | — | 📝 計画 0.5.0 |
+| **SPEC-TOOL-001** | 出力周波数 [Hz]・出力電圧 [V]・出力電流 [A] を縦に並べた 3 つのグラフに共通の時間軸で描き、状態（STOP / RUN / FAULT）は各グラフの背景の帯として色分けする | REQ-TOOL-01-01 | — | 機能 | 波形表示ツール（Python） | 波形表示ツール（Python）: テスト 3 件 | ✅ 実装済 0.5.0 |
+| **SPEC-TOOL-002** | tool_sample_period_s 周期のサンプルを取りこぼさずに受け取り、tool_redraw_period_s 以下の周期で再描画する。受信から表示までの遅れは tool_latency_max_s 以下とする | REQ-TOOL-01-01 | `tool_sample_period_s`<br>`tool_redraw_period_s`<br>`tool_latency_max_s` | 機能 | 波形表示ツール（Python） | 波形表示ツール（Python）: テスト 3 件 | ✅ 実装済 0.5.0 |
+| **SPEC-TOOL-003** | 表示する時間幅を tool_display_window_s の範囲で変えられ、最新の時刻に合わせて時間軸が流れる | REQ-TOOL-01-02 | `tool_display_window_s` | 機能 | 波形表示ツール（Python） | 波形表示ツール（Python）: テスト 3 件 | ✅ 実装済 0.5.0 |
+| **SPEC-TOOL-004** | 一時停止中は受信を続けたまま表示だけを止め、拡大・移動ができる。再開すると最新の時刻の表示に戻る | REQ-TOOL-01-02 | — | 機能 | 波形表示ツール（Python） | 波形表示ツール（Python）: テスト 2 件 | ✅ 実装済 0.5.0 |
+| **SPEC-TOOL-005** | 状態が FAULT に変わったときをトリガとし、その前 tool_pre_trigger_s と後 tool_post_trigger_s の波形を止めて表示する。トリガの有効・無効は画面で切り替えられる | REQ-TOOL-01-03 | `tool_pre_trigger_s`<br>`tool_post_trigger_s` | 機能 | 波形表示ツール（Python） | 波形表示ツール（Python）: テスト 6 件 | ✅ 実装済 0.5.0 |
 | **SPEC-TOOL-006** | データ取得を共通のインタフェース（開始・停止・サンプルの受け取り）とし、シミュレータのプロセス（標準出力）・UART（既定 tool_uart_baud）・UDP（既定ポート tool_udp_port）の 3 種類を実装する。接続先は起動オプションで選ぶ | REQ-TOOL-02 | `tool_uart_baud`<br>`tool_udp_port` | 機能 | 波形表示ツール（Python） | 波形表示ツール（Python）: テスト 11 件 | ✅ 実装済 0.5.0 |
 | **SPEC-TOOL-007** | 受信した 1 行を SPEC-SIM-003 の CSV 形式としてサンプル（時刻・状態・周波数・電圧・電流）に変換する。ヘッダ行・形式の違う行・途中で切れた行は捨てて件数を数え、表示は続ける | REQ-TOOL-02 | — | 機能 | 波形表示ツール（Python） | 波形表示ツール（Python）: テスト 11 件 | ✅ 実装済 0.5.0 |
 | **SPEC-TOOL-008** | 取得は描画と別のスレッドで行い、サンプルを tool_buffer_length_s 分のリングバッファに入れる。描画が遅れても受信したサンプルは捨てない（バッファが一杯のときだけ古い順に捨て、その件数を表示する） | REQ-TOOL-02 | `tool_buffer_length_s` | 機能 | 波形表示ツール（Python） | 波形表示ツール（Python）: テスト 8 件 | ✅ 実装済 0.5.0 |

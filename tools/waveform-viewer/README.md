@@ -10,12 +10,14 @@
 | Issue | 内容 | 状態 |
 |---|---|---|
 | [#47](https://github.com/aztechaz357/embedded-dx-starter/issues/47) | データ取得層（標準出力・UART・UDP、変換、リングバッファ、取得スレッド） | ✅ |
-| [#48](https://github.com/aztechaz357/embedded-dx-starter/issues/48) | リアルタイム描画 | 未着手 |
+| [#48](https://github.com/aztechaz357/embedded-dx-starter/issues/48) | リアルタイム描画（3 段グラフ・状態の帯・表示幅・一時停止・FAULT トリガ） | ✅ |
 | [#49](https://github.com/aztechaz357/embedded-dx-starter/issues/49) | 操作パネル | 未着手 |
 | [#50](https://github.com/aztechaz357/embedded-dx-starter/issues/50) | 記録と再生 | 未着手 |
 | [#51](https://github.com/aztechaz357/embedded-dx-starter/issues/51) | テスト・CI・配布 | 未着手 |
 
-描画ができるまでは、受信した件数と最新のサンプルを 1 秒ごとに表示します。
+![FAULT トリガで止めた画面](docs/screenshot-trigger.png)
+
+*標準シナリオ（C 版 sim_inv）で、1.52 s の過電流トリップを FAULT トリガで止めた画面。背景の色が状態（灰: STOP、緑: RUN、赤: FAULT）、赤の縦線がトリガ時刻、電流の破線が過電流しきい値 ±15 A。*
 
 ## 使い方
 
@@ -33,7 +35,19 @@ uv run waveform-viewer --serial COM3 --baud 115200
 uv run waveform-viewer --udp
 ```
 
-`--sim` はシミュレータを `--realtime --duration <秒>` で起動します（既定 0 = 止めるまで）。Ctrl+C で終了します。
+`--sim` はシミュレータを `--realtime --duration <秒>` で起動します（既定 0 = 止めるまで）。ウィンドウを閉じると、シミュレータも終了します。
+
+| オプション | 意味 |
+|---|---|
+| `--window 秒` | 表示する時間幅（1〜60、既定 5）。画面の「表示幅」でも変えられる |
+| `--no-trigger` | FAULT への遷移で止めない（画面の「FAULT でトリガ」でも切り替えられる） |
+| `--headless` | 画面を開かず、受信した件数と最新のサンプルを 1 秒ごとに表示する（Ctrl+C で終了） |
+
+### 画面の操作
+
+- **流れる表示**: 最新の時刻から表示幅の分をさかのぼって描きます（20 fps 以上）。3 段のグラフの時間軸は連動します。
+- **一時停止 / 再開**: 一時停止中も受信は続けます。止めている間は、マウスのホイールで拡大、ドラッグで移動、右クリックで全体表示ができます。
+- **FAULT トリガ**: 状態が FAULT に変わると、その前 1 s・後 1 s を待ってから止めます。取得元が先に終わったときは、届いた分で止めます。「再開」で次のトリガを待ちます。
 
 ## 構成
 
@@ -47,10 +61,11 @@ flowchart LR
     ACQ["Acquisition<br/>取得スレッド（acquisition.py）"]
     PARSE["parse_line / LineSplitter<br/>行 → Sample（samples.py）"]
     BUF["SampleBuffer<br/>リングバッファ 600 s 分（buffer.py）"]
-    VIEW["描画（#48）"]
+    CTL["DisplayController<br/>表示範囲・状態の帯・一時停止・トリガ（display.py）"]
+    VIEW["WaveformWindow<br/>pyqtgraph の画面（gui.py）"]
     P & S & U -->|行| ACQ
     ACQ --> PARSE --> BUF
-    BUF -->|snapshot| VIEW
+    BUF -->|snapshot| CTL -->|Frame| VIEW
 ```
 
 | モジュール | 役割 | 仕様 |
@@ -59,12 +74,14 @@ flowchart LR
 | `samples.py` | 1 行を `Sample` に変換。ヘッダ・壊れた行・途中で切れた行は捨てる。断片を行に組み立てる | SPEC-TOOL-007 |
 | `buffer.py` | スレッドから安全に使えるリングバッファ。一杯のときだけ古い順に捨てて数える | SPEC-TOOL-008 |
 | `acquisition.py` | 描画と別のスレッドで取得し、件数（受信・変換・破棄）を数える | SPEC-TOOL-007、008 |
-| `__main__.py` | 起動オプションで接続先を選ぶ | SPEC-TOOL-006 |
+| `display.py` | 表示の判断（GUI に依存しない）: 表示範囲・状態の区間・一時停止・FAULT トリガ。画面なしでテストできる | SPEC-TOOL-001、003〜005 |
+| `gui.py` | pyqtgraph（Qt）の画面。`display.py` が決めた内容を 50 ms ごとに描くだけ | SPEC-TOOL-001〜005 |
+| `__main__.py` | 起動オプションで接続先を選び、画面を開く | SPEC-TOOL-006 |
 
 ## 開発
 
 ```sh
-uv run pytest --cov      # テスト（sim_inv がビルド済みなら、実物との結合テストも動く）
+uv run pytest --cov      # テスト（sim_inv がビルド済みなら、実物との結合テストも動く。画面のテストは offscreen で動く）
 uv run ruff check .      # 静的検査
 uv run ruff format .     # 整形
 ```

@@ -187,7 +187,7 @@ def test_main_prints_stats(monkeypatch, capsys):
         "waveform_viewer.__main__.make_source",
         lambda args: ProcessSource(fake_sim([CSV_HEADER, row(0), row(1), row(2)])),
     )
-    assert main(["--sim", "sim_inv"]) == 0
+    assert main(["--sim", "sim_inv", "--headless"]) == 0
     err = capsys.readouterr().err
     assert "accepted=3" in err
     assert "latest=0.02,RUN,50.00,200.00,10.000" in err
