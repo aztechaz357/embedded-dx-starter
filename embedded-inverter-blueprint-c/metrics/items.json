@@ -59,7 +59,7 @@
       "start": "2026-12-15",
       "due": "2026-12-18",
       "action": "",
-      "actual": 0.0
+      "actual": 100.0
     },
     {
       "ref": "aztechaz357/embedded-dx-starter#24",
@@ -107,7 +107,7 @@
       "start": "2027-02-01",
       "due": "2027-02-19",
       "action": "",
-      "actual": 0.0
+      "actual": 30.0
     },
     {
       "ref": "aztechaz357/embedded-dx-starter#44",
@@ -119,7 +119,7 @@
       "start": "2027-02-22",
       "due": "2027-03-12",
       "action": "",
-      "actual": 0.0
+      "actual": 100.0
     }
   ]
 }
