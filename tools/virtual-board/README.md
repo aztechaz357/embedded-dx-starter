@@ -32,7 +32,7 @@ uv run waveform-viewer --serial socket://localhost:3456
 | `sysbus.tim1.motor SensorOffsetU 16` | U 相の電流センサを 16 A ずらす |
 | `sysbus.adc1 Stuck true` | ADC が応答しない故障にする（起動前に設定する） |
 | `sysbus.tim1.motor SpeedRpm` | 回転速度 [rpm] を表示する |
-| `sysbus.tim1.motor` | すべての値を表示する |
+| `sysbus.tim1.motor` | 使える項目の一覧を表示する |
 
 ## 構成
 
