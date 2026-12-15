@@ -192,6 +192,8 @@ static void hal_set_pwm_voltage(void *ctx, float voltage_v, float freq_hz)
  * @return 三相のうち絶対値が最大の相の電流 [A]（符号付き）
  * @trace SPEC-HW-007
  */
+/* 引数の型は HalInverter で決まっているため const にできない */
+/* cppcheck-suppress constParameterCallback */
 static float hal_read_current_a(void *ctx)
 {
     const Stm32Inverter *inv = (const Stm32Inverter *)ctx;
