@@ -43,7 +43,7 @@ GitHub 上でも Mermaid の図がそのまま表示されます。Pages では 
 | 静的解析 | cppcheck | clippy（`-D warnings`） |
 | 設計書 | Doxygen ＋ Graphviz ＋ Mermaid | cargo doc ＋ Mermaid v11（`docs/mermaid-header.html`） |
 | 波形描画 | `scripts/plot_waveform.py`（PEP 723、`uv run`） | 同じスクリプトを共用 |
-| テスト数 / カバレッジ | 60 テスト / 行・関数・分岐 100% | 68 テスト / リージョン・関数・行・分岐 100%（app・middleware） |
+| テスト数 / カバレッジ | 74 テスト / 行・関数・分岐 100% | 80 テスト / リージョン・関数・行・分岐 100%（app・middleware） |
 
 ## 構成
 
@@ -55,6 +55,7 @@ embedded-inverter-blueprint-rs/
 │   ├── 02_middleware/ inv_middleware V/f 制御・ランプ・過電流判定（no_std）→ なし
 │   ├── 03_hal/        inv_hal        trait HalInverter（no_std）      → なし
 │   ├── 04_driver_sim/ inv_driver_sim RL 一次遅れ模擬モータ            → hal
+│   ├── 04_driver_stm32/ inv_driver_stm32 実機ドライバ（no_std、embedded-hal）→ hal
 │   └── app_main/      sim_inv (bin)  DI の組み立てとシナリオ実行     → app, driver_sim
 ├── docs/
 │   ├── mermaid-header.html    # cargo doc で Mermaid を描画するヘッダ
@@ -72,6 +73,7 @@ flowchart TB
     APP --> VF["inv_middleware<br/>ControlVf"]
     APP --> HAL["inv_hal<br/>trait HalInverter"]
     SIM -. "impl" .-> HAL
+    STM["inv_driver_stm32<br/>Stm32Inverter（実機）"] -. "impl" .-> HAL
 ```
 
 ## 使い方
@@ -97,6 +99,7 @@ just setup-nightly   # 分岐カバレッジ（just cov-branch）を計測する
 | `just wave` | `docs/metrics/waveform.png` を生成 |
 | `just docs` | `target/doc/inv_app/index.html` を生成（Mermaid 図入り） |
 | `just nostd` | no_std 層を Cortex-M4F 向けにクロスビルド |
+| `just stm32` | 実機ドライバを STM32G474 向けにビルド・リンク（**実機では未確認**。使い方は [src/lib.rs](crates/04_driver_stm32/src/lib.rs)、設計と注意点はアーキテクチャ設計書 4.2 節） |
 | `just parity` | C 言語版と Rust 版の CSV が完全一致するか確認 |
 | `just all` | fmt-check → lint → test → cov → wave → docs |
 | `just clean` | `cargo clean` |

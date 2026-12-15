@@ -77,6 +77,14 @@ docs:
 nostd:
     cargo build -p inv_app -p inv_middleware -p inv_hal --target thumbv7em-none-eabihf
 
+# 実機ドライバを Cortex-M4F 向けにビルドし、STM32G474 の周辺回路の型・inv_app と組み合わせてリンクできることを確認
+#   事前に: rustup target add thumbv7em-none-eabihf
+# Verifies: SPEC-HW-001
+stm32:
+    cargo clippy -p inv_driver_stm32 --lib --target thumbv7em-none-eabihf -- -D warnings
+    cargo clippy -p inv_driver_stm32 --example nucleo_g474 --features stm32g474 --target thumbv7em-none-eabihf -- -D warnings
+    cargo rustc --release -p inv_driver_stm32 --example nucleo_g474 --features stm32g474 --target thumbv7em-none-eabihf -- -C link-arg=-Tlink.x -C link-arg=-Lcrates/04_driver_stm32/examples
+
 # C 言語版と Rust 版のシミュレーション CSV が 1 バイト残らず一致することを確認
 # Verifies: SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-004, SPEC-SIM-008
 parity: build

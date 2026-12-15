@@ -183,7 +183,7 @@ just all   # fmt-check → lint → test → cov → wave → docs
 
 同じインバータ模擬ソフトウェアの Rust 版です。シミュレーション CSV は C 言語版と完全一致します（CI で毎回確認）。
 
-- Cargo Workspace の 4 クレート。依存方向は各クレートの `Cargo.toml` で強制（違反すると `use` がコンパイルエラー）
+- Cargo Workspace の 6 クレート。依存方向は各クレートの `Cargo.toml` で強制（違反すると `use` がコンパイルエラー）
 - app / middleware / hal は `#![no_std]`。Cortex-M4F（`thumbv7em-none-eabihf`）向けにクロスビルドを確認
 - `trait HalInverter` ＋ ジェネリクスによる静的ディスパッチの DI、`FakeHal` によるテスト
 - rustfmt / clippy（`-D warnings`）、cargo-llvm-cov でカバレッジ 100%（分岐は nightly で計測）、cargo doc ＋ Mermaid の設計書
