@@ -27,7 +27,7 @@ flowchart LR
         A2["未宣言クレートの use<br/>→ E0432"]
     end
     subgraph UT["単体テスト（#[test]）"]
-        U1["inv_middleware<br/>14 件"]
+        U1["inv_middleware<br/>20 件"]
         U2["inv_app<br/>17 件（FakeHal）"]
         U3["inv_driver_sim<br/>3 件"]
         U4["app_main::options<br/>9 件"]
@@ -190,6 +190,26 @@ stateDiagram-v2
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-MW:end -->
 
+#### 性質ベーステスト `crates/02_middleware/tests/properties.rs`（6 件）
+
+決まった値ではなく、どんな入力でも成り立つべき性質を `proptest` のランダムな入力で確かめる。1 つの性質につき 256 通りで、`cargo test`（CI の `just test`）で毎回実行する。
+
+- 回数を増やすとき: `PROPTEST_CASES=100000 cargo test --release -p inv_middleware --test properties`
+- 失敗したとき: できるだけ単純な入力まで縮めて表示し、その種を `crates/02_middleware/tests/properties.proptest-regressions` に保存する。このファイルをコミットすると、次回から必ず同じ入力も試される。CI で失敗したときは、ログに表示される `cc …` の行をこのファイルに書き写す
+
+<!-- usdm:test-cases:rs:UT-PBT:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| UT-PBT-01 | `ramp_stays_between_previous_frequency_and_target`<br>ランプは目標を行き過ぎず、目標から遠ざからない | 1. ランダムなパラメータと周期で、目標を 1〜7 回変えながら `ramp_step` を繰り返す | ・どの周期でも、更新後の周波数は更新前の周波数と目標の間（両端を含む）にある<br>・目標に一致した後は、目標が変わるまで動かない | SPEC-VF-007<br>SPEC-VF-008 |
+| UT-PBT-02 | `ramp_changes_by_accel_rate_times_dt`<br>1 周期の変化量は accel_rate × dt で、目標の手前だけ残りの分になる | 1. ランダムなパラメータと周期で、目標を 1〜7 回変えながら `ramp_step` を繰り返す | ・どの周期でも、変化量の大きさ = min(`accel_rate_hz_s` × `dt`, 目標までの残り)（誤差 1e-9 Hz 以内） | SPEC-VF-005<br>SPEC-VF-006 |
+| UT-PBT-03 | `ramp_reaches_target_in_expected_steps`<br>ランプは計算どおりの周期数で目標にちょうど到達する | 1. ランダムな周波数まで加速してから、別のランダムな目標に変える<br>2. それぞれ 距離 ÷ (`accel_rate_hz_s` × `dt`) を切り上げた数 ＋ 1 周期だけ進める | ・どちらも周波数が目標と完全に一致する | SPEC-VF-007<br>SPEC-VF-008 |
+| UT-PBT-04 | `voltage_is_always_within_limits`<br>電圧はどんな周波数でも 0 以上、上限以下に収まる | 前提: NaN は対象外（周波数はランプの計算結果で、NaN にならない）<br>1. ランダムなパラメータと、NaN 以外のすべての `f64` から選んだ周波数で `calc_voltage` を呼ぶ | ・0 ≦ 電圧 ≦ `max_voltage_v` | SPEC-VF-002<br>SPEC-VF-003 |
+| UT-PBT-05 | `voltage_follows_vf_curve`<br>電圧は上限までは周波数に比例し、上限を超えると一定になる | 1. 折れ点の周波数の 0〜3 倍の周波数で `calc_voltage` を呼ぶ | ・折れ点より下: 電圧 ÷ 周波数 = `v_per_hz`（相対誤差 1e-12 以内）<br>・折れ点より上: 電圧 = `max_voltage_v` | SPEC-VF-001<br>SPEC-VF-002 |
+| UT-PBT-06 | `overcurrent_is_symmetric_with_exact_threshold`<br>過電流の判定は電流の向きによらず、しきい値を境に切り替わる | 1. ランダムなしきい値と、NaN 以外のすべての `f64` から選んだ電流で `is_overcurrent` を呼ぶ<br>2. しきい値ちょうどの電流と、それより 1 段だけ大きい `f64` の電流で、正負とも呼ぶ | ・手順 1: 電流の符号を変えても結果が同じで、\|電流\| > しきい値 と一致する<br>・手順 2: しきい値ちょうどは `false`、1 段大きい電流は `true` | SPEC-PROT-002 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:rs:UT-PBT:end -->
+
 ### 5.2 アプリ層 `inv_app::tests`（17 件）
 
 <!-- usdm:test-cases:rs:UT-APP:start -->
@@ -333,7 +353,7 @@ sequenceDiagram
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | 62 件（単体: middleware 14 ＋ app 17 ＋ driver 3 ＋ 起動オプション 9 ＋ 指令 7、標準シナリオ 6、実時間モード・指令 6）がすべて成功 | ✅ 62/62 |
+| テスト結果 | 68 件（単体: middleware 14 ＋ 性質ベース 6 ＋ app 17 ＋ driver 3 ＋ 起動オプション 9 ＋ 指令 7、標準シナリオ 6、実時間モード・指令 6）がすべて成功 | ✅ 68/68 |
 | カバレッジ（inv_app ＋ inv_middleware、cargo-llvm-cov） | リージョン・関数・行すべて 100% | ✅ リージョン 554/554、関数 63/63、行 414/414 |
 | 分岐カバレッジ（inv_app ＋ inv_middleware、nightly の cargo-llvm-cov） | 100%（CI の `rust-branch-cov` ジョブで、届かなければ失敗） | ✅ 28/28 |
 | 静的検査 | rustfmt の差分 0、clippy の警告 0 | ✅ |
@@ -361,16 +381,16 @@ sequenceDiagram
 | REQ-CMD-01-02 | SPEC-CMD-006 停止指令後に出力周波数が 0 Hz 以下になった制御周期で STOP に遷移し、ゲートを遮断して出力電圧を 0 V とする | `InverterApp::handle_run`, `InverterApp::shutdown_output` | UT-APP-06, UT-APP-07 | ✅ |
 | REQ-CMD-02 | SPEC-CMD-007 状態・出力周波数 [Hz]・出力電圧指令 [V]・直近の計測電流 [A] を取得できる | `ControlVf::freq_hz`, `InverterApp::current_a`, `InverterApp::freq_hz`, `InverterApp::state`, `InverterApp::voltage_v` | UT-APP-03, UT-APP-05 | ✅ |
 | REQ-CMD-02 | SPEC-CMD-008 状態名は STOP・RUN・FAULT の文字列で表す | `InverterState::as_str` | UT-APP-15 | ✅ |
-| REQ-VF-01 | SPEC-VF-001 出力電圧を v_per_hz × 出力周波数 とする | `calc_voltage` | ST-02, UT-MW-09 | ✅ |
-| REQ-VF-01 | SPEC-VF-002 出力電圧の上限を max_voltage_v とする（上限を超える周波数では max_voltage_v に固定する） | `calc_voltage` | ST-03, UT-APP-04, UT-MW-10 | ✅ |
-| REQ-VF-01 | SPEC-VF-003 出力電圧の下限を 0 V とする（負の周波数が与えられても負の電圧を指令しない） | `calc_voltage` | UT-MW-11 | ✅ |
+| REQ-VF-01 | SPEC-VF-001 出力電圧を v_per_hz × 出力周波数 とする | `calc_voltage` | ST-02, UT-MW-09, UT-PBT-05 | ✅ |
+| REQ-VF-01 | SPEC-VF-002 出力電圧の上限を max_voltage_v とする（上限を超える周波数では max_voltage_v に固定する） | `calc_voltage` | ST-03, UT-APP-04, UT-MW-10, UT-PBT-04, UT-PBT-05 | ✅ |
+| REQ-VF-01 | SPEC-VF-003 出力電圧の下限を 0 V とする（負の周波数が与えられても負の電圧を指令しない） | `calc_voltage` | UT-MW-11, UT-PBT-04 | ✅ |
 | REQ-VF-01 | SPEC-VF-004 RUN 中は、算出した出力電圧と出力周波数を制御周期ごとに PWM へ指令する | `InverterApp::handle_run` | UT-APP-03, UT-APP-04 | ✅ |
-| REQ-VF-02 | SPEC-VF-005 出力周波数が目標より低いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ増やす | `ControlVf::ramp_step` | ST-02, UT-APP-04, UT-MW-03, UT-MW-05 | ✅ |
-| REQ-VF-02 | SPEC-VF-006 出力周波数が目標より高いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ減らす | `ControlVf::ramp_step` | UT-MW-06 | ✅ |
-| REQ-VF-02 | SPEC-VF-007 加減速の結果が目標を行き過ぎる場合は、出力周波数を目標周波数に一致させる | `ControlVf::ramp_step` | ST-03, UT-MW-04, UT-MW-05, UT-MW-07 | ✅ |
-| REQ-VF-02 | SPEC-VF-008 出力周波数が目標と一致しているときは出力周波数を変えない | `ControlVf::ramp_step` | UT-MW-08 | ✅ |
+| REQ-VF-02 | SPEC-VF-005 出力周波数が目標より低いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ増やす | `ControlVf::ramp_step` | ST-02, UT-APP-04, UT-MW-03, UT-MW-05, UT-PBT-02 | ✅ |
+| REQ-VF-02 | SPEC-VF-006 出力周波数が目標より高いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ減らす | `ControlVf::ramp_step` | UT-MW-06, UT-PBT-02 | ✅ |
+| REQ-VF-02 | SPEC-VF-007 加減速の結果が目標を行き過ぎる場合は、出力周波数を目標周波数に一致させる | `ControlVf::ramp_step` | ST-03, UT-MW-04, UT-MW-05, UT-MW-07, UT-PBT-01, UT-PBT-03 | ✅ |
+| REQ-VF-02 | SPEC-VF-008 出力周波数が目標と一致しているときは出力周波数を変えない | `ControlVf::ramp_step` | UT-MW-08, UT-PBT-01, UT-PBT-03 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-001 出力電流を制御周期ごとに（状態によらず）計測する | `InverterApp::tick` | UT-APP-05 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-002 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | `is_overcurrent` | ST-04, ST-05, UT-APP-09, UT-APP-11, UT-MW-12, UT-MW-13, UT-MW-14 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-002 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | `is_overcurrent` | ST-04, ST-05, UT-APP-09, UT-APP-11, UT-MW-12, UT-MW-13, UT-MW-14, UT-PBT-06 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流を検出した制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `InverterApp::shutdown_output`, `InverterApp::tick` | ST-05, UT-APP-08, UT-APP-09, UT-APP-10 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流を検出した制御周期には PWM 出力を指令しない | `InverterApp::tick` | UT-APP-08 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `ControlVf::reset`, `InverterApp::tick` | ST-05, UT-APP-08, UT-MW-02 | ✅ |
@@ -398,11 +418,11 @@ sequenceDiagram
 |---|---|
 | ローカル | WSL2 Ubuntu 24.04、rustup stable（分岐カバレッジだけ日付を固定した nightly）、cargo-llvm-cov 0.9 |
 | CI | GitHub Actions `ci.yml` の `rust` ジョブと `rust-branch-cov` ジョブ（ubuntu-24.04）。`main` への push と PR のたびに実行 |
-| テストフレームワーク | Rust 標準のテストハーネス（外部クレート不要） |
+| テストフレームワーク | Rust 標準のテストハーネス。性質ベーステストだけ `proptest`（dev-dependencies。製品のビルドには入らない） |
 
 ```mermaid
 flowchart LR
-    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（62 件）"] --> D["just cov<br/>（llvm-cov 100%）"] --> E["just wave"] --> F["just docs"]
+    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（68 件）"] --> D["just cov<br/>（llvm-cov 100%）"] --> E["just wave"] --> F["just docs"]
     F --> G["just nostd"] --> H["just parity"]
     C -.->|失敗| X["CI 失敗 → PR をマージ不可"]
     H -.->|差分あり| X
@@ -425,4 +445,4 @@ just cov-branch   # 分岐カバレッジ 100% を確認（事前に just setup-
 
 | 内容 | 対応案 |
 |---|---|
-| テストのケース数が少ない入力範囲（ランプ幅や電流値） | `proptest` でランダムな入力に対し、「目標を行き過ぎない」「電圧が `[0, max]` に収まる」といった性質をまとめて検証する |
+| 電流や周波数が NaN のときの動作を仕様で決めていない（いまの実装では、電流が NaN だと過電流と判定しない） | 実機の HAL を作るときに、NaN や範囲外の測定値を異常として扱う仕様を決め、テストを加える |

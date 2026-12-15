@@ -9,5 +9,9 @@ publish.workspace = true
 # 他層に一切依存しない純粋ロジック
 [dependencies]
 
+# テストだけで使う（製品のビルドには入らない。no_std の確認は just nostd）
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+
 [lints]
 workspace = true
