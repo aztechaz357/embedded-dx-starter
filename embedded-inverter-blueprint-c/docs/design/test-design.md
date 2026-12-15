@@ -36,6 +36,7 @@ flowchart LR
     subgraph UT["単体テスト（GoogleTest）"]
         U1["test_middleware_vf<br/>14 件"]
         U2["test_app_state<br/>17 件（Fake HAL）"]
+        U6["test_control_task<br/>割り込みと共有 7 件"]
         U3["test_sim_options<br/>9 件"]
         U4["test_sim_command<br/>指令 7 件"]
         U5["test_stm32_inverter<br/>実機ドライバ 14 件（模擬レジスタ）"]
@@ -52,13 +53,14 @@ flowchart LR
 |---|---|---|---|
 | 静的検査 | 全ソース | clang-format、cppcheck（`--enable=warning,style,performance,portability`）、`-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror` | ✅ `just fmt-check` / `just lint` / ビルド |
 | アーキテクチャテスト | 層の依存方向 | include パスの伝播制御（CMake）、ctest による標準ヘッダの検査 | ✅ `just test` |
-| 単体テスト | middleware / app / 起動オプション / 指令 / 実機ドライバ | GoogleTest。app は Fake HAL を注入し、driver をリンクしない。実機ドライバは、レジスタをメモリ上の構造体に差し替える | ✅ `just test` |
+| データ競合の検査 | 割り込みとメイン処理の共有 | `test_control_task` を ThreadSanitizer 付きでビルドし、割り込みをスレッドで代用して実行する | ✅ `just tsan`（CI の `all` ジョブ） |
+| 単体テスト | middleware / app / 割り込みとの共有 / 起動オプション / 指令 / 実機ドライバ | GoogleTest。app は Fake HAL を注入し、driver をリンクしない。実機ドライバは、レジスタをメモリ上の構造体に差し替える | ✅ `just test` |
 | シミュレーションテスト | 4 層の結合 ＋ 模擬モータ | 標準シナリオの CSV を期待値 CSV（`spec/expected/`）と比べ、Rust 版の CSV ともバイト単位で比べる。実時間モードは `sim_inv` を起動して行の到着間隔を測り、標準入力の指令と指令ファイルの反映を確かめる。指令ファイルでも Rust 版と CSV を比べる | ✅ `just test`（期待値との比較・実時間モード）、CI の `rust` ジョブ（`just parity`） |
 
 対象外とするもの:
 
 - 実機ドライバの、実機での動作（PWM の波形・電流の計測値）。レジスタに書く値は単体テストで確かめ、実機での確認は [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で行う
-- 制御周期の計算時間（PC 上の模擬のため）。実時間モードの出力間隔は 5.5 節で確かめる
+- 実機での制御周期のジッタと計算時間。計測する処理は 5.9 節で確かめ、実機の値は [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で計測する。実時間モードの出力間隔は 5.5 節で確かめる
 
 ## 3. テスト構成（テストダブル）
 
@@ -342,12 +344,31 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-STM:end -->
 
+### 5.9 制御周期の割り込みと共有 `test_control_task`（7 件）
+
+割り込み禁止とカウンタを差し替える。UT-TASK-07 だけは、割り込みをスレッド、割り込み禁止をミューテックスで代用する。`just tsan` では同じ 7 件を ThreadSanitizer 付きで実行する。
+
+<!-- usdm:test-cases:c:UT-TASK:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| UT-TASK-01 | `OneInterruptRunsOneTick`<br>割り込み 1 回で制御周期の処理を 1 回行う | 1. 50 Hz の運転指令を出す<br>2. 割り込みを 3 回起こす<br>3. 停止指令を出し、割り込みを 3 回起こす | ・手順 1: STOP のまま、PWM の指令 0 回<br>・手順 2: RUN、1.5 Hz・6 V、PWM の指令 3 回<br>・手順 3: STOP、0 Hz・0 V | SPEC-TASK-001 |
+| UT-TASK-02 | `OvercurrentAndReset`<br>過電流の停止とリセットができる | 1. 運転中に電流を 20 A にして割り込みを起こす<br>2. 電流を 0 A に戻し、リセットする | ・手順 1: FAULT、電流 20 A、電圧 0 V<br>・手順 2: STOP | SPEC-TASK-001<br>SPEC-TASK-003 |
+| UT-TASK-03 | `MeasuresJitterAndExecutionTime`<br>割り込みの間隔のずれと処理時間を計測する | 前提: 処理に 40 カウント掛かる<br>1. 1 回目の割り込みを起こす<br>2. 間隔 1000・1030・950・1000 カウントで割り込みを起こす<br>3. 処理時間を 25 カウントにして、間隔 1000 で割り込みを起こす | ・手順 1: 計測結果はまだない（false、出力は変わらない）<br>・手順 3: 間隔は最小 950・最大 1030、ジッタ 50、処理時間の最大 40 | SPEC-TASK-002 |
+| UT-TASK-04 | `CounterWrapsAround`<br>カウンタが一周しても正しく計測する | 1. カウンタが一周する 400 カウント前と、その 1000 カウント後に割り込みを起こす（処理中に一周する場合も含む） | ・間隔は最小・最大とも 1000、ジッタ 0、処理時間 500 | SPEC-TASK-002 |
+| UT-TASK-05 | `TimingCanBeReset`<br>計測をやり直せる | 1. 間隔 5000 で割り込みを起こしてから、計測をやり直す<br>2. さらに 7000 カウント後と、その 1010 カウント後に割り込みを起こす | ・手順 1: 計測結果はまだない<br>・手順 2: 間隔は最小・最大とも 1010、ジッタ 10 | SPEC-TASK-002 |
+| UT-TASK-06 | `RestoresInterruptState`<br>どの関数も割り込み禁止区間を使い、元の状態に戻す | 1. 割り込みを許可した状態と禁止した状態のそれぞれで、初期化以外の関数を 1 回ずつ呼ぶ | ・どの関数も割り込みを 1 回だけ禁止し、戻った後は呼ぶ前の状態と同じ<br>・HAL はすべて割り込みを禁止した状態で呼ばれる | SPEC-TASK-003<br>SPEC-TASK-004 |
+| UT-TASK-07 | `NoDataRace`<br>割り込みとメイン処理が同時に動いてもデータが競合しない | 前提: 割り込み禁止はミューテックス、割り込みはスレッドで代用する<br>1. 制御周期の処理を 20000 回、別のスレッドで続けて行う<br>2. その間、PWM の更新割り込みの代わりのスレッドで、HAL に渡った電圧と周波数を読む<br>3. その間、メイン処理から運転・停止・リセット・状態と計測結果の読み出し・計測のやり直しを繰り返す | ・読んだ状態と HAL の指令は、いつも 電圧 = 周波数 × 4 V/Hz（上限 200 V）を満たす<br>・ThreadSanitizer がデータ競合を報告しない | SPEC-TASK-003 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:c:UT-TASK:end -->
+
 ## 6. 合格基準
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | ctest 74 件（単体 61 ＋ 標準シナリオ 6 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 74/74 |
-| カバレッジ（app ＋ middleware、gcovr） | 行・関数・分岐すべて 100% | ✅ 行 108/108、関数 20/20、分岐 35/35 |
+| テスト結果 | ctest 81 件（単体 68 ＋ 標準シナリオ 6 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 81/81 |
+| カバレッジ（app ＋ middleware、gcovr） | 行・関数・分岐すべて 100% | ✅ 行 186/186、関数 30/30、分岐 49/49 |
+| データ競合 | ThreadSanitizer の報告 0（`just tsan`） | ✅ |
 | 静的検査 | clang-format の差分 0、cppcheck の指摘 0、コンパイラ警告 0 | ✅ |
 | 仕様の網羅 | 対象の仕様すべてに、実装と検証のトレースがある（`trace.py --check` が CI で成功） | ✅（7 章） |
 
@@ -407,6 +428,10 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-HW-03 | SPEC-HW-009 初期化が終わっても、最初の電圧指令を受けるまでは全相の上下アームをオフにしておく | `start_timer`, `stm32_inverter_init` | UT-STM-07 | ✅ |
 | REQ-HW-03 | SPEC-HW-010 設定が範囲外のとき、または ADC が 1 ms 以内に応答しないときは初期化を失敗とし、ゲートを遮断したままにする | `is_valid_config`, `start_adc`, `stm32_inverter_init`, `wait_bits` | UT-STM-11, UT-STM-12 | ✅ |
 | REQ-HW-03 | SPEC-HW-011 電圧指令・周波数指令が負・無限大・NaN のとき、または周波数がキャリア周波数の半分を超えるときは、出力を 0 V とする | `hal_set_pwm_voltage` | UT-STM-13 | ✅ |
+| REQ-TASK-01 | SPEC-TASK-001 タイマ割り込みの処理 1 回につき、制御周期の処理を 1 回行う | `control_task_init`, `control_task_on_timer` | UT-TASK-01, UT-TASK-02 | ✅ |
+| REQ-TASK-01 | SPEC-TASK-002 割り込みの間隔の最小・最大、設定した周期と間隔の差（絶対値）の最大（ジッタ）、割り込みの処理時間の最大を、 32 ビットのカウンタで計測する。カウンタが一周しても正しく計測し、計測は途中でやり直せる | `clear_timing`, `control_task_get_timing`, `control_task_on_timer`, `control_task_reset_timing`, `update_interval` | UT-TASK-03, UT-TASK-04, UT-TASK-05 | ✅ |
+| REQ-TASK-02 | SPEC-TASK-003 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | `control_task_get_status`, `control_task_get_timing`, `control_task_on_timer`, `control_task_reset_fault`, `control_task_reset_timing`, `control_task_start`, `control_task_stop` | UT-TASK-02, UT-TASK-06, UT-TASK-07 | ✅ |
+| REQ-TASK-02 | SPEC-TASK-004 割り込み禁止区間を出るときは、入る前の状態に戻す。入る前から禁止されていれば、禁止のままにする | `ControlPort` | UT-TASK-06 | ✅ |
 
 全実装の対応と XDDP 形式のマトリクスは [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` とソースのタグから自動生成している。
 <!-- usdm:spec-trace:c:end -->
@@ -421,7 +446,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 ```mermaid
 flowchart LR
-    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 74 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"]
+    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 81 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"] --> G["just tsan"]
     C -.->|失敗| X["CI 失敗 → PR をマージ不可"]
     D -.->|未達| X
 ```
@@ -430,13 +455,14 @@ flowchart LR
 just all     # fmt-check → lint → test → cov → wave → docs
 just test    # 単体テストとアーキテクチャテストだけを実行
 just cov     # build-cov/html/index.html にカバレッジレポートを出力
+just tsan    # 割り込みとメイン処理のデータ競合の検査（Linux 専用）
 just stm32   # 実機ドライバのクロスビルド（arm-none-eabi-gcc が必要。CI の stm32 ジョブで実行）
 ```
 
 ### テストコードのコメント
 
 各テストには、本書と同じ項目（ケース ID・目的・技法・前提・手順・期待値・検証する仕様）を Doxygen コメント（`@test`）で書いている。
-`just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 73 件のテストが一覧になる。関数・引数・戻り値に Doxygen コメントがないと、`cmake/check_doxygen_warnings.cmake` が `just docs` を失敗させる（CI でも検査する）。
+`just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 80 件のテストが一覧になる。関数・引数・戻り値に Doxygen コメントがないと、`cmake/check_doxygen_warnings.cmake` が `just docs` を失敗させる（CI でも検査する）。
 各テストのページには、そのテストが呼び出す製品コードの関数も表示される（`REFERENCES_RELATION`）。
 GoogleTest の `TEST_F` / `TEST` マクロは、Doxyfile の `PREDEFINED` 設定で通常の関数として解釈させている。
 

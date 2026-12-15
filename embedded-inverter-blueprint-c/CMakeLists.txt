@@ -8,6 +8,7 @@ project(embedded_inverter_blueprint_c
 # Options
 # -----------------------------------------------------------------------------
 option(ENABLE_COVERAGE "Instrument layer_app / layer_middleware with gcov" OFF)
+option(ENABLE_TSAN     "Instrument everything with ThreadSanitizer"          OFF)
 option(BUILD_TESTING   "Build GoogleTest unit tests"                        ON)
 
 set(CMAKE_C_STANDARD 11)
@@ -30,6 +31,15 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     set(LAYER_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror)
 else()
     set(LAYER_WARNINGS /W4 /WX)
+endif()
+
+# データ競合の検査（just tsan）。一部だけに付けると見逃すので、全体に付ける
+if(ENABLE_TSAN)
+    if(ENABLE_COVERAGE OR NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        message(FATAL_ERROR "ENABLE_TSAN requires GCC or Clang, without ENABLE_COVERAGE")
+    endif()
+    add_compile_options(-fsanitize=thread -g)
+    add_link_options(-fsanitize=thread)
 endif()
 
 function(enable_coverage target)
@@ -68,7 +78,8 @@ enable_coverage(layer_middleware)
 
 # ---- [アプリ層] middleware + hal のみ参照可（driver は参照不可） -----------
 add_library(layer_app STATIC
-    layers/01_app/src/app_state.c)
+    layers/01_app/src/app_state.c
+    layers/01_app/src/control_task.c)
 target_include_directories(layer_app PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/layers/01_app/include)
 target_link_libraries(layer_app PUBLIC layer_middleware layer_hal)
@@ -177,6 +188,11 @@ if(BUILD_TESTING)
     add_executable(test_app_state tests/test_app_state.cpp)
     target_link_libraries(test_app_state PRIVATE layer_app GTest::gtest_main)
     gtest_discover_tests(test_app_state DISCOVERY_MODE PRE_TEST)
+
+    # 制御周期の割り込み処理と共有データの保護（割り込みをスレッドで代用するテストを含む）
+    add_executable(test_control_task tests/test_control_task.cpp)
+    target_link_libraries(test_control_task PRIVATE layer_app GTest::gtest_main)
+    gtest_discover_tests(test_control_task DISCOVERY_MODE PRE_TEST)
 
     # sim_inv の起動オプションの単体テスト
     add_executable(test_sim_options tests/test_sim_options.cpp)

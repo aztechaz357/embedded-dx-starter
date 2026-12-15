@@ -98,6 +98,7 @@ uv（`winget install astral-sh.uv`）を導入してください。Windows で�
 just run        # ビルドして模擬インバータを実行（CSV を標準出力）
 just test       # GoogleTest をビルド・実行
 just stm32      # 実機ドライバ（STM32G4）を app 層とリンク（要 gcc-arm-none-eabi / libnewlib-arm-none-eabi / libstdc++-arm-none-eabi-newlib）
+just tsan       # 割り込みとメイン処理のデータ競合の検査（ThreadSanitizer、Linux 専用）
 just cov        # カバレッジ計測 → build-cov/html/index.html, build-cov/lcov.info
 just wave       # シミュレーション波形 → docs/metrics/waveform.png
 just docs       # 設計書生成 → build-docs/html/index.html（Doxygen コメントのない関数・引数・戻り値があれば失敗）

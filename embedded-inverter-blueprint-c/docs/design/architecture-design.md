@@ -11,9 +11,10 @@
 ## 1. 目的と範囲
 
 本書は、汎用インバータの制御ソフトウェアを PC 上で模擬する `embedded-inverter-blueprint-c` の構造と振る舞いを定義する。
-対象は次の 6 つのソフトウェア要素とする。
+対象は次の 7 つのソフトウェア要素とする。
 
 - アプリ層 `app_state`
+- アプリ層 `control_task`（制御周期の割り込みと共有データの保護。実機で使う。4.3 節）
 - ミドルウェア層 `control_vf`
 - HAL 層 `hal_inverter`
 - ドライバ層 `sim_motor`（PC 用の模擬モータ）
@@ -56,6 +57,8 @@
 | REQ-HW-01 | PC で確かめた制御ロジックで、三相モータを駆動できること | SPEC-HW-001, SPEC-HW-002, SPEC-HW-003, SPEC-HW-004, SPEC-HW-005, SPEC-HW-012 | ✅ 実装済 0.6.0 |
 | REQ-HW-02 | モータの電流を計測できること | SPEC-HW-006, SPEC-HW-007 | ✅ 実装済 0.6.0 |
 | REQ-HW-03 | 異常のときや準備ができていないときに、モータへ電圧を出さないこと | SPEC-HW-008, SPEC-HW-009, SPEC-HW-010, SPEC-HW-011, SPEC-HW-013, SPEC-HW-014 | ✅ 実装済 0.6.0 |
+| REQ-TASK-01 | 制御周期を一定の間隔で動かし、間隔のずれを確かめられること | SPEC-TASK-001, SPEC-TASK-002 | ✅ 実装済 0.7.0 |
+| REQ-TASK-02 | 割り込みとメイン処理が同時にデータを使っても、誤った値で制御しないこと | SPEC-TASK-003, SPEC-TASK-004, SPEC-TASK-005 | ✅ 実装済 0.7.0 |
 
 要求・理由・説明・仕様の全文は [要求仕様書（USDM）](../../../spec/generated/requirements-spec.md)、仕様ごとの実装・検証の対応は [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` から自動生成している。
 <!-- usdm:requirements:end -->
@@ -175,8 +178,44 @@ flowchart LR
 
 - **出せる電圧の上限**: 線間電圧の実効値は、直流電圧 × (2 × `max_duty` − 1) ÷ √2 までになる。`max_duty` = 0.95 で 200 V を出すには、直流 315 V 以上が必要である。
 - **過電流保護の速さ**: 遮断の判定はソフトウェア（制御周期ごと）だけで行う。短絡のような速い過電流には間に合わないので、実機では TIM1 のブレーキ入力などハードウェアの遮断も必要である（未実装）。
-- **指令の受け渡し**: 電圧と周波数の指令は、制御周期の処理が書き、更新割り込みが読む。2 つの値が別々の瞬間のものになることがある。保護は [#42](https://github.com/aztechaz357/embedded-dx-starter/issues/42) で行う。
+- **指令の受け渡し**: 電圧と周波数の指令は、制御周期の処理が書き、更新割り込みが読む。割り込みの処理を割り込み禁止区間で囲み、2 つの値を同じ周期の組で読む（4.3 節）。
 - **実機では未確認**: レジスタに書く値は PC のテストで確かめたが、波形と電流の計測は [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で確認する。
+
+### 4.3 制御周期の割り込みと共有データの保護 `control_task`
+
+実機では、制御周期をタイマ割り込みで動かす。`app_state` は排他をしないので、割り込みとメイン処理の両方から使うときは `control_task` を通す（SPEC-TASK-001〜004）。PC の `sim_inv` は割り込みを使わないため、`app_state` を直接呼ぶ。
+
+```mermaid
+flowchart LR
+    MAIN["メイン処理<br/>運転・停止・状態の表示"]
+    subgraph CS["割り込み禁止区間の中だけで触る"]
+        TASK["control_task<br/>AppContext ＋ ジッタの計測"]
+        DRV["実機ドライバ<br/>電圧・周波数の指令"]
+        TASK -->|"HAL"| DRV
+    end
+    T["制御周期の割り込み<br/>（優先度: 低）"]
+    P["PWM の更新割り込み<br/>（優先度: 高）"]
+    MAIN -->|"control_task_start / stop / get_status"| TASK
+    T -->|"control_task_on_timer"| TASK
+    P -->|"lock → on_pwm_update → unlock"| DRV
+```
+
+| 項目 | 設計 | 理由 |
+|---|---|---|
+| 排他の方法 | 割り込み禁止区間。入る前の状態（PRIMASK）を保存し、出るときに戻す | 割り込みの中では、ほかの処理を待つロックを使えない。必ず「許可」に戻すと、外側の禁止区間を壊す |
+| マイコンとの境界 | 割り込み禁止とカウンタを関数ポインタ `ControlPort` で注入する | アプリ層を標準ヘッダ・マイコンのヘッダに依存させない（SPEC-ARCH-003）。PC のテストで差し替えられる |
+| 状態の読み出し | `control_task_get_status` で 4 つの値をまとめてコピーする | 別々に読むと、間に割り込みが入って別の周期の値が混ざる |
+| ジッタの計測 | 割り込みに入った時刻の間隔と、設定した周期の差の最大 | 1 周期ごとの記録をためずに、最悪値だけを残せる |
+| データ競合の検査 | `just tsan`（ThreadSanitizer）を CI で実行する | C では、排他を忘れてもコンパイルエラーにならない |
+
+ボード側のコード（PRIMASK・サイクルカウンタ・割り込みの優先度）の見本は [link_check.c](../../tests/stm32/link_check.c) にある。
+
+使う前に知っておくこと:
+
+- **PWM の更新割り込みも囲む**: ドライバの指令は電圧と周波数の 2 つの値なので、`stm32_inverter_on_pwm_update` の呼び出しも同じ `lock` / `unlock` で囲む。囲み忘れはコンパイラも `just tsan` も検出できない。
+- **割り込みを待たせる時間**: 制御周期の処理の間は、PWM の更新割り込みも待たされる。待つ時間の目安は `exec_max` で、キャリア周期（10 kHz なら 100 µs）より十分に短いことを実機で確かめる。
+- **割り込みの抜け**: 割り込みを 1 回取りこぼすと、間隔が約 2 倍と計測される。加減速の計算は設定した周期のまま行うので、補正はしない。
+- **実機では未計測**: PC のテストでは割り込みをスレッドで代用した。実機のジッタは [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で計測する。
 
 ## 5. クラス図
 
@@ -571,6 +610,7 @@ xychart-beta
 embedded-inverter-blueprint-c/
 ├── layers/
 │   ├── 01_app/          include/app_state.h      src/app_state.c
+│   │                    include/control_task.h   src/control_task.c
 │   ├── 02_middleware/   include/control_vf.h     src/control_vf.c
 │   ├── 03_hal/          include/hal_inverter.h
 │   └── 04_driver/sim/   include/sim_motor.h      src/sim_motor.c
@@ -611,3 +651,4 @@ embedded-inverter-blueprint-c/
 | ADR-2 | 過電流判定を状態別処理より先に行う | どの状態でも同じ周期のうちに遮断できる（SPEC-PROT-004） | 状態ごとに判定する: 判定漏れの危険がある |
 | ADR-3 | `STOP → RUN` へ遷移した周期にランプも実行する | 運転指令から出力までの遅れを 1 周期減らす | 次の周期から実行する |
 | ADR-4 | `float` を使う | FPU を持つ MCU（Cortex-M4F など）で効率よく動く | `double`: Rust 版では仕様に従い `f64` を採用。出力 CSV は一致する |
+| ADR-5 | 割り込みとの共有は、`app_state` を変えずに `control_task` で包む | 制御ロジックは PC と実機で同じものを使い続けられる | `app_state` の各関数で排他する: PC でも割り込み禁止の関数が必要になる |

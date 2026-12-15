@@ -30,6 +30,7 @@ flowchart LR
     subgraph UT["単体テスト（#[test]）"]
         U1["inv_middleware<br/>20 件"]
         U2["inv_app<br/>17 件（FakeHal）"]
+        U7["inv_app::control_task<br/>割り込みと共有 7 件"]
         U3["inv_driver_sim<br/>3 件"]
         U4["app_main::options<br/>9 件"]
         U5["app_main::command<br/>指令 7 件"]
@@ -47,13 +48,13 @@ flowchart LR
 |---|---|---|---|
 | 静的検査 | 全クレート | `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、workspace lint（`unsafe_code = "forbid"`、`missing_docs = "warn"`） | ✅ `just fmt-check` / `just lint` |
 | アーキテクチャテスト | 依存方向と `no_std` | Cargo の依存解決、ベアメタル向けクロスビルド | ✅ `just nostd` / `just stm32`（CI） |
-| 単体テスト | middleware / app / driver / 起動オプション / 指令 | 標準のテストハーネス（`#[cfg(test)] mod tests`）。app は `FakeHal` を注入する。実機ドライバは、`embedded-hal` のトレイトを実装した模擬の PWM・端子・ADC に差し替える | ✅ `just test` |
+| 単体テスト | middleware / app / 割り込みとの共有 / driver / 起動オプション / 指令 | 標準のテストハーネス（`#[cfg(test)] mod tests`）。app は `FakeHal` を注入する。実機ドライバは、`embedded-hal` のトレイトを実装した模擬の PWM・端子・ADC に差し替える | ✅ `just test` |
 | シミュレーションテスト | 全クレートの結合 | 標準シナリオの CSV を期待値 CSV（`spec/expected/`）と比べ（結合テスト `tests/scenario.rs`）、C 言語版の CSV ともバイト単位で比べる。指令ファイル（C 言語版の `scenarios/`）でも比べる。実時間モードは `sim_inv` を起動して行の到着間隔と指令の反映を確かめる（結合テスト `tests/realtime.rs`） | ✅ `just test`（期待値との比較・実時間モード）、`just parity`（CI） |
 
 対象外とするもの:
 
 - 実機ドライバの、実機での動作（PWM の波形・電流の計測値）。[#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で確認する
-- 制御周期の計算時間。実時間モードの出力間隔は 5.6 節で確かめる
+- 実機での制御周期のジッタと計算時間。計測する処理は 5.10 節で確かめ、実機の値は [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で計測する。実時間モードの出力間隔は 5.6 節で確かめる
 
 ## 3. テスト構成（テストダブル）
 
@@ -375,13 +376,31 @@ PWM・ゲートの端子・ADC を模擬に差し替え、書き込まれた値�
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-STM:end -->
 
+### 5.10 制御周期の割り込みと共有 `inv_app::control_task::tests`（7 件）
+
+割り込み禁止は、`critical-section` の `std` 実装（全スレッド共通のロック）で代用する。排他されていない読み書きがないことは、`unsafe` を禁止したうえで `static` に置けることから、コンパイラが保証する。
+
+<!-- usdm:test-cases:rs:UT-TASK:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| UT-TASK-01 | `one_interrupt_runs_one_tick`<br>割り込み 1 回で制御周期の処理を 1 回行う | 1. 50 Hz の運転指令を出す<br>2. 割り込みを 3 回起こす<br>3. 電流を 20 A にして割り込みを起こす | ・手順 1: `Stop` のまま、PWM の指令 0 回<br>・手順 2: `Run`、1.5 Hz・6 V、PWM の指令 3 回、ドライバの周波数 1.5 Hz<br>・手順 3: `Fault`、ドライバの電圧 0 V | SPEC-TASK-001 |
+| UT-TASK-02 | `does_nothing_until_installed`<br>アプリケーションを登録するまでは何もしない | 1. 登録する前に割り込みを 2 回起こし、`with` を呼ぶ<br>2. 登録してから割り込みを 1 回起こす<br>3. もう一度登録する | ・手順 1: `with` は `None` を返し、計測結果もない<br>・手順 2: 登録する前の割り込みからの間隔は数えない<br>・手順 3: 前のアプリケーションが返る | SPEC-TASK-005 |
+| UT-TASK-03 | `measures_jitter_and_execution_time`<br>割り込みの間隔のずれと処理時間を計測する | 1. 1 回目の割り込みを起こす（処理時間 40）<br>2. 間隔 1000・1030・950・1000 カウントで割り込みを起こす（処理時間 40）<br>3. 間隔 1000 で割り込みを起こす（処理時間 25） | ・手順 1: 計測結果はまだない<br>・手順 3: 間隔は最小 950・最大 1030、ジッタ 50、処理時間の最大 40 | SPEC-TASK-002 |
+| UT-TASK-04 | `counter_wraps_around`<br>カウンタが一周しても正しく計測する | 1. カウンタが一周する 400 カウント前と、その 1000 カウント後に割り込みを起こす（1 回目は処理中に一周する） | ・間隔は最小・最大とも 1000、ジッタ 0、処理時間 500 | SPEC-TASK-002 |
+| UT-TASK-05 | `timing_can_be_reset`<br>計測をやり直せる | 1. 間隔 5000 で割り込みを起こしてから、計測をやり直す<br>2. さらに 7000 カウント後と、その 1010 カウント後に割り込みを起こす | ・手順 1: 計測結果はまだない<br>・手順 2: 間隔は最小・最大とも 1010、ジッタ 10、処理時間 3 | SPEC-TASK-002 |
+| UT-TASK-06 | `keeps_outer_critical_section`<br>割り込み禁止区間の中から呼んでも、禁止区間は続く | 1. 割り込み禁止区間の中で別のスレッドを起動し、そのスレッドも禁止区間に入ろうとする<br>2. 最初の禁止区間の中から `with`・`timing`・`on_timer` を呼び、20 ms 待つ | ・手順 2 の間、別のスレッドは禁止区間に入れない | SPEC-TASK-004 |
+| UT-TASK-07 | `concurrent_access_is_consistent`<br>割り込みとメイン処理が同時に動いても、途中の状態を読まない | 前提: 割り込みはスレッドで代用する<br>1. 制御周期の処理を 20000 回、別のスレッドで続けて行う<br>2. その間、PWM の更新割り込みの代わりのスレッドで、ドライバに渡った電圧と周波数を読む<br>3. その間、メイン処理から運転・停止・状態と計測結果の読み出し・計測のやり直しを繰り返す | ・読んだ値は、いつも 電圧 = 周波数 × 4 V/Hz（上限 200 V）を満たす | SPEC-TASK-003 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:rs:UT-TASK:end -->
+
 ## 6. 合格基準
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | 80 件（単体: middleware 14 ＋ 性質ベース 6 ＋ app 17 ＋ driver 3 ＋ 実機ドライバ 12 ＋ 起動オプション 9 ＋ 指令 7、標準シナリオ 6、実時間モード・指令 6）がすべて成功 | ✅ 80/80 |
-| カバレッジ（inv_app ＋ inv_middleware、cargo-llvm-cov） | リージョン・関数・行すべて 100% | ✅ リージョン 554/554、関数 63/63、行 414/414 |
-| 分岐カバレッジ（inv_app ＋ inv_middleware、nightly の cargo-llvm-cov） | 100%（CI の `rust-branch-cov` ジョブで、届かなければ失敗） | ✅ 28/28 |
+| テスト結果 | 87 件（単体: middleware 14 ＋ 性質ベース 6 ＋ app 17 ＋ 割り込みとの共有 7 ＋ driver 3 ＋ 実機ドライバ 12 ＋ 起動オプション 9 ＋ 指令 7、標準シナリオ 6、実時間モード・指令 6）がすべて成功 | ✅ 87/87 |
+| カバレッジ（inv_app ＋ inv_middleware、cargo-llvm-cov） | リージョン・関数・行すべて 100% | ✅ リージョン 881/881、関数 115/115、行 665/665 |
+| 分岐カバレッジ（inv_app ＋ inv_middleware、nightly の cargo-llvm-cov） | 100%（CI の `rust-branch-cov` ジョブで、届かなければ失敗） | ✅ 36/36 |
 | 静的検査 | rustfmt の差分 0、clippy の警告 0 | ✅ |
 | no_std | Cortex-M4F 向けビルドが成功 | ✅ |
 | C 言語版との一致 | `just parity` で差分 0 | ✅ |
@@ -444,6 +463,11 @@ PWM・ゲートの端子・ADC を模擬に差し替え、書き込まれた値�
 | REQ-HW-03 | SPEC-HW-011 電圧指令・周波数指令が負・無限大・NaN のとき、または周波数がキャリア周波数の半分を超えるときは、出力を 0 V とする | `set_frequency`, `set_pwm_voltage` | UT-STM-09 | ✅ |
 | REQ-HW-03 | SPEC-HW-013 設定が範囲外のとき、または周辺回路の操作か最初の電流計測に失敗したときは初期化を失敗とし、ゲートを遮断したままにする | `Config::is_valid`, `new` | UT-STM-10 | ✅ |
 | REQ-HW-03 | SPEC-HW-014 運転中に電流計測に失敗したときは、電流の計測値を無限大とし、過電流保護で停止させる。 PWM またはゲートの操作に失敗したときはゲートの遮断を指示し、以後は初期化し直すまでゲートを有効にせず、電流の計測値を無限大とする | `gate_shutdown`, `on_pwm_update`, `read_current_a`, `set_pwm_voltage` | UT-STM-11 | ✅ |
+| REQ-TASK-01 | SPEC-TASK-001 タイマ割り込みの処理 1 回につき、制御周期の処理を 1 回行う | `ControlTask::on_timer` | UT-TASK-01 | ✅ |
+| REQ-TASK-01 | SPEC-TASK-002 割り込みの間隔の最小・最大、設定した周期と間隔の差（絶対値）の最大（ジッタ）、割り込みの処理時間の最大を、 32 ビットのカウンタで計測する。カウンタが一周しても正しく計測し、計測は途中でやり直せる | `ControlTask::on_timer`, `ControlTask::reset_timing`, `ControlTask::timing`, `TimingMeter::enter`, `TimingMeter::result` | UT-TASK-03, UT-TASK-04, UT-TASK-05 | ✅ |
+| REQ-TASK-02 | SPEC-TASK-003 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | `ControlTask::lock`, `ControlTask::on_timer`, `ControlTask::reset_timing`, `ControlTask::timing`, `ControlTask::with` | UT-TASK-07 | ✅ |
+| REQ-TASK-02 | SPEC-TASK-004 割り込み禁止区間を出るときは、入る前の状態に戻す。入る前から禁止されていれば、禁止のままにする | `ControlTask::lock` | UT-TASK-06 | ✅ |
+| REQ-TASK-02 | SPEC-TASK-005 アプリケーションを登録するまでは、割り込みが起きても何もしない | `ControlTask::install`, `ControlTask::on_timer`, `ControlTask::with` | UT-TASK-02 | ✅ |
 
 全実装の対応と XDDP 形式のマトリクスは [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` とソースのタグから自動生成している。
 <!-- usdm:spec-trace:rs:end -->
@@ -458,7 +482,7 @@ PWM・ゲートの端子・ADC を模擬に差し替え、書き込まれた値�
 
 ```mermaid
 flowchart LR
-    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（80 件）"] --> D["just cov<br/>（llvm-cov 100%）"] --> E["just wave"] --> F["just docs"]
+    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（87 件）"] --> D["just cov<br/>（llvm-cov 100%）"] --> E["just wave"] --> F["just docs"]
     F --> G["just nostd"] --> I["just stm32"] --> H["just parity"]
     C -.->|失敗| X["CI 失敗 → PR をマージ不可"]
     H -.->|差分あり| X

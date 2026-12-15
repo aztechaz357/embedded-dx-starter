@@ -13,7 +13,7 @@
 本書は、C 言語版と同じ仕様の汎用インバータ模擬ソフトウェアを Rust で実装した `embedded-inverter-blueprint-rs` について、構造と振る舞いを定義する。
 対象は Cargo Workspace の 6 クレートである。
 
-- `inv_app`
+- `inv_app`（制御周期の割り込みを扱う `control_task` を含む。4.3 節）
 - `inv_middleware`
 - `inv_hal`
 - `inv_driver_sim`（PC 用の模擬モータ）
@@ -56,6 +56,8 @@
 | REQ-HW-01 | PC で確かめた制御ロジックで、三相モータを駆動できること | SPEC-HW-001, SPEC-HW-002, SPEC-HW-003, SPEC-HW-004, SPEC-HW-005, SPEC-HW-012 | ✅ 実装済 0.6.0 |
 | REQ-HW-02 | モータの電流を計測できること | SPEC-HW-006, SPEC-HW-007 | ✅ 実装済 0.6.0 |
 | REQ-HW-03 | 異常のときや準備ができていないときに、モータへ電圧を出さないこと | SPEC-HW-008, SPEC-HW-009, SPEC-HW-010, SPEC-HW-011, SPEC-HW-013, SPEC-HW-014 | ✅ 実装済 0.6.0 |
+| REQ-TASK-01 | 制御周期を一定の間隔で動かし、間隔のずれを確かめられること | SPEC-TASK-001, SPEC-TASK-002 | ✅ 実装済 0.7.0 |
+| REQ-TASK-02 | 割り込みとメイン処理が同時にデータを使っても、誤った値で制御しないこと | SPEC-TASK-003, SPEC-TASK-004, SPEC-TASK-005 | ✅ 実装済 0.7.0 |
 
 要求・理由・説明・仕様の全文は [要求仕様書（USDM）](../../../spec/generated/requirements-spec.md)、仕様ごとの実装・検証の対応は [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` から自動生成している。
 <!-- usdm:requirements:end -->
@@ -177,7 +179,45 @@ C 言語版との違い:
 - **デッドタイム**: `stm32g4xx-hal` 0.1.0 は、指定した時間をクロック数に切り捨ててから設定する。端数が出る値では、指定よりわずかに短くなることがあるので、余裕を持たせる。
 - **AD 変換の同期**: `stm32g4xx-hal` 0.1.0 の PWM には、AD 変換を始めるトリガを設定する関数がない。レジスタの操作で設定する必要がある。
 - **過電流保護の速さ**: 遮断の判定は制御周期ごとのソフトウェアだけで行う。短絡のような速い過電流には、ハードウェアの遮断（ブレーキ入力など）が別に必要である。
-- **実機では未確認**: 波形と電流の計測は [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で、割り込みとの共有は [#42](https://github.com/aztechaz357/embedded-dx-starter/issues/42) で扱う。
+- **実機では未確認**: 波形と電流の計測は [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で扱う。
+
+### 4.3 制御周期の割り込みと共有データの保護 `inv_app::control_task`
+
+実機では、制御周期をタイマ割り込みで動かす。`InverterApp` を `critical_section::Mutex<RefCell<…>>` に入れた `ControlTask` を `static` に置き、割り込みとメイン処理で共有する（SPEC-TASK-001〜005）。PC の `sim_inv` は割り込みを使わないため、`InverterApp` を直接使う。
+
+```mermaid
+flowchart LR
+    MAIN["メイン処理<br/>運転・停止・状態の表示"]
+    subgraph CS["割り込み禁止区間の中だけで触る"]
+        TASK["ControlTask<br/>InverterApp ＋ ジッタの計測"]
+        DRV["実機ドライバ<br/>電圧・周波数の指令"]
+        TASK -->|"HAL"| DRV
+    end
+    T["制御周期の割り込み<br/>（優先度: 低）"]
+    P["PWM の更新割り込み<br/>（優先度: 高）"]
+    MAIN -->|"with(…) で start / stop / 状態"| TASK
+    T -->|"on_timer"| TASK
+    P -->|"with(…) で on_pwm_update"| DRV
+```
+
+C 言語版との違い:
+
+| 項目 | C 言語版 | Rust 版 |
+|---|---|---|
+| 排他の忘れ | コンパイルできる。`just tsan` で検査する | コンパイルエラーになる（`static` に置けるのは `Sync` な型だけ） |
+| PWM の更新割り込み | 呼び出し側が `lock` / `unlock` で囲む | ドライバは `ControlTask` の中にあるので、`with` を通さないと触れない |
+| 割り込み禁止の実装 | 関数ポインタで注入する | `critical-section` クレート。実装は実行ファイル側が選ぶ（Cortex-M は `cortex-m` の `critical-section-single-core`） |
+| 起動の順序 | 初期化してから割り込みを許可する | 登録するまで、割り込みは何もしない |
+| 周波数の受け渡し | `app_tick` の中で渡る | `on_timer` の `after_tick` で、同じ割り込み禁止区間の中で渡す |
+
+ボード側のコードの見本は [nucleo_g474.rs](../../crates/04_driver_stm32/examples/nucleo_g474.rs) にある。PWM の更新割り込みの許可（`NVIC::unmask`）は `unsafe` なので、`unsafe_code = "forbid"` のこのリポジトリには含めていない。
+
+使う前に知っておくこと:
+
+- **PWM の更新割り込みも囲む**: ドライバの指令は電圧と周波数の 2 つの値なので、必ず `with` を通して触る。`with` の中から同じ `ControlTask` の関数を呼ぶとパニックになる。
+- **割り込みを待たせる時間**: 制御周期の処理の間は、PWM の更新割り込みも待たされる。待つ時間の目安は `exec_max` で、キャリア周期（10 kHz なら 100 µs）より十分に短いことを実機で確かめる。
+- **割り込みの抜け**: 割り込みを 1 回取りこぼすと、間隔が約 2 倍と計測される。加減速の計算は設定した周期のまま行うので、補正はしない。
+- **実機では未計測**: PC のテストでは割り込みをスレッドで代用した。実機のジッタは [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で計測する。
 
 ## 5. クラス図
 
@@ -582,7 +622,7 @@ xychart-beta
 embedded-inverter-blueprint-rs/
 ├── Cargo.toml                  # Workspace と共通 lint（unsafe_code = forbid, missing_docs = warn）
 ├── crates/
-│   ├── 01_app/         inv_app         src/lib.rs（状態遷移 ＋ FakeHal を使うテスト）
+│   ├── 01_app/         inv_app         src/lib.rs（状態遷移 ＋ FakeHal を使うテスト）, src/control_task.rs（割り込みとの共有）
 │   ├── 02_middleware/  inv_middleware  src/lib.rs
 │   ├── 03_hal/         inv_hal         src/lib.rs
 │   ├── 04_driver_sim/  inv_driver_sim  src/lib.rs
@@ -614,7 +654,6 @@ embedded-inverter-blueprint-rs/
 
 - **ほかのマイコンへの移植**: `inv_driver_stm32` に、そのマイコンの HAL クレートの PWM・端子を渡す。アプリ層は変更しない。
 - **HAL の電圧指令に周波数を加える**: C 言語版と同じ引数にすると `set_frequency` が要らなくなり、渡し忘れもなくなる。`inv_app` と `inv_driver_sim` の変更が必要である。
-- **割り込みとの共有**: 制御周期をタイマ割り込みで回す場合は、`InverterApp` を `critical_section::Mutex<RefCell<…>>` に入れて共有する。所有権のモデルはそのまま使える。
 - **過電流フィルタ**: ミドルウェア層に判定器を追加する。C 言語版と同時に変更し、`just parity` で両者の一致を確かめる。
 
 ## 13. 設計判断の記録
