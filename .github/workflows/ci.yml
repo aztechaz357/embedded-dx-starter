@@ -1,4 +1,5 @@
 # CI: C 版・Rust 版それぞれ フォーマット検査 → 静的解析 → テスト → カバレッジ → 波形 → 設計書（just all）
+#     + C 版の実機ドライバ（STM32G4）のクロスビルド
 #     + C 版と Rust 版のシミュレーション CSV 完全一致チェック
 #     + Rust 版の分岐カバレッジ（nightly）
 #     + 要求・仕様のトレーサビリティ検査（USDM → 実装 → テスト）
@@ -96,6 +97,31 @@ jobs:
           name: waveform
           path: embedded-inverter-blueprint-c/docs/metrics/waveform.png
           if-no-files-found: ignore
+
+  # 実機ドライバ（STM32G4）: app 層とリンクできることを確かめる（単体テストは all ジョブで実行）
+  stm32:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain (arm-none-eabi-gcc)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake make gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+          arm-none-eabi-gcc --version
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install just
+        run: |
+          uv tool install rust-just
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: 実機ドライバのクロスビルド
+        run: just stm32
 
   rust:
     runs-on: ubuntu-24.04

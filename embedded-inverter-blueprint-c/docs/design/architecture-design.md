@@ -11,15 +11,16 @@
 ## 1. 目的と範囲
 
 本書は、汎用インバータの制御ソフトウェアを PC 上で模擬する `embedded-inverter-blueprint-c` の構造と振る舞いを定義する。
-対象は次の 5 つのソフトウェア要素とする。
+対象は次の 6 つのソフトウェア要素とする。
 
 - アプリ層 `app_state`
 - ミドルウェア層 `control_vf`
 - HAL 層 `hal_inverter`
-- ドライバ層 `sim_motor`
+- ドライバ層 `sim_motor`（PC 用の模擬モータ）
+- ドライバ層 `stm32_inverter`（実機 STM32G4。4.2 節）
 - エントリポイント `app_main/main.c`
 
-実機ドライバ（PWM タイマ・A/D 変換）は対象外である。HAL を差し替えて追加できる構造を本書で保証する。
+実機のボードに依存する部分（クロック・ピンの設定、スタートアップ、割り込みの登録）は対象外である。
 
 ## 2. 要求事項
 
@@ -52,6 +53,9 @@
 | REQ-TOOL-03 | ツールの画面から運転を操作できること | SPEC-TOOL-009, SPEC-TOOL-010 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-04 | 観測した波形を残し、後から見直せること | SPEC-TOOL-011, SPEC-TOOL-012 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-05 | 開発者が手元ですぐに使え、品質を保ったまま改良できること | SPEC-TOOL-013, SPEC-TOOL-014 | ✅ 実装済 0.5.0 |
+| REQ-HW-01 | PC で確かめた制御ロジックで、三相モータを駆動できること | SPEC-HW-001, SPEC-HW-002, SPEC-HW-003, SPEC-HW-004, SPEC-HW-005 | ✅ 実装済 0.6.0 |
+| REQ-HW-02 | モータの電流を計測できること | SPEC-HW-006, SPEC-HW-007 | ✅ 実装済 0.6.0 |
+| REQ-HW-03 | 異常のときや準備ができていないときに、モータへ電圧を出さないこと | SPEC-HW-008, SPEC-HW-009, SPEC-HW-010, SPEC-HW-011 | ✅ 実装済 0.6.0 |
 
 要求・理由・説明・仕様の全文は [要求仕様書（USDM）](../../../spec/generated/requirements-spec.md)、仕様ごとの実装・検証の対応は [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` から自動生成している。
 <!-- usdm:requirements:end -->
@@ -85,9 +89,13 @@ flowchart TB
     subgraph L4["04_driver/sim : layer_driver_sim"]
         SIM["sim_motor<br/>RL 一次遅れ模擬モータ"]
     end
+    subgraph L4B["04_driver/stm32 : layer_driver_stm32"]
+        STM["stm32_inverter<br/>TIM1 の PWM・ADC"]
+    end
     APP -->|uses| VF
     APP -->|抽象に依存| HAL
     SIM -.->|実装 sim_motor_as_hal| HAL
+    STM -.->|実装 stm32_inverter_as_hal| HAL
     MAIN -->|links| APP
     MAIN -->|links / HAL を注入| SIM
 ```
@@ -98,6 +106,7 @@ flowchart TB
 | ミドルウェア | `layer_middleware`（STATIC） | なし | 加減速ランプ・V/f 演算・過電流判定（副作用のない純粋ロジック） |
 | HAL | `layer_hal`（INTERFACE） | なし | ハードウェア抽象インタフェースの定義 |
 | ドライバ | `layer_driver_sim`（STATIC） | hal | PC 用の RL 模擬モータ（HAL の実装） |
+| ドライバ | `layer_driver_stm32`（STATIC） | hal | 実機 STM32G4 の PWM・電流計測・ゲート遮断（HAL の実装） |
 | 実行ファイル | `sim_inv` | app, driver | DI とシナリオ実行 |
 
 ### 4.1 DIP（依存性逆転の原則）とは
@@ -115,6 +124,7 @@ flowchart TB
 | `01_app`（`app_state`） | 上位：状態遷移と制御周期の方針 | 抽象 `HalInverter` だけを知る。ドライバのヘッダは include パスに無い |
 | `03_hal`（`HalInverter`） | 抽象：ハードウェアに求める操作（PWM 出力・電流読み出し・ゲート遮断） | なし |
 | `04_driver/sim`（`sim_motor`） | 詳細：PC 用の模擬モータ | 抽象 `HalInverter` を実装する（`sim_motor_as_hal`） |
+| `04_driver/stm32`（`stm32_inverter`） | 詳細：実機の PWM と ADC | 抽象 `HalInverter` を実装する（`stm32_inverter_as_hal`） |
 | `app_main`（`main`） | 組み立て：どの実装を使うかを決める | アプリ層とドライバ層の両方 |
 
 実行時の呼び出しは「app → HAL → driver」の向きだが、ソースコードの依存は driver から HAL へ向く。これが「依存の逆転」である（上の図の点線）。
@@ -124,8 +134,49 @@ flowchart TB
 この構成で得られる効果:
 
 - **テスト容易性**: 単体テストでは、ドライバの代わりに Fake HAL を注入して全分岐を検証できる（テスト設計書 3 章）
-- **移植性**: 実機（STM32）の PWM ドライバを追加しても、アプリ層とミドルウェア層は変更しない（ドライバを足して `main` の注入先を変えるだけ）
+- **移植性**: 実機（STM32）のドライバは、アプリ層とミドルウェア層を変更せずに追加した（4.2 節）。どちらを使うかは `main` の注入先で決まる
 - **保守性**: 依存の向きを CMake のターゲット定義で強制するので、ドライバへの直接依存はコンパイルエラーになる
+
+### 4.2 実機ドライバ `stm32_inverter`
+
+対象は STM32G474（Cortex-M4F、170 MHz）。HAL の 3 つの操作を、次のように周辺回路で実現する（SPEC-HW-001〜011）。
+
+```mermaid
+flowchart LR
+    subgraph CTRL["制御周期（app_tick から）"]
+        SET["set_pwm_voltage"]
+        READ["read_current_a"]
+        OFF["gate_shutdown"]
+    end
+    subgraph ISR["TIM1 更新割り込み（キャリア周期ごと）"]
+        UPD["stm32_inverter_on_pwm_update<br/>位相を進め、三相のデューティ比を計算"]
+    end
+    subgraph HW["周辺回路"]
+        TIM["TIM1<br/>相補 PWM・デッドタイム"]
+        ADC["ADC<br/>U・V 相の電流"]
+    end
+    SET -->|"電圧・周波数の指令"| UPD
+    SET -->|"MOE = 1（遮断中のとき）"| TIM
+    OFF -->|"MOE = 0（その場で遮断）"| TIM
+    UPD -->|"CCR1〜3"| TIM
+    TIM -->|"更新のたびに変換開始（TRGO）"| ADC
+    ADC -->|"直近の計測値"| READ
+```
+
+| 項目 | 設計 | 理由 |
+|---|---|---|
+| 電圧指令の意味 | 線間電圧の実効値 [V] | 汎用インバータの仕様（200 V 級など）と同じ表し方にする |
+| 三相の波形 | 正弦波に、三相の最大と最小の中点を打ち消す零相電圧を加える | 直流電圧を使い切れる（単純な正弦波より 15% 大きい電圧を出せる） |
+| 電流の戻り値 | 三相のうち絶対値が最大の相 | 1 相だけでは 0 A 付近の瞬間に過電流を見落とす。平衡した三相なら、どの瞬間でも振幅の 86.6% 以上になる |
+| 初期化 | 設定と ADC の応答を確かめ、失敗ならゲートを遮断したまま `false` を返す | 電流を測れないまま運転しない |
+| テストのしやすさ | 周辺回路のアドレスと待ち関数を `Stm32InverterPort` で渡す | PC のテストで、レジスタをメモリ上の構造体に差し替えられる |
+
+使う前に知っておくこと:
+
+- **出せる電圧の上限**: 線間電圧の実効値は、直流電圧 × (2 × `max_duty` − 1) ÷ √2 までになる。`max_duty` = 0.95 で 200 V を出すには、直流 315 V 以上が必要である。
+- **過電流保護の速さ**: 遮断の判定はソフトウェア（制御周期ごと）だけで行う。短絡のような速い過電流には間に合わないので、実機では TIM1 のブレーキ入力などハードウェアの遮断も必要である（未実装）。
+- **指令の受け渡し**: 電圧と周波数の指令は、制御周期の処理が書き、更新割り込みが読む。2 つの値が別々の瞬間のものになることがある。保護は [#42](https://github.com/aztechaz357/embedded-dx-starter/issues/42) で行う。
+- **実機では未確認**: レジスタに書く値は PC のテストで確かめたが、波形と電流の計測は [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で確認する。
 
 ## 5. クラス図
 
@@ -549,7 +600,7 @@ embedded-inverter-blueprint-c/
 
 ## 12. 拡張方針
 
-- **実機への移植**: `layers/04_driver/stm32/` などを追加し、`HalInverter` を実装する。アプリ層・ミドルウェア層は変更しない。
+- **ほかのマイコンへの移植**: `layers/04_driver/stm32/` と同じように、ドライバのフォルダを追加して `HalInverter` を実装する。アプリ層・ミドルウェア層は変更しない。
 - **過電流フィルタ（N 回連続で超えたらトリップ）**: ミドルウェア層に判定器を追加し、`app_tick` の判定を差し替える。ゲートを遮断するまでの周期数が変わるため、タイミングチャート 9.2 を更新する。
 
 ## 13. 設計判断の記録

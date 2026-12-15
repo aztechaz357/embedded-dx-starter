@@ -29,6 +29,12 @@ build:
 test: build
     ctest --test-dir build --output-on-failure
 
+# app 層と実機ドライバ（STM32G4）を Cortex-M4F 向けにビルド・リンク（arm-none-eabi-gcc が必要）
+stm32:
+    cmake -S . -B build-stm32 -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake
+    cmake --build build-stm32 -j
+    arm-none-eabi-size build-stm32/bin/stm32_link_check
+
 # カバレッジ有効ビルド → テスト → gcovr で HTML と lcov.info を生成
 cov:
     cmake -S . -B build-cov -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
@@ -47,7 +53,7 @@ fmt-check:
 
 # cppcheck による静的解析（警告があれば失敗）
 lint:
-    {{cppcheck}} --enable=warning,style,performance,portability --error-exitcode=1 --std=c11 --inline-suppr --quiet -I layers/01_app/include -I layers/02_middleware/include -I layers/03_hal/include -I layers/04_driver/sim/include layers/ app_main/
+    {{cppcheck}} --enable=warning,style,performance,portability --error-exitcode=1 --std=c11 --inline-suppr --quiet -I layers/01_app/include -I layers/02_middleware/include -I layers/03_hal/include -I layers/04_driver/sim/include -I layers/04_driver/stm32/include layers/ app_main/
 
 # シミュレーション波形を docs/metrics/waveform.png に出力
 wave: build
@@ -88,4 +94,4 @@ all: fmt-check lint test cov wave docs
 
 # 生成物を削除
 clean:
-    cmake -E rm -rf build build-cov build-docs _site
+    cmake -E rm -rf build build-cov build-stm32 build-docs _site

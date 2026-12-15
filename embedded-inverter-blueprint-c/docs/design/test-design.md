@@ -31,12 +31,14 @@ flowchart LR
     subgraph AT["アーキテクチャテスト"]
         A1["arch.no_stdlib_in_upper_layers<br/>（ctest）"]
         A2["禁止 include の<br/>コンパイルエラー"]
+        A3["実機ドライバの<br/>クロスビルド"]
     end
     subgraph UT["単体テスト（GoogleTest）"]
         U1["test_middleware_vf<br/>14 件"]
         U2["test_app_state<br/>17 件（Fake HAL）"]
         U3["test_sim_options<br/>9 件"]
         U4["test_sim_command<br/>指令 7 件"]
+        U5["test_stm32_inverter<br/>実機ドライバ 14 件（模擬レジスタ）"]
     end
     subgraph ST["シミュレーションテスト"]
         S1["test_sim_scenario<br/>期待値 CSV との比較 6 件"]
@@ -50,12 +52,12 @@ flowchart LR
 |---|---|---|---|
 | 静的検査 | 全ソース | clang-format、cppcheck（`--enable=warning,style,performance,portability`）、`-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror` | ✅ `just fmt-check` / `just lint` / ビルド |
 | アーキテクチャテスト | 層の依存方向 | include パスの伝播制御（CMake）、ctest による標準ヘッダの検査 | ✅ `just test` |
-| 単体テスト | middleware / app / 起動オプション / 指令 | GoogleTest。app は Fake HAL を注入し、driver をリンクしない | ✅ `just test` |
+| 単体テスト | middleware / app / 起動オプション / 指令 / 実機ドライバ | GoogleTest。app は Fake HAL を注入し、driver をリンクしない。実機ドライバは、レジスタをメモリ上の構造体に差し替える | ✅ `just test` |
 | シミュレーションテスト | 4 層の結合 ＋ 模擬モータ | 標準シナリオの CSV を期待値 CSV（`spec/expected/`）と比べ、Rust 版の CSV ともバイト単位で比べる。実時間モードは `sim_inv` を起動して行の到着間隔を測り、標準入力の指令と指令ファイルの反映を確かめる。指令ファイルでも Rust 版と CSV を比べる | ✅ `just test`（期待値との比較・実時間モード）、CI の `rust` ジョブ（`just parity`） |
 
 対象外とするもの:
 
-- HAL の実機ドライバ（未実装）
+- 実機ドライバの、実機での動作（PWM の波形・電流の計測値）。レジスタに書く値は単体テストで確かめ、実機での確認は [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で行う
 - 制御周期の計算時間（PC 上の模擬のため）。実時間モードの出力間隔は 5.5 節で確かめる
 
 ## 3. テスト構成（テストダブル）
@@ -290,6 +292,7 @@ stateDiagram-v2
 |---|---|---|---|---|
 | AT-01 | `arch.no_stdlib_in_upper_layers`（ctest） | `01_app`〜`03_hal` の `*.h`・`*.c` から `#include <...>` を抽出する | `<stdbool.h>` 以外が 0 件 | SPEC-ARCH-003 |
 | AT-02 | 禁止 include（手動の確認手順） | `app_state.c` に `#include "sim_motor.h"` を追加してビルドする | `No such file or directory` でコンパイルエラーになる | SPEC-ARCH-002 |
+| AT-03 | 実機ドライバのクロスビルド（`just stm32`、CI の `stm32` ジョブ） | app 層・middleware 層・実機ドライバを arm-none-eabi-gcc で Cortex-M4F 向けにビルドし、リンクする | 警告 0 でリンクが成功する | SPEC-HW-001 |
 
 ### 5.7 シミュレーションテスト（標準シナリオ）
 
@@ -314,11 +317,36 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 |---|---|---|---|
 | ST-07 | 全 251 行 | Rust 版 `sim_inv` の CSV とバイト単位で一致（`just parity`） | SPEC-SIM-003, SPEC-SIM-004 |
 
+### 5.8 実機ドライバ `test_stm32_inverter`（14 件）
+
+レジスタは、ST 公式ヘッダの構造体をメモリ上に置いて差し替える。ハードウェアが自分で変えるビット（ADC の校正終了など）は、待ち関数の代わりの `FakeDelay` が変える。
+
+<!-- usdm:test-cases:c:UT-STM:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| UT-STM-01 | `DutyMakesCommandedLineVoltage`<br>線間電圧の実効値と相順が指令どおりになる | 1. 直流 300 V、指令 200 V で、位相を 1 度ずつ変えてデューティ比を計算する | ・U-V・V-W・W-U 間の電圧の実効値 = 200 V（誤差 0.1 V 以内）<br>・U-V 間の電圧 = 200√2 × sin(位相 + 30°)、V-W 間はその 120° 遅れ（誤差 0.1 V 以内） | SPEC-HW-002 |
+| UT-STM-02 | `DutyIsLimited`<br>デューティ比は上限・下限を超えない | 1. 直流 300 V、上限 0.95、指令 1000 V で、位相を 1 度ずつ変えてデューティ比を計算する | ・全相が 0.05 以上 0.95 以下で、上限と下限の両方に達する | SPEC-HW-005 |
+| UT-STM-03 | `DeadTimeIsNeverShorterThanRequested`<br>デッドタイムは指定より短くならない | 前提: タイマ 1 GHz（1 ns = 1 クロック）。期待値は、リファレンスマニュアルの DTG の式で逆算する<br>1. 1〜1008 ns を DTG に変換し、クロック数に戻す<br>2. 0 ns と 1009 ns を変換する<br>3. 170 MHz で 1000 ns を変換する | ・手順 1: 戻した値は指定以上で、差は 16 クロック未満<br>・手順 2: false<br>・手順 3: 170 クロック（DTG = 0x95） | SPEC-HW-004 |
+| UT-STM-04 | `PeakCurrentCoversAllPhases`<br>どの瞬間に測っても、電流の計測値は振幅の 86.6% 以上になる | 1. 振幅 10 A の三相電流の U・V 相を、位相を 1 度ずつ変えて渡す | ・絶対値が 8.66 A 以上 10 A 以下（誤差 0.001 A 以内）<br>・三相のうち絶対値が最大の相の値と、符号も含めて一致する | SPEC-HW-007 |
+| UT-STM-05 | `InitConfiguresComplementaryPwm`<br>初期化でタイマが中央揃えの相補 PWM になる | — | ・ARR = 170 MHz ÷ 10 kHz ÷ 2 = 8500、PSC = 0、中央揃え、カウンタ動作中<br>・RCR = 1（山と谷のうち 1 回おき = キャリア 1 周期に 1 回更新）、更新割り込みが有効<br>・CH1〜3 と CH1N〜3N の 6 出力が有効で、PWM モード 1・プリロードあり<br>・DTG = 0x95（1 µs）、OSSI・OSSR = 1（停止中も端子をオフのレベルに保つ） | SPEC-HW-003<br>SPEC-HW-004 |
+| UT-STM-06 | `InitStartsSynchronizedCurrentSampling`<br>ADC が PWM に同期して U・V 相を測る設定になる | — | ・TIM1 は更新イベントを TRGO に出す<br>・インジェクト変換は 2 回、TIM1_TRGO の立ち上がりで開始し、1 番目がチャネル 1、2 番目がチャネル 12<br>・両チャネルのサンプリング時間が設定され、変換を受け付けている<br>・電圧レギュレータの起動を 20 µs 以上待っている | SPEC-HW-006 |
+| UT-STM-07 | `GateStaysOffUntilFirstCommand`<br>最初の電圧指令まではゲートが遮断されている | 1. 初期化し、更新割り込みの処理を 1 回行う<br>2. 電圧指令を出す | ・初期化の途中も含めて手順 1 ではゲートが遮断され、三相のデューティ比は等しい<br>・手順 2 でゲートが有効になる | SPEC-HW-009 |
+| UT-STM-08 | `PwmUpdateAdvancesPhase`<br>指令した周波数で位相が進み、デューティ比がレジスタに出る | 1. 200 V・50 Hz を指令し、0.1 秒分（1000 回）更新割り込みの処理を行う | ・U-V 間の電圧が負から正に変わる回数が 5 回（50 Hz × 0.1 s）<br>・U-V 間の電圧の最大が 200√2 V（誤差 0.5 V 以内）<br>・割り込みの要因（UIF）が消されている | SPEC-HW-002<br>SPEC-HW-003 |
+| UT-STM-09 | `GateShutdownIsImmediateAndHeld`<br>ゲート遮断はその場で効き、次の指令まで続く | 1. 200 V・50 Hz で 100 回更新してから、ゲートを遮断する<br>2. 更新割り込みの処理を行う<br>3. もう一度 200 V・50 Hz を指令し、更新割り込みの処理を行う | ・手順 1 の直後に MOE = 0 になり、デッドタイムと OSSI・OSSR の設定は残る<br>・手順 2 の後も遮断のままで、三相のデューティ比が等しくなる<br>・手順 3 でゲートが有効になり、位相 0 から出力を始める | SPEC-HW-008 |
+| UT-STM-10 | `ReadCurrentConvertsAdcCounts`<br>ADC の値を電流に換算する | 1. (U, V) = (0, 0)、(12, -6)、(3, -14)、(8, 8) A にあたる ADC 値を設定し、電流を読む | ・0、12、-14、-16 A（誤差 0.001 A 以内） | SPEC-HW-007 |
+| UT-STM-11 | `InitRejectsInvalidConfig`<br>設定が範囲外なら初期化に失敗し、ゲートは遮断のまま | 前提: 直前までゲートが有効だった状態（MOE = 1）から始める<br>1. 標準の設定から 1 項目だけを範囲外の値に変えて初期化する | ・すべて false を返し、ゲートは遮断、カウンタは停止のまま | SPEC-HW-010 |
+| UT-STM-12 | `InitFailsWhenAdcDoesNotRespond`<br>ADC が応答しなければ初期化に失敗し、ゲートは遮断のまま | 1. 校正（ADCAL）・有効化（ADEN）・変換（JADSTART）のどれか 1 つに応答しない ADC で初期化する | ・どれも false を返し、ゲートは遮断、カウンタは停止する<br>・待ち時間の合計は 1.1 ms 以内 | SPEC-HW-010 |
+| UT-STM-13 | `InvalidCommandOutputsZeroVoltage`<br>異常な指令では 0 V になる | 1. 200 V・50 Hz で 30 回更新してから、異常な電圧または周波数を指令して 1 回更新する<br>2. 200 V・5000 Hz（上限ちょうど）を指令して 1 回更新する | ・手順 1: 三相のデューティ比が等しい（線間電圧 0 V）<br>・手順 2: 三相のデューティ比が異なる（指令として受け付ける） | SPEC-HW-011 |
+| UT-STM-14 | `WorksWithAppLayer`<br>app 層と組み合わせて、運転・過電流トリップ・遮断ができる | 1. app_start(50 Hz) の後、app_tick を 10 回行う<br>2. 電流を U = 16 A（しきい値 15 A）にして app_tick を 1 回行う | ・手順 1: RUN になり、ゲートが有効<br>・手順 2: FAULT になり、ゲートが遮断 | SPEC-HW-001<br>SPEC-HW-008 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:c:UT-STM:end -->
+
 ## 6. 合格基準
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | ctest 60 件（単体 47 ＋ 標準シナリオ 6 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 60/60 |
+| テスト結果 | ctest 74 件（単体 61 ＋ 標準シナリオ 6 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 74/74 |
 | カバレッジ（app ＋ middleware、gcovr） | 行・関数・分岐すべて 100% | ✅ 行 108/108、関数 20/20、分岐 35/35 |
 | 静的検査 | clang-format の差分 0、cppcheck の指摘 0、コンパイラ警告 0 | ✅ |
 | 仕様の網羅 | 対象の仕様すべてに、実装と検証のトレースがある（`trace.py --check` が CI で成功） | ✅（7 章） |
@@ -368,6 +396,17 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-SIM-03 | SPEC-SIM-006 実時間モードの実行時間を --duration で指定できる。既定は sim_duration_s とし、0 なら quit の指令まで動き続ける | `main` | ST-RT-01, ST-RT-03, UT-OPT-01, UT-OPT-02, UT-OPT-03, UT-OPT-04, UT-OPT-06 | ✅ |
 | REQ-SIM-04 | SPEC-SIM-007 実時間モードでは標準入力から 1 行 1 指令を受け付ける（run <周波数 Hz> / stop / reset / load <抵抗 Ω> / quit）。指令は次の制御周期の始めに反映する。形式の違う指令は無視し、理由を標準エラーに出す | `apply_commands`, `main` | ST-RT-04, ST-RT-06, UT-OPT-08, UT-OPT-09, UT-SCMD-01, UT-SCMD-02, UT-SCMD-03, UT-SCMD-04 | ✅ |
 | REQ-SIM-04 | SPEC-SIM-008 指令の形式と反映のタイミングは C 版と Rust 版で同じとし、同じ指令列に対して同じ CSV を出す | `load_scenario` | ST-RT-05, ST-RT-06, UT-OPT-08, UT-SCMD-01, UT-SCMD-05, UT-SCMD-06, UT-SCMD-07 | ✅ |
+| REQ-HW-01 | SPEC-HW-001 app・middleware・hal を変更せずに、実機ドライバと組み合わせて Cortex-M4F 向けにビルドできる | `CMakeLists.txt`, `stm32_inverter_as_hal` | UT-STM-14, テスト | ✅ |
+| REQ-HW-01 | SPEC-HW-002 指令された線間電圧（実効値）と周波数の三相正弦波（U → V → W の順に 120° ずつ遅れる）を PWM で出力する | `hal_set_pwm_voltage`, `stm32_inverter_on_pwm_update`, `stm32_pwm_calc_duty`, `write_zero_voltage` | UT-STM-01, UT-STM-08 | ✅ |
+| REQ-HW-01 | SPEC-HW-003 中央揃えの相補 PWM とし、設定したキャリア周波数で動かして、デューティ比をキャリア 1 周期に 1 回更新する | `calc_period`, `start_timer`, `stm32_inverter_init`, `stm32_inverter_on_pwm_update` | UT-STM-05, UT-STM-08 | ✅ |
+| REQ-HW-01 | SPEC-HW-004 上下アームの切り替えにデッドタイムを入れる。設定できる値の刻みに合わないときは、指定より長い側に丸める | `start_timer`, `stm32_pwm_calc_dead_time` | UT-STM-03, UT-STM-05 | ✅ |
+| REQ-HW-01 | SPEC-HW-005 デューティ比は 1 − max_duty 以上、max_duty 以下に制限する | `clamp_duty`, `stm32_pwm_calc_duty` | UT-STM-02 | ✅ |
+| REQ-HW-02 | SPEC-HW-006 U・V 相の電流を、キャリア 1 周期に 1 回、PWM に同期して AD 変換する | `start_adc`, `start_timer`, `stm32_inverter_init` | UT-STM-06 | ✅ |
+| REQ-HW-02 | SPEC-HW-007 電流の計測値は、三相（W 相は U・V 相から計算）のうち絶対値が最大の相の電流 [A]（符号付き）とする | `hal_read_current_a`, `stm32_pwm_calc_peak_current` | UT-STM-04, UT-STM-10 | ✅ |
+| REQ-HW-03 | SPEC-HW-008 ゲート遮断の指示を受けたら、その呼び出しの中で全相の上下アームをオフにし、次の電圧指令まで保つ | `hal_gate_shutdown`, `hal_set_pwm_voltage` | UT-STM-09, UT-STM-14 | ✅ |
+| REQ-HW-03 | SPEC-HW-009 初期化が終わっても、最初の電圧指令を受けるまでは全相の上下アームをオフにしておく | `start_timer`, `stm32_inverter_init` | UT-STM-07 | ✅ |
+| REQ-HW-03 | SPEC-HW-010 設定が範囲外のとき、または ADC が 1 ms 以内に応答しないときは初期化を失敗とし、ゲートを遮断したままにする | `is_valid_config`, `start_adc`, `stm32_inverter_init`, `wait_bits` | UT-STM-11, UT-STM-12 | ✅ |
+| REQ-HW-03 | SPEC-HW-011 電圧指令・周波数指令が負・無限大・NaN のとき、または周波数がキャリア周波数の半分を超えるときは、出力を 0 V とする | `hal_set_pwm_voltage` | UT-STM-13 | ✅ |
 
 全実装の対応と XDDP 形式のマトリクスは [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` とソースのタグから自動生成している。
 <!-- usdm:spec-trace:c:end -->
@@ -382,7 +421,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 ```mermaid
 flowchart LR
-    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 60 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"]
+    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 74 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"]
     C -.->|失敗| X["CI 失敗 → PR をマージ不可"]
     D -.->|未達| X
 ```
@@ -391,15 +430,19 @@ flowchart LR
 just all     # fmt-check → lint → test → cov → wave → docs
 just test    # 単体テストとアーキテクチャテストだけを実行
 just cov     # build-cov/html/index.html にカバレッジレポートを出力
+just stm32   # 実機ドライバのクロスビルド（arm-none-eabi-gcc が必要。CI の stm32 ジョブで実行）
 ```
 
 ### テストコードのコメント
 
 各テストには、本書と同じ項目（ケース ID・目的・技法・前提・手順・期待値・検証する仕様）を Doxygen コメント（`@test`）で書いている。
-`just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 59 件のテストが一覧になる。関数・引数・戻り値に Doxygen コメントがないと、`cmake/check_doxygen_warnings.cmake` が `just docs` を失敗させる（CI でも検査する）。
+`just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 73 件のテストが一覧になる。関数・引数・戻り値に Doxygen コメントがないと、`cmake/check_doxygen_warnings.cmake` が `just docs` を失敗させる（CI でも検査する）。
 各テストのページには、そのテストが呼び出す製品コードの関数も表示される（`REFERENCES_RELATION`）。
 GoogleTest の `TEST_F` / `TEST` マクロは、Doxyfile の `PREDEFINED` 設定で通常の関数として解釈させている。
 
 ## 9. 既知の課題と今後の追加候補
 
-現在、登録している項目はない。
+| 内容 | 対応案 |
+|---|---|
+| 実機ドライバのカバレッジを CI で計測していない（手元の計測では分岐 100%） | `just cov` の対象に `layers/04_driver/stm32` を加える |
+| 短絡のような速い過電流を、ハードウェアで遮断する手段がない | TIM1 のブレーキ入力の仕様を決め、ドライバに加える |

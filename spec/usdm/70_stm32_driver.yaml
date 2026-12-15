@@ -1,0 +1,73 @@
+# USDM: 実機ドライバ（STM32G4 の PWM タイマ・ADC）
+group: HW
+title: 実機ドライバ（STM32）
+control_modes: [common]
+summary: >-
+  HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断）をマイコンの周辺回路で実現し、
+  PC で確かめた制御ロジックをそのまま実機で動かす。対象のマイコンは STM32G474（Cortex-M4F）とする。
+
+requirements:
+  - id: REQ-HW-01
+    text: PC で確かめた制御ロジックで、三相モータを駆動できること
+    reason: シミュレーションで検証した結果を、作り直しによる誤りなしに実機へ持ち込むため
+    description: >-
+      HAL の電圧指令は、線間電圧の実効値として扱う。クロックとピンの設定はボードごとに違うので、ドライバには含めない。
+      直流電圧は設定値（固定）とし、計測による補正は行わない。
+    status: implemented
+    since: 0.6.0
+    specs:
+      - id: SPEC-HW-001
+        text: app・middleware・hal を変更せずに、実機ドライバと組み合わせて Cortex-M4F 向けにビルドできる
+        targets: [c]
+        kind: constraint
+        verification:
+          - method: test
+            by: CI の stm32 ジョブで、arm-none-eabi-gcc により app 層と実機ドライバをリンクする（テスト設計書 AT-03）
+            targets: [c]
+      - id: SPEC-HW-002
+        text: 指令された線間電圧（実効値）と周波数の三相正弦波（U → V → W の順に 120° ずつ遅れる）を PWM で出力する
+        targets: [c]
+      - id: SPEC-HW-003
+        text: 中央揃えの相補 PWM とし、設定したキャリア周波数で動かして、デューティ比をキャリア 1 周期に 1 回更新する
+        targets: [c]
+      - id: SPEC-HW-004
+        text: 上下アームの切り替えにデッドタイムを入れる。設定できる値の刻みに合わないときは、指定より長い側に丸める
+        targets: [c]
+      - id: SPEC-HW-005
+        text: デューティ比は 1 − max_duty 以上、max_duty 以下に制限する
+        targets: [c]
+        note: 上アームの駆動電源（ブートストラップ）を充電する時間を確保するため。出せる線間電圧の実効値は、直流電圧 × (2 × max_duty − 1) ÷ √2 までになる（0.95 で 200 V を出すには、直流 315 V 以上が必要）
+
+  - id: REQ-HW-02
+    text: モータの電流を計測できること
+    reason: 過電流保護の判定に使うため
+    status: implemented
+    since: 0.6.0
+    specs:
+      - id: SPEC-HW-006
+        text: U・V 相の電流を、キャリア 1 周期に 1 回、PWM に同期して AD 変換する
+        targets: [c]
+        note: 中央揃え PWM の山または谷で測ると、スイッチングのノイズを避け、リップルの平均に近い値が得られる
+      - id: SPEC-HW-007
+        text: 電流の計測値は、三相（W 相は U・V 相から計算）のうち絶対値が最大の相の電流 [A]（符号付き）とする
+        targets: [c]
+        note: 1 相だけを見ると 0 A 付近の瞬間に過電流を見落とすため
+
+  - id: REQ-HW-03
+    text: 異常のときや準備ができていないときに、モータへ電圧を出さないこと
+    reason: 意図しない通電は、モータやパワー素子の破損と人への危険につながるため
+    status: implemented
+    since: 0.6.0
+    specs:
+      - id: SPEC-HW-008
+        text: ゲート遮断の指示を受けたら、その呼び出しの中で全相の上下アームをオフにし、次の電圧指令まで保つ
+        targets: [c]
+      - id: SPEC-HW-009
+        text: 初期化が終わっても、最初の電圧指令を受けるまでは全相の上下アームをオフにしておく
+        targets: [c]
+      - id: SPEC-HW-010
+        text: 設定が範囲外のとき、または ADC が 1 ms 以内に応答しないときは初期化を失敗とし、ゲートを遮断したままにする
+        targets: [c]
+      - id: SPEC-HW-011
+        text: 電圧指令・周波数指令が負・無限大・NaN のとき、または周波数がキャリア周波数の半分を超えるときは、出力を 0 V とする
+        targets: [c]
