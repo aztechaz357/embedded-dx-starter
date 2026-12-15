@@ -132,7 +132,7 @@ sequenceDiagram
 
 | 対象 | 同値クラス | 代表値 / 境界値 | ケース |
 |---|---|---|---|
-| 過電流判定 `\|I\| > 15` | 負の過電流 / 正常 / 正の過電流 | −15.1、**−15.0**、−14.9、14.9、**15.0**、15.1 | UT-MW-12〜14 |
+| 過電流判定 `\|I\| > 15` | 負の過電流 / 正常 / 正の過電流 | −15.1、**−15.0**、−14.9、14.9、**15.0**、15.1（app 層は **15.0**、15.01） | UT-MW-12〜14、UT-APP-17 |
 | 電圧クリップ | 負の周波数 / 比例領域 / 上限超え | −10 Hz → 0 V、25 Hz → 100 V、**50 Hz → 200 V**、80 Hz → 200 V | UT-MW-09〜11 |
 | ランプ（加速） | 残差 > 1 周期の幅 / 残差 < 1 周期の幅 | 目標 50 Hz（0.5 ずつ）/ 目標 0.3 Hz（0.3 で止まる） | UT-MW-02、03 |
 | ランプ（減速） | 残差 > 1 周期の幅 / 残差 < 1 周期の幅 | 10 → 9.5 Hz / 0.2 → 0 Hz | UT-MW-05、06 |
@@ -149,10 +149,10 @@ stateDiagram-v2
     [*] --> STOP
     STOP --> STOP : T0 指令なし（UT-APP-02, 15, 16）
     STOP --> RUN : T1 run_cmd（UT-APP-03, 07, 12, 15）
-    RUN --> RUN : T2 ランプ・V/f（UT-APP-04, 06, 13）
+    RUN --> RUN : T2 ランプ・V/f（UT-APP-04, 06, 13, 17）
     RUN --> STOP : T3 0 Hz 到達（UT-APP-06, 07）
     STOP --> FAULT : T4 過電流（UT-APP-10, 11, 12）
-    RUN --> FAULT : T5 過電流（UT-APP-08, 09）
+    RUN --> FAULT : T5 過電流（UT-APP-08, 09, 17）
     FAULT --> FAULT : T6 出力停止維持（UT-APP-11）
     FAULT --> STOP : T7 reset_fault（UT-APP-12）
 ```
@@ -176,7 +176,7 @@ stateDiagram-v2
 | **→ 遷移** | FAULT | なし | なし | RUN | なし | なし | STOP |
 | **→ `gate_shutdown`** | ✔ | | | | | | ✔ |
 | **→ `set_pwm_voltage`** | | | | ✔ | ✔ | ✔ | |
-| ケース | UT-APP-08〜10 | UT-APP-11 | UT-APP-02、15、16 | UT-APP-03、15 | UT-APP-04 | UT-APP-06（減速中） | UT-APP-06（停止） |
+| ケース | UT-APP-08〜10、17 | UT-APP-11 | UT-APP-02、15、16 | UT-APP-03、15 | UT-APP-04、17 | UT-APP-06（減速中） | UT-APP-06（停止） |
 
 ## 5. テストケース
 
@@ -205,7 +205,7 @@ stateDiagram-v2
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-MW:end -->
 
-### 5.2 アプリ層 `test_app_state`（16 件）
+### 5.2 アプリ層 `test_app_state`（17 件）
 
 <!-- usdm:test-cases:c:UT-APP:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -226,6 +226,7 @@ stateDiagram-v2
 | UT-APP-14 | `ReturnsReadableNames`<br>状態名は CSV・ログ用の文字列を返す | 1. app_state_name を STOP、RUN、FAULT、範囲外の値（99）で呼ぶ | ・"STOP"、"RUN"、"FAULT"、"UNKNOWN" | SPEC-CMD-008<br>SPEC-CMD-009 |
 | UT-APP-15 | `ResetFaultIsIgnoredInStop`<br>STOP 中の異常リセットは何もしない | 前提: STOP、電流 0 A、運転指令なし<br>1. app_reset_fault して 5 周期進める<br>2. app_start(50 Hz) の直後（まだ STOP）に app_reset_fault して 1 周期進める | ・手順 1 の後: 状態 = STOP のまま、周波数 = 0.0 Hz、電圧 = 0.0 V、set_pwm_voltage と gate_shutdown の呼び出し 0 回<br>・手順 2 の後: 状態 = RUN、周波数 = 0.5 Hz（運転指令が残っている） | SPEC-PROT-008 |
 | UT-APP-16 | `StopIsIgnoredInStop`<br>STOP 中の停止指令は何もしない | 前提: STOP、電流 0 A、運転指令なし<br>1. app_stop<br>2. 5 周期進める | ・状態 = STOP のまま<br>・周波数 = 0.0 Hz、電圧 = 0.0 V<br>・set_pwm_voltage と gate_shutdown の呼び出し 0 回 | SPEC-CMD-004 |
+| UT-APP-17 | `CurrentAtThresholdDoesNotTripInRun`<br>しきい値ちょうど（15.0 A）では運転を続け、少し超えるとトリップする | 前提: app_start(50 Hz) して 1 周期進めた RUN、電流 0 A<br>1. Fake の電流を 15.0 A にして 5 周期進める<br>2. Fake の電流を 15.01 A にして 1 周期進める | ・手順 1 の後: 状態 = RUN のまま、gate_shutdown の呼び出し 0 回、set_pwm_voltage は毎周期呼ばれる（計 6 回）<br>・手順 2 の後: 状態 = FAULT、gate_shutdown の呼び出し 1 回、set_pwm_voltage の呼び出しは増えない | SPEC-PROT-002 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-APP:end -->
@@ -306,7 +307,7 @@ stateDiagram-v2
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | ctest 53 件（単体 46 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 53/53 |
+| テスト結果 | ctest 54 件（単体 47 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 54/54 |
 | カバレッジ（app ＋ middleware、gcovr） | 行・関数・分岐すべて 100% | ✅ 行 108/108、関数 20/20、分岐 35/35 |
 | 静的検査 | clang-format の差分 0、cppcheck の指摘 0、コンパイラ警告 0 | ✅ |
 | 仕様の網羅 | 対象の仕様すべてに、実装と検証のトレースがある（`trace.py --check` が CI で成功） | ✅（7 章） |
@@ -338,7 +339,7 @@ stateDiagram-v2
 | REQ-VF-02 | SPEC-VF-007 加減速の結果が目標を行き過ぎる場合は、出力周波数を目標周波数に一致させる | `vf_ramp_step` | UT-MW-03, UT-MW-04, UT-MW-06 | ✅ |
 | REQ-VF-02 | SPEC-VF-008 出力周波数が目標と一致しているときは出力周波数を変えない | `vf_ramp_step` | UT-MW-07 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-001 出力電流を制御周期ごとに（状態によらず）計測する | `app_tick` | UT-APP-05 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-002 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | `vf_is_overcurrent` | UT-APP-09, UT-MW-12, UT-MW-13, UT-MW-14 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-002 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | `vf_is_overcurrent` | UT-APP-09, UT-APP-17, UT-MW-12, UT-MW-13, UT-MW-14 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流を検出した制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `app_shutdown_output`, `app_tick` | UT-APP-08, UT-APP-09, UT-APP-10 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流を検出した制御周期には PWM 出力を指令しない | `app_tick` | UT-APP-08 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `app_tick`, `vf_reset` | UT-APP-08, UT-MW-08 | ✅ |
@@ -370,7 +371,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 53 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"]
+    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 54 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"]
     C -.->|失敗| X["CI 失敗 → PR をマージ不可"]
     D -.->|未達| X
 ```
@@ -384,7 +385,7 @@ just cov     # build-cov/html/index.html にカバレッジレポートを出力
 ### テストコードのコメント
 
 各テストには、本書と同じ項目（ケース ID・目的・技法・前提・手順・期待値・検証する仕様）を Doxygen コメント（`@test`）で書いている。
-`just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 52 件のテストが一覧になる。関数・引数・戻り値に Doxygen コメントがないと、`cmake/check_doxygen_warnings.cmake` が `just docs` を失敗させる（CI でも検査する）。
+`just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 53 件のテストが一覧になる。関数・引数・戻り値に Doxygen コメントがないと、`cmake/check_doxygen_warnings.cmake` が `just docs` を失敗させる（CI でも検査する）。
 各テストのページには、そのテストが呼び出す製品コードの関数も表示される（`REFERENCES_RELATION`）。
 GoogleTest の `TEST_F` / `TEST` マクロは、Doxyfile の `PREDEFINED` 設定で通常の関数として解釈させている。
 
@@ -392,5 +393,4 @@ GoogleTest の `TEST_F` / `TEST` マクロは、Doxyfile の `PREDEFINED` 設定
 
 | 内容 | 対応案 |
 |---|---|
-| app 層でしきい値ちょうど（15.0 A）の電流を確かめるケースがない（middleware では UT-MW-14 で確認済み） | Rust 版の `current_at_threshold_does_not_trip` に相当するケースを追加する |
 | シミュレーションテストの ST-01〜06 は、CSV と波形を目で確認している | 期待値を書いた CSV を用意し、ctest で比較して自動化する |

@@ -1,6 +1,6 @@
 /**
  * @file test_app_state.cpp
- * @brief アプリ層（app_state）の単体テスト（UT-APP-01〜16）
+ * @brief アプリ層（app_state）の単体テスト（UT-APP-01〜17）
  *
  * @par テスト対象
  * app_state.h の状態遷移（STOP / RUN / FAULT）と制御周期処理 app_tick。
@@ -547,6 +547,42 @@ TEST_F(AppStateTest, StopIsIgnoredInStop)
     EXPECT_FLOAT_EQ(app_get_voltage_v(&app_), 0.0f);
     EXPECT_EQ(fake_.pwm_calls, 0);
     EXPECT_EQ(fake_.shutdown_calls, 0);
+}
+
+// ---- 過電流の境界値 ----
+
+/**
+ * @test UT-APP-17 しきい値ちょうど（15.0 A）では運転を続け、少し超えるとトリップする
+ * @par 目的
+ * 判定が「>」であることをアプリ層の結合でも確認し、運転中にしきい値ちょうどで誤トリップしないことを確かめる。
+ * @verifies SPEC-PROT-002
+ * @par 技法
+ * 境界値分析（しきい値ちょうど / わずかに超える値）・状態遷移テスト（T2: RUN → RUN、T5: RUN → FAULT）
+ * @pre app_start(50 Hz) して 1 周期進めた RUN、電流 0 A
+ * @par 手順
+ * -# Fake の電流を 15.0 A にして 5 周期進める
+ * -# Fake の電流を 15.01 A にして 1 周期進める
+ * @par 期待値
+ * - 手順 1 の後: 状態 = RUN のまま、gate_shutdown の呼び出し 0 回、set_pwm_voltage は毎周期呼ばれる（計 6 回）
+ * - 手順 2 の後: 状態 = FAULT、gate_shutdown の呼び出し 1 回、set_pwm_voltage の呼び出しは増えない
+ */
+TEST_F(AppStateTest, CurrentAtThresholdDoesNotTripInRun)
+{
+    app_start(&app_, 50.0f);
+    Tick(1);
+    ASSERT_EQ(app_get_state(&app_), INV_STATE_RUN);
+
+    fake_.current_a = 15.0f;
+    Tick(5);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_RUN);
+    EXPECT_EQ(fake_.shutdown_calls, 0);
+    EXPECT_EQ(fake_.pwm_calls, 6);
+
+    fake_.current_a = 15.01f;
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+    EXPECT_EQ(fake_.shutdown_calls, 1);
+    EXPECT_EQ(fake_.pwm_calls, 6);
 }
 
 }  // namespace
