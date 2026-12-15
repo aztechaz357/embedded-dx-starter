@@ -34,7 +34,7 @@ flowchart LR
     end
     subgraph UT["単体テスト（GoogleTest）"]
         U1["test_middleware_vf<br/>14 件"]
-        U2["test_app_state<br/>14 件（Fake HAL）"]
+        U2["test_app_state<br/>16 件（Fake HAL）"]
         U3["test_sim_options<br/>9 件"]
         U4["test_sim_command<br/>指令 7 件"]
     end
@@ -147,8 +147,8 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> STOP
-    STOP --> STOP : T0 指令なし（UT-APP-02）
-    STOP --> RUN : T1 run_cmd（UT-APP-03, 07, 12）
+    STOP --> STOP : T0 指令なし（UT-APP-02, 15, 16）
+    STOP --> RUN : T1 run_cmd（UT-APP-03, 07, 12, 15）
     RUN --> RUN : T2 ランプ・V/f（UT-APP-04, 06, 13）
     RUN --> STOP : T3 0 Hz 到達（UT-APP-06, 07）
     STOP --> FAULT : T4 過電流（UT-APP-10, 11, 12）
@@ -162,7 +162,8 @@ stateDiagram-v2
 | T0〜T7 | 上の図のすべての遷移 | 図中の ID | ✅ すべて網羅 |
 | 無効 | FAULT 中の `app_start` | UT-APP-11 | ✅ |
 | 無効 | RUN 中の `app_reset_fault` | UT-APP-13 | ✅ |
-| 無効 | STOP 中の `app_reset_fault` / `app_stop` | — | ⚠ 個別のケースはない（分岐は UT-APP-13 で網羅済み）。今後追加を検討する |
+| 無効 | STOP 中の `app_reset_fault` | UT-APP-15 | ✅ |
+| 無効 | STOP 中の `app_stop` | UT-APP-16 | ✅ |
 
 ### 4.3 デシジョンテーブル（`app_tick`）
 
@@ -175,7 +176,7 @@ stateDiagram-v2
 | **→ 遷移** | FAULT | なし | なし | RUN | なし | なし | STOP |
 | **→ `gate_shutdown`** | ✔ | | | | | | ✔ |
 | **→ `set_pwm_voltage`** | | | | ✔ | ✔ | ✔ | |
-| ケース | UT-APP-08〜10 | UT-APP-11 | UT-APP-02 | UT-APP-03 | UT-APP-04 | UT-APP-06（減速中） | UT-APP-06（停止） |
+| ケース | UT-APP-08〜10 | UT-APP-11 | UT-APP-02、15、16 | UT-APP-03、15 | UT-APP-04 | UT-APP-06（減速中） | UT-APP-06（停止） |
 
 ## 5. テストケース
 
@@ -204,7 +205,7 @@ stateDiagram-v2
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-MW:end -->
 
-### 5.2 アプリ層 `test_app_state`（14 件）
+### 5.2 アプリ層 `test_app_state`（16 件）
 
 <!-- usdm:test-cases:c:UT-APP:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -223,6 +224,8 @@ stateDiagram-v2
 | UT-APP-12 | `ResetFaultReturnsToStop`<br>異常リセットで STOP に戻り、再び運転できる | 前提: 電流 20 A で 1 周期進めて FAULT、その後電流を 0 A に戻す<br>1. app_reset_fault<br>2. app_start(50 Hz) して 1 周期 | ・手順 1 の後: 状態 = STOP<br>・手順 2 の後: 状態 = RUN、周波数 = 0.5 Hz（0 Hz から再加速） | SPEC-PROT-008 |
 | UT-APP-13 | `ResetFaultIsIgnoredWhenNotFaulted`<br>FAULT 以外での異常リセットは何もしない | 前提: app_start(50 Hz) で 10 周期運転（5 Hz）<br>1. app_reset_fault | ・状態 = RUN のまま<br>・周波数 = 5.0 Hz のまま（ランプがリセットされない） | SPEC-PROT-008 |
 | UT-APP-14 | `ReturnsReadableNames`<br>状態名は CSV・ログ用の文字列を返す | 1. app_state_name を STOP、RUN、FAULT、範囲外の値（99）で呼ぶ | ・"STOP"、"RUN"、"FAULT"、"UNKNOWN" | SPEC-CMD-008<br>SPEC-CMD-009 |
+| UT-APP-15 | `ResetFaultIsIgnoredInStop`<br>STOP 中の異常リセットは何もしない | 前提: STOP、電流 0 A、運転指令なし<br>1. app_reset_fault して 5 周期進める<br>2. app_start(50 Hz) の直後（まだ STOP）に app_reset_fault して 1 周期進める | ・手順 1 の後: 状態 = STOP のまま、周波数 = 0.0 Hz、電圧 = 0.0 V、set_pwm_voltage と gate_shutdown の呼び出し 0 回<br>・手順 2 の後: 状態 = RUN、周波数 = 0.5 Hz（運転指令が残っている） | SPEC-PROT-008 |
+| UT-APP-16 | `StopIsIgnoredInStop`<br>STOP 中の停止指令は何もしない | 前提: STOP、電流 0 A、運転指令なし<br>1. app_stop<br>2. 5 周期進める | ・状態 = STOP のまま<br>・周波数 = 0.0 Hz、電圧 = 0.0 V<br>・set_pwm_voltage と gate_shutdown の呼び出し 0 回 | SPEC-CMD-004 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-APP:end -->
@@ -303,7 +306,7 @@ stateDiagram-v2
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | ctest 51 件（単体 44 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 51/51 |
+| テスト結果 | ctest 53 件（単体 46 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 53/53 |
 | カバレッジ（app ＋ middleware、gcovr） | 行・関数・分岐すべて 100% | ✅ 行 108/108、関数 20/20、分岐 35/35 |
 | 静的検査 | clang-format の差分 0、cppcheck の指摘 0、コンパイラ警告 0 | ✅ |
 | 仕様の網羅 | 対象の仕様すべてに、実装と検証のトレースがある（`trace.py --check` が CI で成功） | ✅（7 章） |
@@ -320,7 +323,7 @@ stateDiagram-v2
 | REQ-CMD-01-01 | SPEC-CMD-001 起動直後の状態は STOP とし、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V とする | `app_init`, `vf_init` | UT-APP-01, UT-MW-01 | ✅ |
 | REQ-CMD-01-01 | SPEC-CMD-002 STOP 中に運転指令（目標周波数）を受けたら、次の制御周期で RUN に遷移する | `app_start`, `app_tick`, `vf_set_target` | UT-APP-03, UT-APP-07 | ✅ |
 | REQ-CMD-01-01 | SPEC-CMD-003 STOP から RUN に遷移した制御周期のうちに、加減速ランプの計算と出力指令まで実行する | `app_handle_run`, `app_tick` | UT-APP-03 | ✅ |
-| REQ-CMD-01-01 | SPEC-CMD-004 運転指令がない間は STOP を維持し、PWM 出力を指令しない | `app_tick` | UT-APP-02 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-004 運転指令がない間は STOP を維持し、PWM 出力を指令しない | `app_tick` | UT-APP-02, UT-APP-16 | ✅ |
 | REQ-CMD-01-02 | SPEC-CMD-005 停止指令を受けたら目標周波数を 0 Hz とし、RUN のまま減速する | `app_stop`, `vf_set_target` | UT-APP-06 | ✅ |
 | REQ-CMD-01-02 | SPEC-CMD-006 停止指令後に出力周波数が 0 Hz 以下になった制御周期で STOP に遷移し、ゲートを遮断して出力電圧を 0 V とする | `app_handle_run`, `app_shutdown_output` | UT-APP-06, UT-APP-07 | ✅ |
 | REQ-CMD-02 | SPEC-CMD-007 状態・出力周波数 [Hz]・出力電圧指令 [V]・直近の計測電流 [A] を取得できる | `app_get_current_a`, `app_get_freq_hz`, `app_get_state`, `app_get_voltage_v`, `vf_get_freq_hz` | UT-APP-03, UT-APP-05 | ✅ |
@@ -341,7 +344,7 @@ stateDiagram-v2
 | REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `app_tick`, `vf_reset` | UT-APP-08, UT-MW-08 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `app_start` | UT-APP-11 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `app_tick` | UT-APP-11 | ✅ |
-| REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `app_reset_fault` | UT-APP-12, UT-APP-13 | ✅ |
+| REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `app_reset_fault` | UT-APP-12, UT-APP-13, UT-APP-15 | ✅ |
 | REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断）経由に限る | `HalInverter`, `sim_motor_as_hal` | テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-002 層の依存方向を app → middleware、app → hal、driver → hal に限り、違反はビルドエラーにする | `CMakeLists.txt` | レビュー・確認 | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-003 上位 3 層（app・middleware・hal）は OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std） | — | check_layer_includes.cmake | ✅ |
@@ -367,7 +370,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 51 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"]
+    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 53 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"]
     C -.->|失敗| X["CI 失敗 → PR をマージ不可"]
     D -.->|未達| X
 ```
@@ -381,7 +384,7 @@ just cov     # build-cov/html/index.html にカバレッジレポートを出力
 ### テストコードのコメント
 
 各テストには、本書と同じ項目（ケース ID・目的・技法・前提・手順・期待値・検証する仕様）を Doxygen コメント（`@test`）で書いている。
-`just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 50 件のテストが一覧になる。関数・引数・戻り値に Doxygen コメントがないと、`cmake/check_doxygen_warnings.cmake` が `just docs` を失敗させる（CI でも検査する）。
+`just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 52 件のテストが一覧になる。関数・引数・戻り値に Doxygen コメントがないと、`cmake/check_doxygen_warnings.cmake` が `just docs` を失敗させる（CI でも検査する）。
 各テストのページには、そのテストが呼び出す製品コードの関数も表示される（`REFERENCES_RELATION`）。
 GoogleTest の `TEST_F` / `TEST` マクロは、Doxyfile の `PREDEFINED` 設定で通常の関数として解釈させている。
 
@@ -389,6 +392,5 @@ GoogleTest の `TEST_F` / `TEST` マクロは、Doxyfile の `PREDEFINED` 設定
 
 | 内容 | 対応案 |
 |---|---|
-| STOP 中の `app_reset_fault` / `app_stop` を確かめる個別のケースがない | UT-APP-15、16 として追加する |
 | app 層でしきい値ちょうど（15.0 A）の電流を確かめるケースがない（middleware では UT-MW-14 で確認済み） | Rust 版の `current_at_threshold_does_not_trip` に相当するケースを追加する |
 | シミュレーションテストの ST-01〜06 は、CSV と波形を目で確認している | 期待値を書いた CSV を用意し、ctest で比較して自動化する |

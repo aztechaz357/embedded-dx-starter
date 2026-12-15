@@ -261,7 +261,7 @@ impl<H: HalInverter> InverterApp<H> {
 
 #[cfg(test)]
 mod tests {
-    //! アプリ層の単体テスト（UT-APP-01〜15）
+    //! アプリ層の単体テスト（UT-APP-01〜17）
     //!
     //! - テスト構成: 実ドライバの代わりに [`FakeHal`] を注入し、HAL の呼び出し回数と最後の引数まで検証する
     //! - 共通の前提: 標準パラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s、開始時は `Stop`・電流 0 A
@@ -678,5 +678,61 @@ mod tests {
         assert_eq!(InverterState::Stop.as_str(), "STOP");
         assert_eq!(InverterState::Run.as_str(), "RUN");
         assert_eq!(InverterState::Fault.as_str(), "FAULT");
+    }
+
+    // ---- Stop 中の無効な指令 ----
+    /// UT-APP-16 Stop 中の異常リセットは何もしない
+    ///
+    /// - **目的**: 停止中に異常リセットを呼んでも状態・出力が変わらず、受け付け済みの運転指令も取り消されないことを確認する（C 言語版 UT-APP-15 と同じケース）。
+    /// - **技法**: 状態遷移テスト（無効遷移: Stop 中の `reset_fault`）・デシジョンテーブル R3、R4
+    /// - **前提**: Stop、電流 0 A、運転指令なし
+    /// - **手順**:
+    ///   1. `reset_fault()` して 5 周期進める
+    ///   2. `start(50.0)` の直後（まだ Stop）に `reset_fault()` して 1 周期進める
+    /// - **期待値**:
+    ///   - 手順 1 の後: `Stop` のまま、`freq_hz()` = 0.0 Hz、`voltage_v()` = 0.0 V、`pwm_calls` = 0、`shutdown_calls` = 0
+    ///   - 手順 2 の後: `Run`、0.5 Hz（運転指令が残っている）
+    /// - **Verifies**: SPEC-PROT-008
+    #[test]
+    fn reset_fault_is_ignored_in_stop() {
+        let mut a = app();
+        a.reset_fault();
+        tick(&mut a, 5);
+        assert_eq!(a.state(), InverterState::Stop);
+        assert_close(a.freq_hz(), 0.0);
+        assert_close(a.voltage_v(), 0.0);
+        assert_eq!(a.hal().pwm_calls, 0);
+        assert_eq!(a.hal().shutdown_calls, 0);
+
+        a.start(50.0);
+        a.reset_fault();
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Run);
+        assert_close(a.freq_hz(), 0.5);
+    }
+
+    /// UT-APP-17 Stop 中の停止指令は何もしない
+    ///
+    /// - **目的**: 停止中に停止指令を与えても Stop を維持し、PWM 出力もゲート遮断も指令しないことを確認する（C 言語版 UT-APP-16 と同じケース）。
+    /// - **技法**: 状態遷移テスト（無効遷移: Stop 中の `stop`）・デシジョンテーブル R3
+    /// - **前提**: Stop、電流 0 A、運転指令なし
+    /// - **手順**:
+    ///   1. `stop()`
+    ///   2. 5 周期進める
+    /// - **期待値**:
+    ///   - `state()` = `Stop` のまま
+    ///   - `freq_hz()` = 0.0 Hz、`voltage_v()` = 0.0 V
+    ///   - `pwm_calls` = 0、`shutdown_calls` = 0
+    /// - **Verifies**: SPEC-CMD-004
+    #[test]
+    fn stop_is_ignored_in_stop() {
+        let mut a = app();
+        a.stop();
+        tick(&mut a, 5);
+        assert_eq!(a.state(), InverterState::Stop);
+        assert_close(a.freq_hz(), 0.0);
+        assert_close(a.voltage_v(), 0.0);
+        assert_eq!(a.hal().pwm_calls, 0);
+        assert_eq!(a.hal().shutdown_calls, 0);
     }
 }

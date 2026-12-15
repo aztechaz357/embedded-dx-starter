@@ -28,7 +28,7 @@ flowchart LR
     end
     subgraph UT["単体テスト（#[test]）"]
         U1["inv_middleware<br/>14 件"]
-        U2["inv_app<br/>15 件（FakeHal）"]
+        U2["inv_app<br/>17 件（FakeHal）"]
         U3["inv_driver_sim<br/>3 件"]
         U4["app_main::options<br/>9 件"]
         U5["app_main::command<br/>指令 7 件"]
@@ -131,8 +131,8 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> Stop
-    Stop --> Stop : T0 指令なし・15.0 A ちょうど（UT-APP-02, 11）
-    Stop --> Run : T1 run_cmd（UT-APP-03, 07, 13）
+    Stop --> Stop : T0 指令なし・15.0 A ちょうど（UT-APP-02, 11, 16, 17）
+    Stop --> Run : T1 run_cmd（UT-APP-03, 07, 13, 16）
     Run --> Run : T2 ランプ・V/f（UT-APP-04, 06, 14）
     Run --> Stop : T3 0 Hz 到達（UT-APP-06, 07）
     Stop --> Fault : T4 過電流（UT-APP-10, 12, 13）
@@ -146,7 +146,8 @@ stateDiagram-v2
 | T0〜T7 | 上の図のすべての遷移 | 図中の ID | ✅ すべて網羅 |
 | 無効 | Fault 中の `start()` | UT-APP-12 | ✅ |
 | 無効 | Run 中の `reset_fault()` | UT-APP-14 | ✅ |
-| 無効 | Stop 中の `reset_fault()` / `stop()` | — | ⚠ 個別のケースはない（分岐は UT-APP-14 で網羅済み）。今後追加を検討する |
+| 無効 | Stop 中の `reset_fault()` | UT-APP-16 | ✅ |
+| 無効 | Stop 中の `stop()` | UT-APP-17 | ✅ |
 | 範囲外の状態値 | C 言語版の `"UNKNOWN"` に相当 | — | 対象外。`enum` と網羅的な `match` により、範囲外の値は型として存在しない |
 
 ### 4.3 デシジョンテーブル（`InverterApp::tick`）
@@ -160,7 +161,7 @@ stateDiagram-v2
 | **→ 遷移** | Fault | なし | なし | Run | なし | なし | Stop |
 | **→ `gate_shutdown`** | ✔ | | | | | | ✔ |
 | **→ `set_pwm_voltage`** | | | | ✔ | ✔ | ✔ | |
-| ケース | UT-APP-08〜10 | UT-APP-12 | UT-APP-02、11 | UT-APP-03 | UT-APP-04 | UT-APP-06（減速中） | UT-APP-06（停止） |
+| ケース | UT-APP-08〜10 | UT-APP-12 | UT-APP-02、11、16、17 | UT-APP-03、16 | UT-APP-04 | UT-APP-06（減速中） | UT-APP-06（停止） |
 
 ## 5. テストケース
 
@@ -189,7 +190,7 @@ stateDiagram-v2
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-MW:end -->
 
-### 5.2 アプリ層 `inv_app::tests`（15 件）
+### 5.2 アプリ層 `inv_app::tests`（17 件）
 
 <!-- usdm:test-cases:rs:UT-APP:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -209,6 +210,8 @@ stateDiagram-v2
 | UT-APP-13 | `reset_fault_returns_to_stop`<br>異常リセットで Stop に戻り、再び運転できる | 前提: 電流 20 A で 1 周期進めて Fault、その後電流を 0 A に戻す<br>1. `reset_fault()`<br>2. `start(50.0)` して 1 周期 | ・手順 1 の後: `Stop`<br>・手順 2 の後: `Run`、0.5 Hz（0 Hz から再加速） | SPEC-PROT-008 |
 | UT-APP-14 | `reset_fault_is_ignored_when_not_faulted`<br>Fault 以外での異常リセットは何もしない | 前提: `start(50.0)` で 10 周期運転（5 Hz）<br>1. `reset_fault()` | ・`state()` = `Run` のまま<br>・`freq_hz()` = 5.0 Hz のまま（ランプがリセットされない） | SPEC-PROT-008 |
 | UT-APP-15 | `state_names_match_c_version`<br>状態名は C 言語版と同じ表記 | 1. `as_str()` を `Stop`、`Run`、`Fault` で呼ぶ | ・`"STOP"`、`"RUN"`、`"FAULT"` | SPEC-CMD-008 |
+| UT-APP-16 | `reset_fault_is_ignored_in_stop`<br>Stop 中の異常リセットは何もしない | 前提: Stop、電流 0 A、運転指令なし<br>1. `reset_fault()` して 5 周期進める<br>2. `start(50.0)` の直後（まだ Stop）に `reset_fault()` して 1 周期進める | ・手順 1 の後: `Stop` のまま、`freq_hz()` = 0.0 Hz、`voltage_v()` = 0.0 V、`pwm_calls` = 0、`shutdown_calls` = 0<br>・手順 2 の後: `Run`、0.5 Hz（運転指令が残っている） | SPEC-PROT-008 |
+| UT-APP-17 | `stop_is_ignored_in_stop`<br>Stop 中の停止指令は何もしない | 前提: Stop、電流 0 A、運転指令なし<br>1. `stop()`<br>2. 5 周期進める | ・`state()` = `Stop` のまま<br>・`freq_hz()` = 0.0 Hz、`voltage_v()` = 0.0 V<br>・`pwm_calls` = 0、`shutdown_calls` = 0 | SPEC-CMD-004 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-APP:end -->
@@ -321,7 +324,7 @@ sequenceDiagram
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | 54 件（単体: middleware 14 ＋ app 15 ＋ driver 3 ＋ 起動オプション 9 ＋ 指令 7、実時間モード・指令 6）がすべて成功 | ✅ 54/54 |
+| テスト結果 | 56 件（単体: middleware 14 ＋ app 17 ＋ driver 3 ＋ 起動オプション 9 ＋ 指令 7、実時間モード・指令 6）がすべて成功 | ✅ 56/56 |
 | カバレッジ（inv_app ＋ inv_middleware、cargo-llvm-cov） | リージョン・関数・行すべて 100% | ✅ リージョン 507/507、関数 61/61、行 389/389 |
 | 静的検査 | rustfmt の差分 0、clippy の警告 0 | ✅ |
 | no_std | Cortex-M4F 向けビルドが成功 | ✅ |
@@ -340,7 +343,7 @@ sequenceDiagram
 | REQ-CMD-01-01 | SPEC-CMD-001 起動直後の状態は STOP とし、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V とする | `ControlVf::new`, `InverterApp::new` | UT-APP-01, UT-MW-01 | ✅ |
 | REQ-CMD-01-01 | SPEC-CMD-002 STOP 中に運転指令（目標周波数）を受けたら、次の制御周期で RUN に遷移する | `ControlVf::set_target`, `InverterApp::start`, `InverterApp::tick` | UT-APP-03, UT-APP-07 | ✅ |
 | REQ-CMD-01-01 | SPEC-CMD-003 STOP から RUN に遷移した制御周期のうちに、加減速ランプの計算と出力指令まで実行する | `InverterApp::handle_run`, `InverterApp::tick` | UT-APP-03 | ✅ |
-| REQ-CMD-01-01 | SPEC-CMD-004 運転指令がない間は STOP を維持し、PWM 出力を指令しない | `InverterApp::tick` | UT-APP-02 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-004 運転指令がない間は STOP を維持し、PWM 出力を指令しない | `InverterApp::tick` | UT-APP-02, UT-APP-17 | ✅ |
 | REQ-CMD-01-02 | SPEC-CMD-005 停止指令を受けたら目標周波数を 0 Hz とし、RUN のまま減速する | `ControlVf::set_target`, `InverterApp::stop` | UT-APP-06 | ✅ |
 | REQ-CMD-01-02 | SPEC-CMD-006 停止指令後に出力周波数が 0 Hz 以下になった制御周期で STOP に遷移し、ゲートを遮断して出力電圧を 0 V とする | `InverterApp::handle_run`, `InverterApp::shutdown_output` | UT-APP-06, UT-APP-07 | ✅ |
 | REQ-CMD-02 | SPEC-CMD-007 状態・出力周波数 [Hz]・出力電圧指令 [V]・直近の計測電流 [A] を取得できる | `ControlVf::freq_hz`, `InverterApp::current_a`, `InverterApp::freq_hz`, `InverterApp::state`, `InverterApp::voltage_v` | UT-APP-03, UT-APP-05 | ✅ |
@@ -360,7 +363,7 @@ sequenceDiagram
 | REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `ControlVf::reset`, `InverterApp::tick` | UT-APP-08, UT-MW-02 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `InverterApp::start` | UT-APP-12 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `InverterApp::tick` | UT-APP-12 | ✅ |
-| REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `InverterApp::reset_fault` | UT-APP-13, UT-APP-14 | ✅ |
+| REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `InverterApp::reset_fault` | UT-APP-13, UT-APP-14, UT-APP-16 | ✅ |
 | REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断）経由に限る | `HalInverter`, `impl HalInverter for SimMotor` | テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-002 層の依存方向を app → middleware、app → hal、driver → hal に限り、違反はビルドエラーにする | `Cargo.toml` | レビュー・確認 | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-003 上位 3 層（app・middleware・hal）は OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std） | `01_app (crate)`, `02_middleware (crate)`, `03_hal (crate)` | just nostd | ✅ |
@@ -386,7 +389,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（54 件）"] --> D["just cov<br/>（llvm-cov 100%）"] --> E["just wave"] --> F["just docs"]
+    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（56 件）"] --> D["just cov<br/>（llvm-cov 100%）"] --> E["just wave"] --> F["just docs"]
     F --> G["just nostd"] --> H["just parity"]
     C -.->|失敗| X["CI 失敗 → PR をマージ不可"]
     H -.->|差分あり| X
@@ -408,6 +411,5 @@ just parity   # C 言語版との CSV 一致を確認
 
 | 内容 | 対応案 |
 |---|---|
-| Stop 中の `reset_fault()` / `stop()` を確かめる個別のケースがない | C 言語版と同時に追加する |
 | 分岐カバレッジを計測していない | nightly ツールチェーンで `cargo llvm-cov --branch` を CI に追加する |
 | テストのケース数が少ない入力範囲（ランプ幅や電流値） | `proptest` でランダムな入力に対し、「目標を行き過ぎない」「電圧が `[0, max]` に収まる」といった性質をまとめて検証する |

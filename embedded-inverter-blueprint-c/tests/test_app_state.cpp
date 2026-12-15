@@ -1,6 +1,6 @@
 /**
  * @file test_app_state.cpp
- * @brief アプリ層（app_state）の単体テスト（UT-APP-01〜14）
+ * @brief アプリ層（app_state）の単体テスト（UT-APP-01〜16）
  *
  * @par テスト対象
  * app_state.h の状態遷移（STOP / RUN / FAULT）と制御周期処理 app_tick。
@@ -486,6 +486,67 @@ TEST(AppStateNameTest, ReturnsReadableNames)
     EXPECT_STREQ(app_state_name(INV_STATE_RUN), "RUN");
     EXPECT_STREQ(app_state_name(INV_STATE_FAULT), "FAULT");
     EXPECT_STREQ(app_state_name(static_cast<InvState>(99)), "UNKNOWN");
+}
+
+// ---- STOP 中の無効な指令 ----
+
+/**
+ * @test UT-APP-15 STOP 中の異常リセットは何もしない
+ * @par 目的
+ * 停止中に異常リセットを呼んでも状態・出力が変わらず、受け付け済みの運転指令も取り消されないことを確認する。
+ * @verifies SPEC-PROT-008
+ * @par 技法
+ * 状態遷移テスト（無効遷移: STOP 中の app_reset_fault）・デシジョンテーブル R3、R4
+ * @pre STOP、電流 0 A、運転指令なし
+ * @par 手順
+ * -# app_reset_fault して 5 周期進める
+ * -# app_start(50 Hz) の直後（まだ STOP）に app_reset_fault して 1 周期進める
+ * @par 期待値
+ * - 手順 1 の後: 状態 = STOP のまま、周波数 = 0.0 Hz、電圧 = 0.0 V、set_pwm_voltage と gate_shutdown の呼び出し 0 回
+ * - 手順 2 の後: 状態 = RUN、周波数 = 0.5 Hz（運転指令が残っている）
+ */
+TEST_F(AppStateTest, ResetFaultIsIgnoredInStop)
+{
+    app_reset_fault(&app_);
+    Tick(5);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_STOP);
+    EXPECT_FLOAT_EQ(app_get_freq_hz(&app_), 0.0f);
+    EXPECT_FLOAT_EQ(app_get_voltage_v(&app_), 0.0f);
+    EXPECT_EQ(fake_.pwm_calls, 0);
+    EXPECT_EQ(fake_.shutdown_calls, 0);
+
+    app_start(&app_, 50.0f);
+    app_reset_fault(&app_);
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_RUN);
+    EXPECT_FLOAT_EQ(app_get_freq_hz(&app_), 0.5f);
+}
+
+/**
+ * @test UT-APP-16 STOP 中の停止指令は何もしない
+ * @par 目的
+ * 停止中に停止指令を与えても STOP を維持し、PWM 出力もゲート遮断も指令しないことを確認する。
+ * @verifies SPEC-CMD-004
+ * @par 技法
+ * 状態遷移テスト（無効遷移: STOP 中の app_stop）・デシジョンテーブル R3
+ * @pre STOP、電流 0 A、運転指令なし
+ * @par 手順
+ * -# app_stop
+ * -# 5 周期進める
+ * @par 期待値
+ * - 状態 = STOP のまま
+ * - 周波数 = 0.0 Hz、電圧 = 0.0 V
+ * - set_pwm_voltage と gate_shutdown の呼び出し 0 回
+ */
+TEST_F(AppStateTest, StopIsIgnoredInStop)
+{
+    app_stop(&app_);
+    Tick(5);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_STOP);
+    EXPECT_FLOAT_EQ(app_get_freq_hz(&app_), 0.0f);
+    EXPECT_FLOAT_EQ(app_get_voltage_v(&app_), 0.0f);
+    EXPECT_EQ(fake_.pwm_calls, 0);
+    EXPECT_EQ(fake_.shutdown_calls, 0);
 }
 
 }  // namespace
