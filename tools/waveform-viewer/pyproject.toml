@@ -1,4 +1,5 @@
-# @trace SPEC-TOOL-006
+# @trace SPEC-TOOL-006 SPEC-TOOL-013
+# 依存は uv で管理し（uv.lock）、`uv run waveform-viewer` の 1 コマンドで起動する（Windows・Linux）
 [project]
 name = "waveform-viewer"
 version = "0.1.0"
@@ -33,12 +34,17 @@ packages = ["src/waveform_viewer"]
 testpaths = ["tests"]
 addopts = "-q"
 
+# @trace SPEC-TOOL-014
+# カバレッジは GUI 以外（変換・受信・バッファ・表示の判断・記録）で数え、80 %（tool_test_coverage_min）未満なら失敗にする。
+# 画面（gui.py）は offscreen のスモークテストで確かめ、カバレッジの対象にしない
 [tool.coverage.run]
 source = ["waveform_viewer"]
 branch = true
+omit = ["*/waveform_viewer/gui.py"]
 
 [tool.coverage.report]
 show_missing = true
+fail_under = 80
 
 [tool.ruff]
 line-length = 100

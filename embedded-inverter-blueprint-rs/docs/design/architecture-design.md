@@ -51,7 +51,7 @@
 | REQ-TOOL-02 | シミュレータと実機を、同じツールで観測できること | SPEC-TOOL-006, SPEC-TOOL-007, SPEC-TOOL-008 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-03 | ツールの画面から運転を操作できること | SPEC-TOOL-009, SPEC-TOOL-010 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-04 | 観測した波形を残し、後から見直せること | SPEC-TOOL-011, SPEC-TOOL-012 | ✅ 実装済 0.5.0 |
-| REQ-TOOL-05 | 開発者が手元ですぐに使え、品質を保ったまま改良できること | SPEC-TOOL-013, SPEC-TOOL-014 | 📝 計画 0.5.0 |
+| REQ-TOOL-05 | 開発者が手元ですぐに使え、品質を保ったまま改良できること | SPEC-TOOL-013, SPEC-TOOL-014 | ✅ 実装済 0.5.0 |
 
 要求・理由・説明・仕様の全文は [要求仕様書（USDM）](../../../spec/generated/requirements-spec.md)、仕様ごとの実装・検証の対応は [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` から自動生成している。
 <!-- usdm:requirements:end -->

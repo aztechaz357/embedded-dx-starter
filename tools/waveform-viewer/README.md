@@ -13,7 +13,7 @@
 | [#48](https://github.com/aztechaz357/embedded-dx-starter/issues/48) | リアルタイム描画（3 段グラフ・状態の帯・表示幅・一時停止・FAULT トリガ） | ✅ |
 | [#49](https://github.com/aztechaz357/embedded-dx-starter/issues/49) | 操作パネル（運転・停止・異常リセット・負荷抵抗） | ✅ |
 | [#50](https://github.com/aztechaz357/embedded-dx-starter/issues/50) | 記録と再生（CSV の保存・読み込み・再生、PNG の保存） | ✅ |
-| [#51](https://github.com/aztechaz357/embedded-dx-starter/issues/51) | テスト・CI・配布 | 未着手 |
+| [#51](https://github.com/aztechaz357/embedded-dx-starter/issues/51) | テスト・CI・配布（CI の ruff・pytest、Linux・Windows、uv build） | ✅ |
 
 ![FAULT トリガで止めた画面](docs/screenshot-trigger.png)
 
@@ -21,7 +21,7 @@
 
 ## 使い方
 
-このフォルダで実行します（[uv](https://docs.astral.sh/uv/) が依存を自動で入れます）。
+このフォルダで実行します。必要なのは [uv](https://docs.astral.sh/uv/) だけで、Python 3.12 と依存（`uv.lock` に固定）は最初の `uv run` が自動で入れます。Windows と Linux（WSL を含む）で動きます。
 
 ```sh
 # シミュレータ（先に C 版で just build、または Rust 版で cargo build しておく）
@@ -118,13 +118,38 @@ flowchart LR
 | `gui.py` | pyqtgraph（Qt）の画面。`display.py` が決めた内容を 50 ms ごとに描くだけ。操作パネル `ControlPanel`、記録の保存・読み込み | SPEC-TOOL-001〜005、009〜012 |
 | `__main__.py` | 起動オプションで接続先（または再生する記録）を選び、画面を開く | SPEC-TOOL-006、011 |
 
+WSL で画面を出すには WSLg（Windows 11 の WSL 2 に標準で入っています）が必要です。画面を出せない環境では `--headless` を使います。
+
+### 配布
+
+```sh
+uv build                                  # dist/ に wheel と sdist を作る
+uv tool install dist/waveform_viewer-*.whl  # waveform-viewer コマンドとして入れる（uv run なしで起動できる）
+```
+
 ## 開発
 
 ```sh
-uv run pytest --cov      # テスト（sim_inv がビルド済みなら、実物との結合テストも動く。画面のテストは offscreen で動く）
-uv run ruff check .      # 静的検査
-uv run ruff format .     # 整形
+uv run pytest --cov        # テスト＋カバレッジ（GUI 以外で 80 % 未満なら失敗）
+uv run ruff check .        # 静的検査
+uv run ruff format .       # 整形（CI は --check で検査）
 ```
+
+- `sim_inv` がビルド済みなら（C 版の `just build`、または Rust 版の `cargo build`）、実物のシミュレータとの結合テスト（ST-TOOL-01〜03）も動きます。なければ飛ばします。
+- 画面のテストは、画面を出さない Qt（`QT_QPA_PLATFORM=offscreen`）で動きます。
+- カバレッジの対象と下限は `pyproject.toml` の `[tool.coverage]` にあります。画面（`gui.py`）は対象外で、スモークテストで確かめます。
+
+### CI
+
+`.github/workflows/ci.yml` の `tool` ジョブが、push と PR のたびに Linux（ubuntu-24.04）と Windows で次を実行します。
+
+| 手順 | 内容 |
+|---|---|
+| `uv sync --frozen` | `uv.lock` のとおりに依存を入れる（ロックが古ければ失敗） |
+| `ruff format --check` / `ruff check` | 整形と静的検査 |
+| `pytest --cov` | テストとカバレッジ（GUI 以外 80 % 以上）。Linux では C 版の `sim_inv` をビルドして結合テストも動かす |
+| `waveform-viewer --help` ほか | `uv run` で起動できること（記録の再生、Linux では実物の `sim_inv` を `--headless` で 1 s 受信） |
+| `uv build` | 配布物（wheel・sdist）を作れること |
 
 テストの各関数の上には、C 版・Rust 版と同じ形式（目的・技法・手順・期待値・Verifies）でコメントを書いています。
 `spec/tools/trace.py` がこのコメントを読み、トレーサビリティマトリクスに載せます。

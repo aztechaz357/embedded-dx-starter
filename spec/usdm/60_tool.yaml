@@ -132,7 +132,7 @@ requirements:
   - id: REQ-TOOL-05
     text: 開発者が手元ですぐに使え、品質を保ったまま改良できること
     reason: 環境構築の手間を省き、データ取得や変換の不具合を CI で早く見つけるため
-    status: planned
+    status: implemented
     since: 0.5.0
     specs:
       - id: SPEC-TOOL-013
@@ -141,7 +141,7 @@ requirements:
         targets: [tool]
         verification:
           - method: demo
-            by: Windows と WSL で uv run による起動を確かめる
+            by: CI の tool ジョブ（Linux・Windows）で uv run による起動（--help・記録の再生・Linux では実物の sim_inv）を確かめる
             targets: [tool]
       - id: SPEC-TOOL-014
         text: GUI 以外（変換・受信・バッファ）を pytest で検査し、行カバレッジを tool_test_coverage_min 以上とする。CI で ruff と pytest を実行する

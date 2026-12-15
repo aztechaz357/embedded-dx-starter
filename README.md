@@ -195,6 +195,22 @@ just all      # fmt-check → lint → test → cov → wave → docs
 just parity   # C 言語版と CSV が完全一致するか確認
 ```
 
+### [tools/waveform-viewer](tools/waveform-viewer/) — リアルタイム波形表示ツール（Python）
+
+制御ソフトの出力周波数・電圧・電流・状態を、オシロスコープのように実時間で表示するツールです。シミュレータ（C 版・Rust 版の `sim_inv`）と実機（UART・UDP）に、取得元の差し替えだけでつなげます。
+
+- 3 段のグラフと状態の帯、表示幅・一時停止・FAULT トリガ（pyqtgraph + Qt）
+- 操作パネル（運転・停止・異常リセット・負荷抵抗）、CSV の保存・再生と PNG の保存
+- uv で依存を管理（`uv.lock`）。CI で ruff と pytest（GUI 以外のカバレッジ 80 % 以上）を Linux・Windows で実行し、Linux では実物の `sim_inv` との結合テストも動かす
+
+![FAULT トリガで止めた画面](tools/waveform-viewer/docs/screenshot-trigger.png)
+
+```bash
+cd tools/waveform-viewer
+uv run waveform-viewer --sim ../../embedded-inverter-blueprint-c/build/bin/sim_inv
+uv run pytest --cov   # テスト（GUI 以外のカバレッジ 80 % 未満で失敗）
+```
+
 ### [spec](spec/) — 要求仕様（USDM）とトレーサビリティ
 
 C 言語版・Rust 版に共通の要求と仕様を、XDDP の USDM 形式の YAML で一元管理します。
