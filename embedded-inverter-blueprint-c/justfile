@@ -29,11 +29,11 @@ build:
 test: build
     ctest --test-dir build --output-on-failure
 
-# app 層と実機ドライバ（STM32G4）を Cortex-M4F 向けにビルド・リンク（arm-none-eabi-gcc が必要）
+# NUCLEO-G474RE のファームウェアを Cortex-M4F 向けにビルド（arm-none-eabi-gcc が必要。build-stm32/bin/nucleo_g474re.elf・.bin）
 stm32:
     cmake -S . -B build-stm32 -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake
     cmake --build build-stm32 -j
-    arm-none-eabi-size build-stm32/bin/stm32_link_check
+    arm-none-eabi-size build-stm32/bin/stm32_link_check build-stm32/bin/nucleo_g474re.elf
 
 # 割り込みとメイン処理のデータ競合を ThreadSanitizer で検査（Linux 専用。CI の all ジョブで実行）
 #   setarch -R: アドレス空間の配置によって ThreadSanitizer が起動できないことがあるため、配置の乱数化を止める

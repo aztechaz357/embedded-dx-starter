@@ -1,4 +1,4 @@
-# layers/ と app_main/ 配下の .c/.h に clang-format を適用する（OS 非依存）
+# layers/・app_main/・firmware/ 配下の .c/.h に clang-format を適用する（OS 非依存）
 #   整形 : cmake -DMODE=fix   -P cmake/run_clang_format.cmake
 #   検査 : cmake -DMODE=check -P cmake/run_clang_format.cmake
 #   実行ファイルは -DCLANG_FORMAT=<path> で差し替え可（既定: clang-format）
@@ -12,7 +12,8 @@ endif()
 get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 file(GLOB_RECURSE files
     "${ROOT}/layers/*.c" "${ROOT}/layers/*.h"
-    "${ROOT}/app_main/*.c" "${ROOT}/app_main/*.h")
+    "${ROOT}/app_main/*.c" "${ROOT}/app_main/*.h"
+    "${ROOT}/firmware/*.c" "${ROOT}/firmware/*.h")
 list(SORT files)
 
 if(MODE STREQUAL "fix")

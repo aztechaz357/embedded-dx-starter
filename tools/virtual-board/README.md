@@ -1,0 +1,56 @@
+# virtual-board — 仮想評価ボードと仮想モータ
+
+評価ボード（NUCLEO-G474RE）・三相インバータ・誘導電動機をソフトウェアで作り、**実機に書き込むのと同じファームウェア**を PC で動かします（[#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43)）。
+マイコンのシミュレータ [Renode](https://renode.io/)（MIT ライセンス）に、TIM1・ADC・モータのモデルを足しています。
+
+## 使い方（Linux / WSL2）
+
+必要なもの: [uv](https://docs.astral.sh/uv/)、[just](https://just.systems/)、ファームウェアのビルドに gcc-arm-none-eabi（[C 版の README](../../embedded-inverter-blueprint-c/README.md)）。
+
+```sh
+(cd ../../embedded-inverter-blueprint-c && just stm32)   # ファームウェアをビルド
+just install   # Renode 1.17.1 を ~/.local/opt に入れる（約 70 MB。RENODE_HOME で場所を変えられる）
+just test      # 自動テスト 11 件（約 40 秒）。結果は build/report.html、UART の記録は build/VB-*.csv
+just run       # 実時間で動かす
+```
+
+### 波形を見ながら動かす
+
+`just run` の間、ボードの UART は TCP のポート 3456 につながります。別の端末（Windows 側でもよい）で波形表示ツールを起動し、画面の操作パネルから運転・停止・リセットします。
+
+```sh
+cd tools/waveform-viewer
+uv run waveform-viewer --serial socket://localhost:3456
+```
+
+モータの条件は、`just run` の画面（Renode のモニタ）で変えます。`quit` で終わります。
+
+| 入力 | 意味 |
+|---|---|
+| `sysbus.tim1.motor LoadTorque 20` | 負荷トルクを 20 N·m にする（過負荷でトリップする） |
+| `sysbus.tim1.motor Locked true` | 軸を固定する |
+| `sysbus.tim1.motor SensorOffsetU 16` | U 相の電流センサを 16 A ずらす |
+| `sysbus.adc1 Stuck true` | ADC が応答しない故障にする（起動前に設定する） |
+| `sysbus.tim1.motor SpeedRpm` | 回転速度 [rpm] を表示する |
+| `sysbus.tim1.motor` | 使える項目の一覧を表示する |
+
+## 構成
+
+| ファイル | 内容 |
+|---|---|
+| `nucleo_g474re.repl` | 基板の構成（番地・割り込み番号・配線） |
+| `nucleo_g474re.resc` | 起動スクリプト |
+| `peripherals/Stm32G4Tim1.cs` | TIM1。デューティ比・MOE・ピンの設定からモータの電圧を決め、ADC の変換と更新割り込みを起こす |
+| `peripherals/Stm32G4Adc.cs` | ADC1 の注入変換。起動の順序を守らないと応答しない |
+| `peripherals/Stm32G4Rcc.cs` | クロック。設定から 170 MHz を計算し、供給していない周辺回路は動かさない |
+| `peripherals/InductionMotor.cs` | インバータの主回路・電流センサと、誘導電動機（T 形等価回路、4 極、0.75 kW 程度を想定） |
+| `tests/` | Robot Framework のテスト。内容は [C 版のテスト設計書](../../embedded-inverter-blueprint-c/docs/design/test-design.md) 5.10 節 |
+
+## 仮想評価ボードで分からないこと
+
+- **実際のジッタと計算時間**: CPU の速さは近似で、`timing` の値は実機の値ではありません。
+- **1 パルスごとの波形**: 電圧はキャリア 1 周期の平均で計算します。デッドタイムは 0 でないことだけを確かめ、電圧のひずみや電流のリップルは計算しません。
+- **電気的なこと**: 配線の誤り、ノイズ、発熱、直流電圧の変動。
+- **モデルの誤り**: TIM1 と ADC のモデルは、リファレンスマニュアルを読んで作ったもので、実機と比べていません。モータの定数も特定の製品のものではありません。
+
+そのため、実機でも同じ項目を確かめます。手順はテスト設計書の 10 章にあります。

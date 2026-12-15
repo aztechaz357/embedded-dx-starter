@@ -36,6 +36,7 @@ REFERENCES_RELATION    = YES
 INPUT                  = docs/architecture.md \
                          layers \
                          app_main \
+                         firmware \
                          tests
 FILE_PATTERNS          = *.c *.h *.md *.cpp
 RECURSIVE              = YES

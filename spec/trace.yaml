@@ -23,6 +23,8 @@ targets:
       - layers/**/*.h
       - layers/**/*.c
       - app_main/*.c
+      - firmware/*.h
+      - firmware/*.c
       - tests/*.cpp
       - CMakeLists.txt
       - cmake/*.cmake
@@ -30,6 +32,7 @@ targets:
     components:
       - {pattern: '^layers/(\d\d_[a-z]+)/', name: '\1'}
       - {pattern: '^app_main/', name: app_main}
+      - {pattern: '^firmware/', name: firmware}
       - {pattern: '^tests/', name: tests}
       - {pattern: '^(CMakeLists\.txt|cmake/)', name: build}
   - id: rs

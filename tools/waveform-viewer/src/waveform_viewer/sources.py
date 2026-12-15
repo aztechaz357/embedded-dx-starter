@@ -201,9 +201,10 @@ class SerialSource(Source):
         """接続先を決める（まだポートを開かない）.
 
         Args:
-            port: ポート名（Windows は ``COM3``、Linux は ``/dev/ttyACM0`` など）
+            port: ポート名（Windows は ``COM3``、Linux は ``/dev/ttyACM0`` など）。
+                仮想評価ボードには ``socket://localhost:3456`` でつなぐ
             baud: 通信速度 [bps]
-            serial_factory: ポートを開く関数（テスト用。既定は ``serial.Serial``）
+            serial_factory: ポートを開く関数（テスト用。既定は ``serial.serial_for_url``）
 
         """
         super().__init__()
@@ -219,7 +220,7 @@ class SerialSource(Source):
         if factory is None:
             import serial  # pyserial. 実機につなぐときだけ読み込む
 
-            factory = serial.Serial
+            factory = serial.serial_for_url  # ポート名のほか、socket://host:port も開ける
         self._serial = factory(self._port, self._baud, timeout=POLL_TIMEOUT_S)
 
     @property
