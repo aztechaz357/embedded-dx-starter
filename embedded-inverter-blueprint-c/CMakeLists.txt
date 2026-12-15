@@ -48,7 +48,7 @@ endfunction()
 # @trace SPEC-ARCH-002
 #
 #   01_app ──▶ 02_middleware
-#      └─────▶ 03_hal ◀── 04_driver/sim
+#      └─────▶ 03_hal ◀── 04_driver/sim, 04_driver/stm32
 #
 # 許可されていない #include は include パスが見えないためコンパイルエラーになる。
 # =============================================================================
@@ -82,6 +82,51 @@ target_include_directories(layer_driver_sim PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/layers/04_driver/sim/include)
 target_link_libraries(layer_driver_sim PUBLIC layer_hal)
 target_compile_options(layer_driver_sim PRIVATE ${LAYER_WARNINGS})
+
+# ---- [ドライバ層] 実機 STM32G4（hal のみ参照可） ------------------------------
+# PC のテストでもビルドする（レジスタをメモリ上の構造体に差し替えて確かめる）。
+# レジスタの定義は ST 公式の CMSIS ヘッダ（Apache-2.0）を使う
+if(BUILD_TESTING OR CMAKE_SYSTEM_NAME STREQUAL "Generic")
+    include(FetchContent)
+    FetchContent_Declare(
+        cmsis_core
+        GIT_REPOSITORY https://github.com/STMicroelectronics/cmsis-core.git
+        GIT_TAG        v5.9.0_20250520
+        GIT_SHALLOW    TRUE
+        GIT_PROGRESS   FALSE)
+    FetchContent_Declare(
+        cmsis_device_g4
+        GIT_REPOSITORY https://github.com/STMicroelectronics/cmsis-device-g4.git
+        GIT_TAG        v1.2.6
+        GIT_SHALLOW    TRUE
+        GIT_PROGRESS   FALSE)
+    FetchContent_MakeAvailable(cmsis_core cmsis_device_g4)
+
+    add_library(layer_driver_stm32 STATIC
+        layers/04_driver/stm32/src/stm32_inverter.c
+        layers/04_driver/stm32/src/stm32_pwm_calc.c)
+    target_include_directories(layer_driver_stm32 PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/layers/04_driver/stm32/include)
+    target_include_directories(layer_driver_stm32 SYSTEM PUBLIC
+        ${cmsis_core_SOURCE_DIR}/Include
+        ${cmsis_device_g4_SOURCE_DIR}/Include)
+    target_compile_definitions(layer_driver_stm32 PUBLIC STM32G474xx)
+    target_link_libraries(layer_driver_stm32 PUBLIC layer_hal)
+    target_compile_options(layer_driver_stm32 PRIVATE ${LAYER_WARNINGS})
+    if(NOT WIN32)
+        target_link_libraries(layer_driver_stm32 PUBLIC m)  # sinf
+    endif()
+endif()
+
+# クロスビルドでは、app 層と実機ドライバをリンクできることだけを確かめて終わる（PC 用の sim_inv とテストは作らない）
+# @trace SPEC-HW-001
+if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
+    add_executable(stm32_link_check tests/stm32/link_check.c)
+    target_link_libraries(stm32_link_check PRIVATE layer_app layer_driver_stm32)
+    target_compile_options(stm32_link_check PRIVATE ${LAYER_WARNINGS})
+    target_link_options(stm32_link_check PRIVATE -nostartfiles -Wl,--entry=main)  # スタートアップはボード側で用意する
+    return()
+endif()
 
 # ---- 実行ファイル：DI とシミュレーション実行のみ ----------------------------
 # 起動オプションと指令の解析（テストからも使うのでライブラリにする）
@@ -158,6 +203,11 @@ if(BUILD_TESTING)
                                SIM_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
     add_dependencies(test_sim_realtime sim_inv)
     gtest_discover_tests(test_sim_realtime DISCOVERY_MODE PRE_TEST PROPERTIES RUN_SERIAL TRUE)
+
+    # 実機ドライバ（STM32）の単体テスト（レジスタはメモリ上の構造体に差し替える）
+    add_executable(test_stm32_inverter tests/test_stm32_inverter.cpp)
+    target_link_libraries(test_stm32_inverter PRIVATE layer_app layer_driver_stm32 GTest::gtest_main)
+    gtest_discover_tests(test_stm32_inverter DISCOVERY_MODE PRE_TEST)
 
     # アーキテクチャ検査：01_app〜03_hal が stdbool.h 以外の標準ヘッダを使っていないこと
     add_test(NAME arch.no_stdlib_in_upper_layers

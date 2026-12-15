@@ -24,10 +24,14 @@ flowchart TB
     subgraph L4["04_driver/sim : layer_driver_sim (STATIC)"]
         SIM["sim_motor<br/>RL 一次遅れ模擬モータ"]
     end
+    subgraph L4B["04_driver/stm32 : layer_driver_stm32 (STATIC)"]
+        STM["stm32_inverter<br/>TIM1 の PWM・ADC"]
+    end
 
     APP -->|"uses"| VF
     APP -->|"depends on abstraction"| HAL
     SIM -.->|"implements (sim_motor_as_hal)"| HAL
+    STM -.->|"implements (stm32_inverter_as_hal)"| HAL
     MAIN -->|"links"| APP
     MAIN -->|"links / injects HAL"| SIM
 @endmermaid
@@ -38,6 +42,7 @@ flowchart TB
 | `layer_middleware` | STATIC | なし（純粋ロジック） | 加減速ランプ・V/f・過電流判定 |
 | `layer_app` | STATIC | `layer_middleware`, `layer_hal` | 状態遷移・制御ループ統括 |
 | `layer_driver_sim` | STATIC | `layer_hal` | PC 用 RL 模擬モータ |
+| `layer_driver_stm32` | STATIC | `layer_hal` | 実機 STM32G4 の PWM・電流計測・ゲート遮断 |
 | `sim_inv` | 実行ファイル | `layer_app`, `layer_driver_sim` | DI とシミュレーション実行 |
 
 ## DIP（依存性逆転の原則）

@@ -28,7 +28,9 @@ layers/
 ├── 01_app/          [アプリ層]       状態遷移（STOP/RUN/FAULT）・制御ループ統括
 ├── 02_middleware/   [ミドルウェア層] 加減速ランプ・V/f 一定制御・過電流判定（純粋ロジック）
 ├── 03_hal/          [HAL層]          HalInverter（関数ポインタ + ctx）ヘッダのみ
-└── 04_driver/sim/   [ドライバ層]     RL 一次遅れ模擬モータ（オイラー法）
+└── 04_driver/       [ドライバ層]
+    ├── sim/         RL 一次遅れ模擬モータ（オイラー法）
+    └── stm32/       実機 STM32G4（TIM1 の相補 PWM・ADC による電流計測・ゲート遮断）
 app_main/main.c      DI とシミュレーション実行のみ
 ```
 
@@ -38,6 +40,7 @@ app_main/main.c      DI とシミュレーション実行のみ
 | `layer_middleware` (STATIC) | なし |
 | `layer_app` (STATIC) | `layer_middleware`, `layer_hal` |
 | `layer_driver_sim` (STATIC) | `layer_hal` |
+| `layer_driver_stm32` (STATIC) | `layer_hal` |
 | `sim_inv` (実行ファイル) | `layer_app`, `layer_driver_sim` |
 
 許可されていない `#include`（例：App 層から `sim_motor.h`）は include パスが見えないため
@@ -55,6 +58,8 @@ app_main/main.c      DI とシミュレーション実行のみ
 | Ninja（Windows 推奨） | ビルドジェネレータ | Apache-2.0 |
 | just | タスクランナー | CC0-1.0 |
 | GoogleTest v1.15.2 | 単体テスト（FetchContent で取得） | BSD-3-Clause |
+| CMSIS Core / Device G4（STM32 のレジスタ定義。FetchContent で取得） | 実機ドライバのビルド・テスト | Apache-2.0 |
+| Arm GNU Toolchain（`arm-none-eabi-gcc`） | 実機ドライバのクロスビルド | GPL-3.0（ランタイム例外付き。生成物に制約なし） |
 | gcovr（`uvx` で実行） | カバレッジレポート（HTML / LCOV） | BSD-3-Clause |
 | uv / uvx | Python ツール実行 | Apache-2.0 / MIT |
 | Doxygen | 設計書生成 | GPL-2.0（生成ドキュメントに制約なし） |
@@ -92,6 +97,7 @@ uv（`winget install astral-sh.uv`）を導入してください。Windows で�
 ```bash
 just run        # ビルドして模擬インバータを実行（CSV を標準出力）
 just test       # GoogleTest をビルド・実行
+just stm32      # 実機ドライバ（STM32G4）を app 層とリンク（要 gcc-arm-none-eabi / libnewlib-arm-none-eabi / libstdc++-arm-none-eabi-newlib）
 just cov        # カバレッジ計測 → build-cov/html/index.html, build-cov/lcov.info
 just wave       # シミュレーション波形 → docs/metrics/waveform.png
 just docs       # 設計書生成 → build-docs/html/index.html（Doxygen コメントのない関数・引数・戻り値があれば失敗）
@@ -113,6 +119,12 @@ just clean      # build / build-cov / build-docs / _site を削除
 1.51,RUN,50.00,200.00,13.000    # 1.5 s 負荷急変（20 Ω → 5 Ω）
 1.52,FAULT,0.00,0.00,15.700     # 過電流 → FAULT ＆ ゲート遮断
 ```
+
+### 実機ドライバ（STM32G4）
+
+`layers/04_driver/stm32` は、app・middleware を変えずに実機の PWM と ADC を使うための HAL の実装です（[#40](https://github.com/aztechaz357/embedded-dx-starter/issues/40)）。
+いまあるのはドライバだけで、マイコンに書き込んで動くファームウェアではありません。クロック・ピンの設定、スタートアップ、割り込みの登録はボードごとに用意します。
+**実機では未確認**です。使い方は [stm32_inverter.h](layers/04_driver/stm32/include/stm32_inverter.h)、設計と注意点はアーキテクチャ設計書の 4.2 節を参照してください。
 
 ### 実時間モード（波形表示ツール向け）
 
