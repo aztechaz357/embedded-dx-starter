@@ -1,5 +1,6 @@
 # CI: C 版・Rust 版それぞれ フォーマット検査 → 静的解析 → テスト → カバレッジ → 波形 → 設計書（just all）
 #     + C 版・Rust 版の実機ドライバ（STM32G4）のクロスビルド
+#     + C 版のファームウェアを仮想評価ボード（Renode）で動かすテスト
 #     + C 版の割り込み共有のデータ競合の検査（ThreadSanitizer）
 #     + C 版と Rust 版のシミュレーション CSV 完全一致チェック
 #     + Rust 版の分岐カバレッジ（nightly）
@@ -124,8 +125,33 @@ jobs:
           uv tool install rust-just
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: 実機ドライバのクロスビルド
+      - name: 実機ドライバとファームウェアのクロスビルド
         run: just stm32
+
+      # 仮想評価ボード（tools/virtual-board）: 実機に書き込むのと同じファームウェアを、仮想モータにつないで動かす
+      - name: Cache Renode
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/opt/renode-1.17.1
+          key: renode-${{ hashFiles('tools/virtual-board/install_renode.sh') }}
+
+      - name: Install Renode
+        working-directory: tools/virtual-board
+        run: just install
+
+      - name: 仮想評価ボードのテスト
+        working-directory: tools/virtual-board
+        run: just test
+
+      - name: Upload virtual board results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: virtual-board-results
+          path: |
+            tools/virtual-board/build/*.html
+            tools/virtual-board/build/*.csv
+          if-no-files-found: ignore
 
   rust:
     runs-on: ubuntu-24.04

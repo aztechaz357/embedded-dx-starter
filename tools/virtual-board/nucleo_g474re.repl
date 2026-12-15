@@ -1,0 +1,63 @@
+// 仮想評価ボード: NUCLEO-G474RE（STM32G474RE）＋ 三相インバータの主回路 ＋ 誘導電動機
+// 番地と割り込み番号は RM0440 と stm32g474xx.h に合わせる。ファームウェアが使わない周辺回路は入れていない
+
+flash: Memory.MappedMemory @ sysbus 0x08000000
+    size: 0x80000
+
+sram: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x20000
+
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    priorityMask: 0xF0
+    systickFrequency: 170000000
+    IRQ -> cpu@0
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m4f"
+    nvic: nvic
+
+dwt: Miscellaneous.DWT @ sysbus 0xE0001000
+    frequency: 170000000
+
+rcc: VirtualBoard.Stm32G4Rcc @ sysbus 0x40021000
+
+// 書いた値がそのまま読めればよいもの（電源・フラッシュのウェイト・デバッグの設定）
+pwr: Memory.ArrayMemory @ sysbus 0x40007000
+    size: 0x400
+
+flash_interface: Memory.ArrayMemory @ sysbus 0x40022000
+    size: 0x400
+
+dbgmcu: Memory.ArrayMemory @ sysbus 0xE0042000
+    size: 0x400
+
+gpioPortA: GPIOPort.STM32_GPIOPort @ sysbus <0x48000000, +0x400>
+    modeResetValue: 0xABFFFFFF
+
+gpioPortB: GPIOPort.STM32_GPIOPort @ sysbus <0x48000400, +0x400>
+    modeResetValue: 0xFFFFFEBF
+
+// 緑の LED（LD2）
+led: Miscellaneous.LED @ gpioPortA 5
+
+gpioPortA:
+    5 -> led@0
+
+// ST-LINK の仮想 COM ポートにつながる UART
+lpuart1: UART.STM32F7_USART @ sysbus 0x40008000
+    frequency: 170000000
+    lowPowerMode: true
+    IRQ -> nvic@91
+
+// インバータの出力につながるモータ（TIM1 の PWM が動かす）
+motor: VirtualBoard.InductionMotor @ tim1
+    dcBusVoltage: 320
+
+adc1: VirtualBoard.Stm32G4Adc @ sysbus 0x50000000
+    rcc: rcc
+    motor: motor
+
+tim1: VirtualBoard.Stm32G4Tim1 @ sysbus 0x40012C00
+    rcc: rcc
+    adc: adc1
+    UpdateInterrupt -> nvic@25

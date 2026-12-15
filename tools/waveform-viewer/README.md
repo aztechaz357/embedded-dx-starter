@@ -30,6 +30,8 @@ uv run waveform-viewer --sim ../../embedded-inverter-blueprint-c/build/bin/sim_i
 
 # 実機（UART）
 uv run waveform-viewer --serial COM3 --baud 115200
+# 仮想評価ボード（tools/virtual-board の just run）
+uv run waveform-viewer --serial socket://localhost:3456
 
 # UDP（既定ポート 50000）
 uv run waveform-viewer --udp

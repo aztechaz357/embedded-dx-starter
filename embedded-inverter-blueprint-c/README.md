@@ -97,12 +97,12 @@ uv（`winget install astral-sh.uv`）を導入してください。Windows で�
 ```bash
 just run        # ビルドして模擬インバータを実行（CSV を標準出力）
 just test       # GoogleTest をビルド・実行
-just stm32      # 実機ドライバ（STM32G4）を app 層とリンク（要 gcc-arm-none-eabi / libnewlib-arm-none-eabi / libstdc++-arm-none-eabi-newlib）
+just stm32      # NUCLEO-G474RE のファームウェアをビルド（要 gcc-arm-none-eabi / libnewlib-arm-none-eabi / libstdc++-arm-none-eabi-newlib）
 just tsan       # 割り込みとメイン処理のデータ競合の検査（ThreadSanitizer、Linux 専用）
 just cov        # カバレッジ計測 → build-cov/html/index.html, build-cov/lcov.info
 just wave       # シミュレーション波形 → docs/metrics/waveform.png
 just docs       # 設計書生成 → build-docs/html/index.html（Doxygen コメントのない関数・引数・戻り値があれば失敗）
-just fmt        # clang-format で layers/ と app_main/ を整形
+just fmt        # clang-format で layers/・app_main/・firmware/ を整形
 just fmt-check  # フォーマット違反の検知（違反があれば失敗）
 just lint       # cppcheck による静的解析（警告があれば失敗）
 just charts     # 進捗 4 種チャートを metrics/history.csv から再描画（オフライン）
@@ -124,8 +124,20 @@ just clean      # build / build-cov / build-docs / _site を削除
 ### 実機ドライバ（STM32G4）
 
 `layers/04_driver/stm32` は、app・middleware を変えずに実機の PWM と ADC を使うための HAL の実装です（[#40](https://github.com/aztechaz357/embedded-dx-starter/issues/40)）。
-いまあるのはドライバだけで、マイコンに書き込んで動くファームウェアではありません。クロック・ピンの設定、スタートアップ、割り込みの登録はボードごとに用意します。
-**実機では未確認**です。使い方は [stm32_inverter.h](layers/04_driver/stm32/include/stm32_inverter.h)、設計と注意点はアーキテクチャ設計書の 4.2 節を参照してください。
+クロック・ピンの設定、スタートアップ、割り込みの登録はボードごとに違うため、ドライバには含めていません。使い方は [stm32_inverter.h](layers/04_driver/stm32/include/stm32_inverter.h)、設計と注意点はアーキテクチャ設計書の 4.2 節を参照してください。
+
+### ファームウェアと仮想評価ボード（NUCLEO-G474RE）
+
+`firmware/` は、ドライバと制御ロジックを NUCLEO-G474RE で動くファームウェアに組み立てたものです（[#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43)）。
+評価ボードがなくても、[仮想評価ボード](../tools/virtual-board/)（Renode で動く基板と誘導電動機）で、実機に書き込むのと同じファイルを動かせます。
+
+```sh
+just stm32                                        # build-stm32/bin/nucleo_g474re.elf・.bin
+cd ../tools/virtual-board && just install && just test   # 仮想評価ボードで自動テスト（Linux / WSL2）
+```
+
+UART（115200 bps）の入出力は実時間モードと同じ形式で、`run <Hz>` / `stop` / `reset` のほかに、制御周期のジッタを出す `timing` と、計測をやり直す `timing reset` があります。
+**実機では未確認**です。実機で確かめる手順は [テスト設計書](docs/design/test-design.md) の 10 章にあります。
 
 ### 実時間モード（波形表示ツール向け）
 

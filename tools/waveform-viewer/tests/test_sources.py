@@ -1,4 +1,4 @@
-"""取得元（sources）の単体テスト（UT-SRC-01〜07）とシミュレータとの結合テスト（ST-TOOL-01）."""
+"""取得元（sources）の単体テスト（UT-SRC-01〜08）とシミュレータとの結合テスト（ST-TOOL-01）."""
 
 from __future__ import annotations
 
@@ -165,6 +165,31 @@ def test_serial_source_assembles_lines():
     assert collect(src, 2) == ["0.00,STOP,0.00,0.00,0.000", "0.01,RUN,0.50,2.00,0.000"]
     assert made[0].opened == ("COM7", 115_200, 0.1)
     assert made[0].closed
+
+
+# UT-SRC-08 仮想評価ボードの UART に TCP でつなぐ
+#
+# - **目的**: 実機の UART と同じ取得元で、仮想評価ボードの UART（TCP）を読み、指令も送れることを確認する。
+# - **技法**: 正常系（ローカルホストの実ソケット）
+# - **手順**:
+#   1. ローカルホストの TCP サーバに socket:// でつなぐ
+#   2. サーバから b"0.00,STOP,0.00,0.00,0.000\n" を送り、ツールから "run 50" を送る
+# - **期待値**:
+#   - 1 行を得る
+#   - サーバに b"run 50\n" が届く
+# - **Verifies**: SPEC-TOOL-006 SPEC-TOOL-009
+def test_serial_source_opens_tcp_socket():
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(5.0)
+        src = SerialSource(f"socket://127.0.0.1:{server.getsockname()[1]}")
+        src.start()
+        board, _ = server.accept()
+        with board:
+            board.settimeout(5.0)
+            src.send("run 50")
+            assert board.recv(64) == b"run 50\n"
+            board.sendall(b"0.00,STOP,0.00,0.00,0.000\n")
+            assert collect(src, 1) == ["0.00,STOP,0.00,0.00,0.000"]
 
 
 # UT-SRC-06 UDP のデータグラムを行として受け取る

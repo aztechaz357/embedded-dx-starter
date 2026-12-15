@@ -211,6 +211,19 @@ uv run waveform-viewer --sim ../../embedded-inverter-blueprint-c/build/bin/sim_i
 uv run pytest --cov   # テスト（GUI 以外のカバレッジ 80 % 未満で失敗）
 ```
 
+### [tools/virtual-board](tools/virtual-board/) — 仮想評価ボードと仮想モータ（Renode）
+
+評価ボード（NUCLEO-G474RE）・インバータ・誘導電動機をソフトウェアで作り、実機に書き込むのと同じファームウェアを PC で動かします。
+
+- 運転・停止・過電流トリップ・異常リセットなど 11 件のテストを CI で毎回実行
+- 波形表示ツールを実機と同じようにつなげ、負荷トルクを変えながら波形を見られる
+- 実機での確認はまだ行っていません（[#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43)）
+
+```bash
+cd embedded-inverter-blueprint-c && just stm32    # ファームウェアをビルド
+cd ../tools/virtual-board && just install && just test
+```
+
 ### [spec](spec/) — 要求仕様（USDM）とトレーサビリティ
 
 C 言語版・Rust 版に共通の要求と仕様を、XDDP の USDM 形式の YAML で一元管理します。

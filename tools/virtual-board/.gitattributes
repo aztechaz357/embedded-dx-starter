@@ -1,0 +1,2 @@
+# Windows で取り出しても、WSL の bash で動くように改行を LF に保つ
+* text=auto eol=lf

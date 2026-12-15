@@ -1,0 +1,63 @@
+# USDM: 評価ボード（NUCLEO-G474RE）のファームウェアと、仮想評価ボード
+group: FW
+title: 評価ボードのファームウェア
+control_modes: [common]
+summary: >-
+  実機ドライバと制御ロジックを評価ボードで動くファームウェアに組み立て、運転・停止・保護を、
+  仮想評価ボード（ソフトウェアで作った基板とモータ）と実機の両方で同じ手順で確かめる。
+
+requirements:
+  - id: REQ-FW-01
+    text: 評価ボードで、運転・停止・保護の動作を確かめられること
+    reason: PC で確かめた制御が、実際のマイコンの周辺回路と割り込みの上でも正しく動くことを保証するため
+    description: 対象のボードは NUCLEO-G474RE とする。インバータの主回路と電流センサは別の基板でつなぐ
+    status: implemented
+    since: 0.8.0
+    specs:
+      - id: SPEC-FW-001
+        text: 電源を入れると、マイコンを 170 MHz で動かし、キャリア周波数 10 kHz の PWM と 0.01 s の制御周期を始め、STOP で待つ
+        targets: [c]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト VB-01・VB-02（CI の stm32 ジョブ）}
+      - id: SPEC-FW-002
+        text: >-
+          UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、
+          運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する
+        targets: [c]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト VB-01〜VB-06・VB-11（CI の stm32 ジョブ）}
+        note: 同じ形式なので、波形表示ツールをシミュレータと同じようにつなげられる
+      - id: SPEC-FW-003
+        text: UART の指令で、制御周期の間隔・ジッタ・処理時間（SPEC-TASK-002）を出力し、計測をやり直せる
+        targets: [c]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト VB-11（CI の stm32 ジョブ）}
+      - id: SPEC-FW-004
+        text: 実機ドライバの初期化に失敗したときと、CPU の異常（HardFault）が起きたときは、ゲートを遮断し、電源を入れ直すまで運転しない
+        targets: [c]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト VB-09・VB-10（CI の stm32 ジョブ）}
+
+  - id: REQ-FW-02
+    text: 実機とモータがなくても、ファームウェアの動作を確かめられること
+    reason: 評価ボードを用意する前に開発を進め、変更のたびに自動で確かめるため
+    description: >-
+      ソフトウェアで作った基板とモータなので、実際のジッタ・配線・ノイズ・発熱・デッドタイム中の波形は確かめられない。
+      これらは実機で確かめる（C 版のテスト設計書 10 章）。
+    status: implemented
+    since: 0.8.0
+    specs:
+      - id: SPEC-FW-005
+        text: >-
+          仮想評価ボードは、実機に書き込むものと同じファームウェアを動かす。PWM のデューティ比・出力の許可・ピンの設定から
+          モータに加わる電圧を決め、誘導電動機の電流と回転速度を計算して、電流を AD 変換値として返す
+        kind: constraint
+        targets: [c]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト VB-02〜VB-07（CI の stm32 ジョブ）}
+      - id: SPEC-FW-006
+        text: 運転・停止・過電流トリップ・異常リセットを、仮想評価ボードで自動的に確かめる
+        kind: constraint
+        targets: [c]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト VB-01〜VB-11（CI の stm32 ジョブ）}

@@ -11,7 +11,7 @@
 ## 1. 目的と範囲
 
 本書は、汎用インバータの制御ソフトウェアを PC 上で模擬する `embedded-inverter-blueprint-c` の構造と振る舞いを定義する。
-対象は次の 7 つのソフトウェア要素とする。
+対象は次の 8 つのソフトウェア要素とする。
 
 - アプリ層 `app_state`
 - アプリ層 `control_task`（制御周期の割り込みと共有データの保護。実機で使う。4.3 節）
@@ -19,9 +19,8 @@
 - HAL 層 `hal_inverter`
 - ドライバ層 `sim_motor`（PC 用の模擬モータ）
 - ドライバ層 `stm32_inverter`（実機 STM32G4。4.2 節）
-- エントリポイント `app_main/main.c`
-
-実機のボードに依存する部分（クロック・ピンの設定、スタートアップ、割り込みの登録）は対象外である。
+- エントリポイント `app_main/main.c`（PC 用）
+- ファームウェア `firmware/`（NUCLEO-G474RE 用のエントリポイントとボードの初期化。4.4 節）
 
 ## 2. 要求事項
 
@@ -59,6 +58,8 @@
 | REQ-HW-03 | 異常のときや準備ができていないときに、モータへ電圧を出さないこと | SPEC-HW-008, SPEC-HW-009, SPEC-HW-010, SPEC-HW-011, SPEC-HW-013, SPEC-HW-014 | ✅ 実装済 0.6.0 |
 | REQ-TASK-01 | 制御周期を一定の間隔で動かし、間隔のずれを確かめられること | SPEC-TASK-001, SPEC-TASK-002 | ✅ 実装済 0.7.0 |
 | REQ-TASK-02 | 割り込みとメイン処理が同時にデータを使っても、誤った値で制御しないこと | SPEC-TASK-003, SPEC-TASK-004, SPEC-TASK-005 | ✅ 実装済 0.7.0 |
+| REQ-FW-01 | 評価ボードで、運転・停止・保護の動作を確かめられること | SPEC-FW-001, SPEC-FW-002, SPEC-FW-003, SPEC-FW-004 | ✅ 実装済 0.8.0 |
+| REQ-FW-02 | 実機とモータがなくても、ファームウェアの動作を確かめられること | SPEC-FW-005, SPEC-FW-006 | ✅ 実装済 0.8.0 |
 
 要求・理由・説明・仕様の全文は [要求仕様書（USDM）](../../../spec/generated/requirements-spec.md)、仕様ごとの実装・検証の対応は [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` から自動生成している。
 <!-- usdm:requirements:end -->
@@ -208,7 +209,7 @@ flowchart LR
 | ジッタの計測 | 割り込みに入った時刻の間隔と、設定した周期の差の最大 | 1 周期ごとの記録をためずに、最悪値だけを残せる |
 | データ競合の検査 | `just tsan`（ThreadSanitizer）を CI で実行する | C では、排他を忘れてもコンパイルエラーにならない |
 
-ボード側のコード（PRIMASK・サイクルカウンタ・割り込みの優先度）の見本は [link_check.c](../../tests/stm32/link_check.c) にある。
+ボード側のコード（PRIMASK・サイクルカウンタ・割り込みの優先度）は [firmware/](../../firmware/board.c) にある（4.4 節）。
 
 使う前に知っておくこと:
 
@@ -216,6 +217,44 @@ flowchart LR
 - **割り込みを待たせる時間**: 制御周期の処理の間は、PWM の更新割り込みも待たされる。待つ時間の目安は `exec_max` で、キャリア周期（10 kHz なら 100 µs）より十分に短いことを実機で確かめる。
 - **割り込みの抜け**: 割り込みを 1 回取りこぼすと、間隔が約 2 倍と計測される。加減速の計算は設定した周期のまま行うので、補正はしない。
 - **実機では未計測**: PC のテストでは割り込みをスレッドで代用した。実機のジッタは [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で計測する。
+
+### 4.4 ファームウェアと仮想評価ボード
+
+`firmware/` は、4 層のライブラリを変えずに、NUCLEO-G474RE で動くファームウェアに組み立てる（SPEC-FW-001〜004）。できたファイルは、実機と[仮想評価ボード](../../../tools/virtual-board/README.md)のどちらでもそのまま動く（SPEC-FW-005）。
+
+```mermaid
+flowchart LR
+    subgraph FW["ファームウェア nucleo_g474re.elf（実機と同じもの）"]
+        MAIN["main.c<br/>組み立て・UART の指令と記録"]
+        BOARD["board.c<br/>クロック・ピン・UART"]
+        TASK["control_task ＋ app_state"]
+        DRV["stm32_inverter"]
+        MAIN --> TASK --> DRV
+        MAIN --> BOARD
+    end
+    subgraph VB["仮想評価ボード（Renode）"]
+        TIM["TIM1"]
+        ADC["ADC1"]
+        MOTOR["インバータの主回路<br/>＋ 誘導電動機"]
+        UART["LPUART1"]
+        TIM -->|"三相の電圧"| MOTOR -->|"U・V 相の電流"| ADC
+        TIM -->|"変換開始"| ADC
+    end
+    DRV --> TIM
+    ADC --> DRV
+    BOARD --> UART
+    UART <-->|"CSV・指令"| VIEW["波形表示ツール<br/>自動テスト"]
+```
+
+| 項目 | 設計 | 理由 |
+|---|---|---|
+| クロック | 内蔵の HSI16 から PLL で 170 MHz | 外付けの水晶の有無に左右されない |
+| 割り込みの優先度 | PWM の更新（1）→ UART の受信（14）→ 制御周期の SysTick（15、最低） | 制御周期の計算中も、割り込み禁止区間のほかは PWM の更新を待たせない |
+| UART | LPUART1（PA2 / PA3）。送信はメイン処理、受信は割り込みでバッファにためる | ST-LINK の仮想 COM ポートにつながるので、USB ケーブル 1 本で使える |
+| CPU の異常 | HardFault で MOE だけを 0 にして止まる | 端子をオフのレベルに保つ設定（OSSI・OSSR）を残したまま遮断する |
+| デバッガで止めたとき | TIM1 も止める（DBGMCU） | 電圧を出したまま制御だけが止まることを防ぐ |
+
+仮想モータで動かして分かったこと: 負荷 20 N·m を急に掛けると、相電流が 15 A を超えてからゲートを遮断するまで約 18 ms 掛かった。計測が 10 ms ごとで、計測値が振幅の 86.6〜100% の間で変わるため、しきい値の近くでは 1 制御周期では検出できないことがある。計測値がしきい値を超えた周期のうちには遮断しており、仕様（SPEC-PROT-003）は満たす。実機でパワー半導体を守るには、4.2 節に書いたハードウェアの遮断が要る。
 
 ## 5. クラス図
 
@@ -614,7 +653,8 @@ embedded-inverter-blueprint-c/
 │   ├── 02_middleware/   include/control_vf.h     src/control_vf.c
 │   ├── 03_hal/          include/hal_inverter.h
 │   └── 04_driver/sim/   include/sim_motor.h      src/sim_motor.c
-├── app_main/main.c                 # DI とシナリオ
+├── app_main/main.c                 # DI とシナリオ（PC 用）
+├── firmware/                       # NUCLEO-G474RE 用の main.c・board.c・リンカスクリプト
 ├── tests/                          # GoogleTest（テスト設計書を参照）
 ├── cmake/check_layer_includes.cmake
 └── CMakeLists.txt
@@ -652,3 +692,4 @@ embedded-inverter-blueprint-c/
 | ADR-3 | `STOP → RUN` へ遷移した周期にランプも実行する | 運転指令から出力までの遅れを 1 周期減らす | 次の周期から実行する |
 | ADR-4 | `float` を使う | FPU を持つ MCU（Cortex-M4F など）で効率よく動く | `double`: Rust 版では仕様に従い `f64` を採用。出力 CSV は一致する |
 | ADR-5 | 割り込みとの共有は、`app_state` を変えずに `control_task` で包む | 制御ロジックは PC と実機で同じものを使い続けられる | `app_state` の各関数で排他する: PC でも割り込み禁止の関数が必要になる |
+| ADR-6 | 仮想評価ボードは Renode に TIM1・ADC・モータのモデルを足して作る | 実機と同じファイルを動かせ、レジスタの設定やピンの誤りまで見つけられる | QEMU: STM32G4 がなく、QEMU 本体の改造が要る。PC 用にビルドし直す方法: 起動処理と割り込みを確かめられない |

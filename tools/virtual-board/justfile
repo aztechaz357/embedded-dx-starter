@@ -1,0 +1,22 @@
+# 仮想評価ボード（Linux / WSL2）。ファームウェアは先に embedded-inverter-blueprint-c の just stm32 で作る
+
+renode := env_var_or_default("RENODE_HOME", env_var("HOME") / ".local/opt/renode-1.17.1")
+firmware := justfile_directory() / "../../embedded-inverter-blueprint-c/build-stm32/bin/nucleo_g474re.elf"
+
+default:
+    @just --list
+
+# Renode を入れる（約 70 MB をダウンロードし、ハッシュ値を確かめる）
+install:
+    ./install_renode.sh
+
+# 自動テスト（結果は build/report.html、UART の記録は build/VB-*.csv）
+test:
+    mkdir -p build
+    cd build && uv run --no-project --python 3.12 --with-requirements ../requirements.txt \
+        {{renode}}/renode-test ../tests/nucleo_g474re.robot
+
+# 実時間で動かす（UART は TCP のポート 3456。波形表示ツールは --serial socket://localhost:3456 でつなぐ）
+run:
+    {{renode}}/renode --console --disable-gui \
+        -e '$bin=@{{firmware}}; include @nucleo_g474re.resc; emulation CreateServerSocketTerminal 3456 "uart" false; connector Connect lpuart1 uart; start'

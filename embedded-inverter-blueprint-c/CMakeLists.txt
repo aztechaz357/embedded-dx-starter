@@ -129,13 +129,28 @@ if(BUILD_TESTING OR CMAKE_SYSTEM_NAME STREQUAL "Generic")
     endif()
 endif()
 
-# クロスビルドでは、app 層と実機ドライバをリンクできることだけを確かめて終わる（PC 用の sim_inv とテストは作らない）
+# クロスビルドでは、リンクの確認とファームウェアだけを作って終わる（PC 用の sim_inv とテストは作らない）
 # @trace SPEC-HW-001
 if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     add_executable(stm32_link_check tests/stm32/link_check.c)
     target_link_libraries(stm32_link_check PRIVATE layer_app layer_driver_stm32)
     target_compile_options(stm32_link_check PRIVATE ${LAYER_WARNINGS})
     target_link_options(stm32_link_check PRIVATE -nostartfiles -Wl,--entry=main)  # スタートアップはボード側で用意する
+
+    # NUCLEO-G474RE のファームウェア（仮想評価ボードと実機で同じものを使う）
+    enable_language(ASM)
+    set(CMSIS_TEMPLATES ${cmsis_device_g4_SOURCE_DIR}/Source/Templates)
+    set(FIRMWARE_LD ${CMAKE_CURRENT_SOURCE_DIR}/firmware/stm32g474re.ld)
+    add_executable(nucleo_g474re firmware/main.c firmware/board.c app_main/sim_command.c
+                   ${CMSIS_TEMPLATES}/system_stm32g4xx.c ${CMSIS_TEMPLATES}/gcc/startup_stm32g474xx.s)
+    set_target_properties(nucleo_g474re PROPERTIES SUFFIX .elf LINK_DEPENDS ${FIRMWARE_LD})
+    target_include_directories(nucleo_g474re PRIVATE app_main)
+    target_link_libraries(nucleo_g474re PRIVATE layer_app layer_driver_stm32 layer_driver_sim m)
+    set_source_files_properties(firmware/main.c firmware/board.c PROPERTIES COMPILE_OPTIONS "${LAYER_WARNINGS}")
+    target_link_options(nucleo_g474re PRIVATE -T${FIRMWARE_LD} --specs=nosys.specs
+                        -Wl,-Map=${CMAKE_BINARY_DIR}/bin/nucleo_g474re.map)
+    add_custom_command(TARGET nucleo_g474re POST_BUILD
+        COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:nucleo_g474re> ${CMAKE_BINARY_DIR}/bin/nucleo_g474re.bin)
     return()
 endif()
 
