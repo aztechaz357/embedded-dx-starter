@@ -46,6 +46,8 @@
 //! Trace: SPEC-ARCH-003（`no_std`）
 #![cfg_attr(not(test), no_std)]
 
+pub mod control_task;
+
 use inv_hal::HalInverter;
 use inv_middleware::{calc_voltage, is_overcurrent, ControlVf};
 

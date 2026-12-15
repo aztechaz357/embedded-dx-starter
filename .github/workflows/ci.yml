@@ -1,5 +1,6 @@
 # CI: C 版・Rust 版それぞれ フォーマット検査 → 静的解析 → テスト → カバレッジ → 波形 → 設計書（just all）
 #     + C 版・Rust 版の実機ドライバ（STM32G4）のクロスビルド
+#     + C 版の割り込み共有のデータ競合の検査（ThreadSanitizer）
 #     + C 版と Rust 版のシミュレーション CSV 完全一致チェック
 #     + Rust 版の分岐カバレッジ（nightly）
 #     + 要求・仕様のトレーサビリティ検査（USDM → 実装 → テスト）
@@ -73,6 +74,9 @@ jobs:
 
       - name: just all (fmt-check → lint → test → cov → wave → docs)
         run: just all
+
+      - name: 割り込みとメイン処理のデータ競合の検査（ThreadSanitizer）
+        run: just tsan
 
       - name: Upload coverage report
         if: always()

@@ -12,8 +12,8 @@
 
 | 実装 | 対象の仕様（実装済） | 実装へのトレースあり | 検証ありの仕様 | 未トレース |
 |---|---:|---:|---:|---:|
-| C 言語版 | 47 | 42 / 42 | 47 / 47 | ✅ 0 |
-| Rust 版 | 45 | 40 / 40 | 45 / 45 | ✅ 0 |
+| C 言語版 | 51 | 46 / 46 | 51 / 51 | ✅ 0 |
+| Rust 版 | 50 | 45 / 45 | 50 / 50 | ✅ 0 |
 | 波形表示ツール（Python） | 14 | 12 / 12 | 14 / 14 | ✅ 0 |
 
 計画中（未実装）の仕様: 0 件。
@@ -122,6 +122,16 @@
 | REQ-HW-03 | **SPEC-HW-013** 設定が範囲外のとき、または周辺回路の操作か最初の電流計測に失敗したときは初期化を失敗とし、ゲートを遮断したままにする | 対象外 | 対象外 | [Config::is_valid](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs)<br>[new](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | [UT-STM-10](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | 対象外 | 対象外 | ✅ |
 | REQ-HW-03 | **SPEC-HW-014** 運転中に電流計測に失敗したときは、電流の計測値を無限大とし、過電流保護で停止させる。 PWM またはゲートの操作に失敗したときはゲートの遮断を指示し、以後は初期化し直すまでゲートを有効にせず、電流の計測値を無限大とする | 対象外 | 対象外 | [on_pwm_update](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs)<br>[set_pwm_voltage](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs)<br>[read_current_a](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs)<br>[gate_shutdown](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | [UT-STM-11](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | 対象外 | 対象外 | ✅ |
 
+### TASK — 制御周期の割り込み
+
+| 要求 | 仕様 | C 言語版 実装 | C 言語版 検証 | Rust 版 実装 | Rust 版 検証 | 波形表示ツール（Python） 実装 | 波形表示ツール（Python） 検証 | 判定 |
+|---|---|---|---|---|---|---|---|---|
+| REQ-TASK-01 | **SPEC-TASK-001** タイマ割り込みの処理 1 回につき、制御周期の処理を 1 回行う | [control_task_init](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_on_timer](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | [UT-TASK-01](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp)<br>[UT-TASK-02](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | [ControlTask::on_timer](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | [UT-TASK-01](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | 対象外 | 対象外 | ✅ |
+| REQ-TASK-01 | **SPEC-TASK-002** 割り込みの間隔の最小・最大、設定した周期と間隔の差（絶対値）の最大（ジッタ）、割り込みの処理時間の最大を、 32 ビットのカウンタで計測する。カウンタが一周しても正しく計測し、計測は途中でやり直せる | [control_task_on_timer](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_get_timing](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_reset_timing](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[clear_timing](../../embedded-inverter-blueprint-c/layers/01_app/src/control_task.c)<br>[update_interval](../../embedded-inverter-blueprint-c/layers/01_app/src/control_task.c) | [UT-TASK-03](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp)<br>[UT-TASK-04](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp)<br>[UT-TASK-05](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | [TimingMeter::enter](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[TimingMeter::result](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::on_timer](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::timing](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::reset_timing](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | [UT-TASK-03](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[UT-TASK-04](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[UT-TASK-05](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | 対象外 | 対象外 | ✅ |
+| REQ-TASK-02 | **SPEC-TASK-003** 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | [control_task_on_timer](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_start](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_stop](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_reset_fault](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_get_status](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_get_timing](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_reset_timing](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | [UT-TASK-02](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp)<br>[UT-TASK-06](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp)<br>[UT-TASK-07](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | [ControlTask::lock](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::on_timer](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::with](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::timing](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::reset_timing](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | [UT-TASK-07](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | 対象外 | 対象外 | ✅ |
+| REQ-TASK-02 | **SPEC-TASK-004** 割り込み禁止区間を出るときは、入る前の状態に戻す。入る前から禁止されていれば、禁止のままにする | [ControlPort](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | [UT-TASK-06](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | [ControlTask::lock](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | [UT-TASK-06](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | 対象外 | 対象外 | ✅ |
+| REQ-TASK-02 | **SPEC-TASK-005** アプリケーションを登録するまでは、割り込みが起きても何もしない | 対象外 | 対象外 | [ControlTask::install](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::on_timer](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::with](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | [UT-TASK-02](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | 対象外 | 対象外 | ✅ |
+
 ## 3. XDDP トレーサビリティマトリクス（仕様 × モジュール）
 
 縦軸に仕様、横軸にモジュール（コンポーネント）を並べ、関係する箇所に印を付ける。
@@ -181,6 +191,10 @@
 | SPEC-HW-009 |  |  |  | ●2 |  |  | ○1 |
 | SPEC-HW-010 |  |  |  | ●4 |  |  | ○2 |
 | SPEC-HW-011 |  |  |  | ●1 |  |  | ○1 |
+| SPEC-TASK-001 | ●2 |  |  |  |  |  | ○2 |
+| SPEC-TASK-002 | ●5 |  |  |  |  |  | ○3 |
+| SPEC-TASK-003 | ●7 |  |  |  |  |  | ○3 |
+| SPEC-TASK-004 | ●1 |  |  |  |  |  | ○1 |
 
 ### Rust 版
 
@@ -231,6 +245,11 @@
 | SPEC-HW-011 |  |  |  |  | ●2 ○1 |  |  |
 | SPEC-HW-013 |  |  |  |  | ●2 ○1 |  |  |
 | SPEC-HW-014 |  |  |  |  | ●4 ○1 |  |  |
+| SPEC-TASK-001 | ●1 ○1 |  |  |  |  |  |  |
+| SPEC-TASK-002 | ●5 ○3 |  |  |  |  |  |  |
+| SPEC-TASK-003 | ●5 ○1 |  |  |  |  |  |  |
+| SPEC-TASK-004 | ●1 ○1 |  |  |  |  |  |  |
+| SPEC-TASK-005 | ●3 ○1 |  |  |  |  |  |  |
 
 ### 波形表示ツール（Python）
 
@@ -269,8 +288,19 @@
 | 01_app | [layers/01_app/include/app_state.h](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h) | app_get_voltage_v | 実装 | SPEC-CMD-007 |
 | 01_app | [layers/01_app/include/app_state.h](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h) | app_get_current_a | 実装 | SPEC-CMD-007 |
 | 01_app | [layers/01_app/include/app_state.h](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h) | app_state_name | 実装 | SPEC-CMD-008, SPEC-CMD-009 |
+| 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | ControlPort | 実装 | SPEC-TASK-004 |
+| 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_init | 実装 | SPEC-TASK-001 |
+| 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_on_timer | 実装 | SPEC-TASK-001, SPEC-TASK-002, SPEC-TASK-003 |
+| 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_start | 実装 | SPEC-TASK-003 |
+| 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_stop | 実装 | SPEC-TASK-003 |
+| 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_reset_fault | 実装 | SPEC-TASK-003 |
+| 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_get_status | 実装 | SPEC-TASK-003 |
+| 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_get_timing | 実装 | SPEC-TASK-002, SPEC-TASK-003 |
+| 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_reset_timing | 実装 | SPEC-TASK-002, SPEC-TASK-003 |
 | 01_app | [layers/01_app/src/app_state.c](../../embedded-inverter-blueprint-c/layers/01_app/src/app_state.c) | app_shutdown_output | 実装 | SPEC-CMD-006, SPEC-PROT-003 |
 | 01_app | [layers/01_app/src/app_state.c](../../embedded-inverter-blueprint-c/layers/01_app/src/app_state.c) | app_handle_run | 実装 | SPEC-CMD-003, SPEC-CMD-006, SPEC-VF-004 |
+| 01_app | [layers/01_app/src/control_task.c](../../embedded-inverter-blueprint-c/layers/01_app/src/control_task.c) | clear_timing | 実装 | SPEC-TASK-002 |
+| 01_app | [layers/01_app/src/control_task.c](../../embedded-inverter-blueprint-c/layers/01_app/src/control_task.c) | update_interval | 実装 | SPEC-TASK-002 |
 | 02_middleware | [layers/02_middleware/include/control_vf.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | vf_init | 実装 | SPEC-CMD-001 |
 | 02_middleware | [layers/02_middleware/include/control_vf.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | vf_reset | 実装 | SPEC-PROT-005 |
 | 02_middleware | [layers/02_middleware/include/control_vf.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | vf_set_target | 実装 | SPEC-CMD-002, SPEC-CMD-005 |
@@ -322,6 +352,13 @@
 | tests | [tests/test_app_state.cpp](../../embedded-inverter-blueprint-c/tests/test_app_state.cpp) | UT-APP-15 | 検証 | SPEC-PROT-008 |
 | tests | [tests/test_app_state.cpp](../../embedded-inverter-blueprint-c/tests/test_app_state.cpp) | UT-APP-16 | 検証 | SPEC-CMD-004 |
 | tests | [tests/test_app_state.cpp](../../embedded-inverter-blueprint-c/tests/test_app_state.cpp) | UT-APP-17 | 検証 | SPEC-PROT-002 |
+| tests | [tests/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | UT-TASK-01 | 検証 | SPEC-TASK-001 |
+| tests | [tests/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | UT-TASK-02 | 検証 | SPEC-TASK-001, SPEC-TASK-003 |
+| tests | [tests/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | UT-TASK-03 | 検証 | SPEC-TASK-002 |
+| tests | [tests/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | UT-TASK-04 | 検証 | SPEC-TASK-002 |
+| tests | [tests/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | UT-TASK-05 | 検証 | SPEC-TASK-002 |
+| tests | [tests/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | UT-TASK-06 | 検証 | SPEC-TASK-003, SPEC-TASK-004 |
+| tests | [tests/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | UT-TASK-07 | 検証 | SPEC-TASK-003 |
 | tests | [tests/test_middleware_vf.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | UT-MW-01 | 検証 | SPEC-CMD-001 |
 | tests | [tests/test_middleware_vf.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | UT-MW-02 | 検証 | SPEC-VF-005 |
 | tests | [tests/test_middleware_vf.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | UT-MW-03 | 検証 | SPEC-VF-007 |
@@ -384,6 +421,21 @@
 | モジュール | ファイル | 関数・テスト | 種別 | 仕様 |
 |---|---|---|---|---|
 | 01_app | [crates/01_app/Cargo.toml](../../embedded-inverter-blueprint-rs/crates/01_app/Cargo.toml) | Cargo.toml | 実装 | SPEC-ARCH-002 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | TimingMeter::enter | 実装 | SPEC-TASK-002 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | TimingMeter::result | 実装 | SPEC-TASK-002 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | ControlTask::lock | 実装 | SPEC-TASK-003, SPEC-TASK-004 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | ControlTask::install | 実装 | SPEC-TASK-005 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | ControlTask::on_timer | 実装 | SPEC-TASK-001, SPEC-TASK-002, SPEC-TASK-003, SPEC-TASK-005 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | ControlTask::with | 実装 | SPEC-TASK-003, SPEC-TASK-005 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | ControlTask::timing | 実装 | SPEC-TASK-002, SPEC-TASK-003 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | ControlTask::reset_timing | 実装 | SPEC-TASK-002, SPEC-TASK-003 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | UT-TASK-01 | 検証 | SPEC-TASK-001 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | UT-TASK-02 | 検証 | SPEC-TASK-005 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | UT-TASK-03 | 検証 | SPEC-TASK-002 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | UT-TASK-04 | 検証 | SPEC-TASK-002 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | UT-TASK-05 | 検証 | SPEC-TASK-002 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | UT-TASK-06 | 検証 | SPEC-TASK-004 |
+| 01_app | [crates/01_app/src/control_task.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | UT-TASK-07 | 検証 | SPEC-TASK-003 |
 | 01_app | [crates/01_app/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs) | 01_app (crate) | 実装 | SPEC-ARCH-003 |
 | 01_app | [crates/01_app/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs) | InverterState::as_str | 実装 | SPEC-CMD-008 |
 | 01_app | [crates/01_app/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs) | InverterApp::new | 実装 | SPEC-CMD-001 |
