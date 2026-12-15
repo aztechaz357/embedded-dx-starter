@@ -29,16 +29,8 @@ requirements:
       - id: SPEC-SIM-001
         text: 模擬モータを RL 一次遅れ回路とし、i ← i + dt × (V − R·i) / L で積分する。ゲート遮断中は V = 0 とする
         params: [motor_r_ohm, motor_l_h]
-        verification:
-          - method: test
-            by: just parity（Rust 版との CSV 完全一致。Rust 版の justfile で実行）
-            targets: [c]
       - id: SPEC-SIM-002
         text: 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する
-        verification:
-          - method: test
-            by: just parity（Rust 版との CSV 完全一致。Rust 版の justfile で実行）
-            targets: [c]
 
   - id: REQ-SIM-02
     text: シミュレーション結果を他のツールで分析できること
@@ -48,10 +40,6 @@ requirements:
     specs:
       - id: SPEC-SIM-003
         text: 結果を CSV（time_s,state,freq_hz,voltage_v,current_a）で標準出力に出す。時刻・周波数・電圧は小数 2 桁、電流は小数 3 桁とする
-        verification:
-          - method: test
-            by: just parity（Rust 版との CSV 完全一致。Rust 版の justfile で実行）
-            targets: [c]
       - id: SPEC-SIM-004
         text: C 版と Rust 版の CSV は、同じシナリオでバイト単位で一致する
         kind: constraint

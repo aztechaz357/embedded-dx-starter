@@ -34,12 +34,12 @@ flowchart LR
     end
     subgraph UT["単体テスト（GoogleTest）"]
         U1["test_middleware_vf<br/>14 件"]
-        U2["test_app_state<br/>16 件（Fake HAL）"]
+        U2["test_app_state<br/>17 件（Fake HAL）"]
         U3["test_sim_options<br/>9 件"]
         U4["test_sim_command<br/>指令 7 件"]
     end
     subgraph ST["シミュレーションテスト"]
-        S1["sim_inv の CSV<br/>＋ 波形"]
+        S1["test_sim_scenario<br/>期待値 CSV との比較 6 件"]
         S2["Rust 版との<br/>CSV 一致"]
         S3["test_sim_realtime<br/>実時間モード・指令 6 件"]
     end
@@ -51,7 +51,7 @@ flowchart LR
 | 静的検査 | 全ソース | clang-format、cppcheck（`--enable=warning,style,performance,portability`）、`-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror` | ✅ `just fmt-check` / `just lint` / ビルド |
 | アーキテクチャテスト | 層の依存方向 | include パスの伝播制御（CMake）、ctest による標準ヘッダの検査 | ✅ `just test` |
 | 単体テスト | middleware / app / 起動オプション / 指令 | GoogleTest。app は Fake HAL を注入し、driver をリンクしない | ✅ `just test` |
-| シミュレーションテスト | 4 層の結合 ＋ 模擬モータ | 標準シナリオの CSV と波形を出し、Rust 版の CSV とバイト単位で比べる。実時間モードは `sim_inv` を起動して行の到着間隔を測り、標準入力の指令と指令ファイルの反映を確かめる。指令ファイルでも Rust 版と CSV を比べる | ✅ CI の `rust` ジョブ（`just parity`）、`just test`（実時間モード）、波形は目で確認 |
+| シミュレーションテスト | 4 層の結合 ＋ 模擬モータ | 標準シナリオの CSV を期待値 CSV（`spec/expected/`）と比べ、Rust 版の CSV ともバイト単位で比べる。実時間モードは `sim_inv` を起動して行の到着間隔を測り、標準入力の指令と指令ファイルの反映を確かめる。指令ファイルでも Rust 版と CSV を比べる | ✅ `just test`（期待値との比較・実時間モード）、CI の `rust` ジョブ（`just parity`） |
 
 対象外とするもの:
 
@@ -293,21 +293,32 @@ stateDiagram-v2
 
 ### 5.7 シミュレーションテスト（標準シナリオ）
 
-| ID | 確認時刻 | 期待値（CSV） | 仕様 |
+`test_sim_scenario`（6 件）が `sim_inv` をオプションなしで起動し、出力を期待値 [standard-scenario.csv](../../../spec/expected/standard-scenario.csv) と文字列で比べる。期待値は C 言語版と Rust 版に共通で、USDM の仕様の式から `sim_inv` とは別に計算した値である。ST-01〜06 の区間を合わせると、全 251 行になる。
+
+<!-- usdm:test-cases:c:ST-0:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| ST-01 | `StopsBeforeRunCommand`<br>起動から運転指令の前までは STOP で出力しない | 1. sim_inv（オプションなし）を実行し、出力を期待値 CSV と比べる | ・ヘッダは time_s,state,freq_hz,voltage_v,current_a<br>・0.00〜0.09 s の 10 行が期待値と一致する（0.00 s は STOP,0.00,0.00,0.000） | SPEC-CMD-001<br>SPEC-SIM-002<br>SPEC-SIM-003 |
+| ST-02 | `AcceleratesAfterRunCommand`<br>0.10 s の運転指令で RUN になり V/f で加速する | 1. sim_inv（オプションなし）を実行し、出力を期待値 CSV と比べる | ・0.10〜1.08 s の 99 行が期待値と一致する（0.10 s は RUN,0.50,2.00,0.000） | SPEC-CMD-002<br>SPEC-CMD-003<br>SPEC-VF-001<br>SPEC-VF-005<br>SPEC-SIM-001<br>SPEC-SIM-002 |
+| ST-03 | `HoldsTargetAndSettles`<br>50 Hz・200 V に到達し、電流が 10 A に収束する | 1. sim_inv（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.09〜1.50 s の 42 行が期待値と一致する（1.09 s で RUN,50.00,200.00、1.50 s の電流は 10.000 A） | SPEC-VF-002<br>SPEC-VF-007<br>SPEC-SIM-001 |
+| ST-04 | `KeepsRunningBelowThreshold`<br>負荷急変の次の周期は 13 A で、しきい値以下なので RUN のまま | 1. sim_inv（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.51 s の行が期待値と一致する（RUN,50.00,200.00,13.000） | SPEC-PROT-002<br>SPEC-SIM-001<br>SPEC-SIM-002 |
+| ST-05 | `TripsOnOvercurrent`<br>15 A を超えた周期のうちに FAULT になり出力を止める | 1. sim_inv（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.52 s の行が期待値と一致する（FAULT,0.00,0.00,15.700） | SPEC-PROT-002<br>SPEC-PROT-003<br>SPEC-PROT-005 |
+| ST-06 | `HoldsFaultWhileCurrentDecays`<br>FAULT を保ち、電流が 0.9 倍ずつ減って 2.50 s で終わる | 1. sim_inv（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.53〜2.50 s の 98 行が期待値と一致する（1.53 s は FAULT,0.00,0.00,14.130）<br>・行はヘッダ ＋ 251 行で終わる | SPEC-PROT-007<br>SPEC-SIM-001<br>SPEC-SIM-002 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:c:ST-0:end -->
+
+C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
+
+| ID | 対象 | 期待結果 | 仕様 |
 |---|---|---|---|
-| ST-01 | 0.00 s | `STOP,0.00,0.00,0.000` | SPEC-CMD-001 |
-| ST-02 | 0.10 s | `RUN,0.50,2.00`（指令を受けた周期のうちに RUN） | SPEC-CMD-002, SPEC-CMD-003, SPEC-VF-001 |
-| ST-03 | 1.09〜1.50 s | `RUN,50.00,200.00`、電流は 10 A に収束 | SPEC-VF-002, SPEC-VF-005, SPEC-SIM-001 |
-| ST-04 | 1.51 s | 13.000 A（しきい値以下なので RUN のまま） | SPEC-PROT-002 |
-| ST-05 | 1.52 s | `FAULT,0.00,0.00,15.700` | SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005 |
-| ST-06 | 1.53〜2.50 s | FAULT のまま、電流は 0.9 倍ずつ減衰 | SPEC-PROT-007, SPEC-SIM-001 |
 | ST-07 | 全 251 行 | Rust 版 `sim_inv` の CSV とバイト単位で一致（`just parity`） | SPEC-SIM-003, SPEC-SIM-004 |
 
 ## 6. 合格基準
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | ctest 54 件（単体 47 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 54/54 |
+| テスト結果 | ctest 60 件（単体 47 ＋ 標準シナリオ 6 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 60/60 |
 | カバレッジ（app ＋ middleware、gcovr） | 行・関数・分岐すべて 100% | ✅ 行 108/108、関数 20/20、分岐 35/35 |
 | 静的検査 | clang-format の差分 0、cppcheck の指摘 0、コンパイラ警告 0 | ✅ |
 | 仕様の網羅 | 対象の仕様すべてに、実装と検証のトレースがある（`trace.py --check` が CI で成功） | ✅（7 章） |
@@ -321,37 +332,37 @@ stateDiagram-v2
 <!-- usdm:spec-trace:c:start -->
 | 要求 | 仕様 | 実装 | 検証 | 判定 |
 |---|---|---|---|---|
-| REQ-CMD-01-01 | SPEC-CMD-001 起動直後の状態は STOP とし、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V とする | `app_init`, `vf_init` | UT-APP-01, UT-MW-01 | ✅ |
-| REQ-CMD-01-01 | SPEC-CMD-002 STOP 中に運転指令（目標周波数）を受けたら、次の制御周期で RUN に遷移する | `app_start`, `app_tick`, `vf_set_target` | UT-APP-03, UT-APP-07 | ✅ |
-| REQ-CMD-01-01 | SPEC-CMD-003 STOP から RUN に遷移した制御周期のうちに、加減速ランプの計算と出力指令まで実行する | `app_handle_run`, `app_tick` | UT-APP-03 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-001 起動直後の状態は STOP とし、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V とする | `app_init`, `vf_init` | ST-01, UT-APP-01, UT-MW-01 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-002 STOP 中に運転指令（目標周波数）を受けたら、次の制御周期で RUN に遷移する | `app_start`, `app_tick`, `vf_set_target` | ST-02, UT-APP-03, UT-APP-07 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-003 STOP から RUN に遷移した制御周期のうちに、加減速ランプの計算と出力指令まで実行する | `app_handle_run`, `app_tick` | ST-02, UT-APP-03 | ✅ |
 | REQ-CMD-01-01 | SPEC-CMD-004 運転指令がない間は STOP を維持し、PWM 出力を指令しない | `app_tick` | UT-APP-02, UT-APP-16 | ✅ |
 | REQ-CMD-01-02 | SPEC-CMD-005 停止指令を受けたら目標周波数を 0 Hz とし、RUN のまま減速する | `app_stop`, `vf_set_target` | UT-APP-06 | ✅ |
 | REQ-CMD-01-02 | SPEC-CMD-006 停止指令後に出力周波数が 0 Hz 以下になった制御周期で STOP に遷移し、ゲートを遮断して出力電圧を 0 V とする | `app_handle_run`, `app_shutdown_output` | UT-APP-06, UT-APP-07 | ✅ |
 | REQ-CMD-02 | SPEC-CMD-007 状態・出力周波数 [Hz]・出力電圧指令 [V]・直近の計測電流 [A] を取得できる | `app_get_current_a`, `app_get_freq_hz`, `app_get_state`, `app_get_voltage_v`, `vf_get_freq_hz` | UT-APP-03, UT-APP-05 | ✅ |
 | REQ-CMD-02 | SPEC-CMD-008 状態名は STOP・RUN・FAULT の文字列で表す | `app_state_name` | UT-APP-14 | ✅ |
 | REQ-CMD-02 | SPEC-CMD-009 範囲外の状態値に対しては状態名として UNKNOWN を返す | `app_state_name` | UT-APP-14 | ✅ |
-| REQ-VF-01 | SPEC-VF-001 出力電圧を v_per_hz × 出力周波数 とする | `vf_calc_voltage` | UT-MW-09 | ✅ |
-| REQ-VF-01 | SPEC-VF-002 出力電圧の上限を max_voltage_v とする（上限を超える周波数では max_voltage_v に固定する） | `vf_calc_voltage` | UT-APP-04, UT-MW-10 | ✅ |
+| REQ-VF-01 | SPEC-VF-001 出力電圧を v_per_hz × 出力周波数 とする | `vf_calc_voltage` | ST-02, UT-MW-09 | ✅ |
+| REQ-VF-01 | SPEC-VF-002 出力電圧の上限を max_voltage_v とする（上限を超える周波数では max_voltage_v に固定する） | `vf_calc_voltage` | ST-03, UT-APP-04, UT-MW-10 | ✅ |
 | REQ-VF-01 | SPEC-VF-003 出力電圧の下限を 0 V とする（負の周波数が与えられても負の電圧を指令しない） | `vf_calc_voltage` | UT-MW-11 | ✅ |
 | REQ-VF-01 | SPEC-VF-004 RUN 中は、算出した出力電圧と出力周波数を制御周期ごとに PWM へ指令する | `app_handle_run` | UT-APP-03, UT-APP-04 | ✅ |
-| REQ-VF-02 | SPEC-VF-005 出力周波数が目標より低いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ増やす | `vf_ramp_step` | UT-APP-04, UT-MW-02, UT-MW-04 | ✅ |
+| REQ-VF-02 | SPEC-VF-005 出力周波数が目標より低いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ増やす | `vf_ramp_step` | ST-02, UT-APP-04, UT-MW-02, UT-MW-04 | ✅ |
 | REQ-VF-02 | SPEC-VF-006 出力周波数が目標より高いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ減らす | `vf_ramp_step` | UT-MW-05 | ✅ |
-| REQ-VF-02 | SPEC-VF-007 加減速の結果が目標を行き過ぎる場合は、出力周波数を目標周波数に一致させる | `vf_ramp_step` | UT-MW-03, UT-MW-04, UT-MW-06 | ✅ |
+| REQ-VF-02 | SPEC-VF-007 加減速の結果が目標を行き過ぎる場合は、出力周波数を目標周波数に一致させる | `vf_ramp_step` | ST-03, UT-MW-03, UT-MW-04, UT-MW-06 | ✅ |
 | REQ-VF-02 | SPEC-VF-008 出力周波数が目標と一致しているときは出力周波数を変えない | `vf_ramp_step` | UT-MW-07 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-001 出力電流を制御周期ごとに（状態によらず）計測する | `app_tick` | UT-APP-05 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-002 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | `vf_is_overcurrent` | UT-APP-09, UT-APP-17, UT-MW-12, UT-MW-13, UT-MW-14 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流を検出した制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `app_shutdown_output`, `app_tick` | UT-APP-08, UT-APP-09, UT-APP-10 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-002 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | `vf_is_overcurrent` | ST-04, ST-05, UT-APP-09, UT-APP-17, UT-MW-12, UT-MW-13, UT-MW-14 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流を検出した制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `app_shutdown_output`, `app_tick` | ST-05, UT-APP-08, UT-APP-09, UT-APP-10 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流を検出した制御周期には PWM 出力を指令しない | `app_tick` | UT-APP-08 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `app_tick`, `vf_reset` | UT-APP-08, UT-MW-08 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `app_tick`, `vf_reset` | ST-05, UT-APP-08, UT-MW-08 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `app_start` | UT-APP-11 | ✅ |
-| REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `app_tick` | UT-APP-11 | ✅ |
+| REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `app_tick` | ST-06, UT-APP-11 | ✅ |
 | REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `app_reset_fault` | UT-APP-12, UT-APP-13, UT-APP-15 | ✅ |
 | REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断）経由に限る | `HalInverter`, `sim_motor_as_hal` | テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-002 層の依存方向を app → middleware、app → hal、driver → hal に限り、違反はビルドエラーにする | `CMakeLists.txt` | レビュー・確認 | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-003 上位 3 層（app・middleware・hal）は OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std） | — | check_layer_includes.cmake | ✅ |
-| REQ-SIM-01 | SPEC-SIM-001 模擬モータを RL 一次遅れ回路とし、i ← i + dt × (V − R·i) / L で積分する。ゲート遮断中は V = 0 とする | `sim_gate_shutdown`, `sim_motor_step`, `sim_set_pwm_voltage` | テスト | ✅ |
-| REQ-SIM-01 | SPEC-SIM-002 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する | `load_scenario`, `main`, `sim_motor_set_resistance` | テスト | ✅ |
-| REQ-SIM-02 | SPEC-SIM-003 結果を CSV（time_s,state,freq_hz,voltage_v,current_a）で標準出力に出す。時刻・周波数・電圧は小数 2 桁、電流は小数 3 桁とする | `main` | テスト | ✅ |
+| REQ-SIM-01 | SPEC-SIM-001 模擬モータを RL 一次遅れ回路とし、i ← i + dt × (V − R·i) / L で積分する。ゲート遮断中は V = 0 とする | `sim_gate_shutdown`, `sim_motor_step`, `sim_set_pwm_voltage` | ST-02, ST-03, ST-04, ST-06 | ✅ |
+| REQ-SIM-01 | SPEC-SIM-002 標準シナリオは制御周期 0.01 s で 0〜2.5 s（251 周期）とし、0.1 s に 50 Hz の運転指令、1.5 s に負荷抵抗を 5 Ω に変更する | `load_scenario`, `main`, `sim_motor_set_resistance` | ST-01, ST-02, ST-04, ST-06 | ✅ |
+| REQ-SIM-02 | SPEC-SIM-003 結果を CSV（time_s,state,freq_hz,voltage_v,current_a）で標準出力に出す。時刻・周波数・電圧は小数 2 桁、電流は小数 3 桁とする | `main` | ST-01 | ✅ |
 | REQ-SIM-02 | SPEC-SIM-004 C 版と Rust 版の CSV は、同じシナリオでバイト単位で一致する | — | テスト | ✅ |
 | REQ-SIM-03 | SPEC-SIM-005 起動オプション --realtime を付けると、制御周期ごとに実時間に合わせて SPEC-SIM-003 の CSV を 1 行ずつ出力し、行ごとに flush する。オプションなしの動作と出力は今までどおりとする（SPEC-SIM-004 を保つ） | `main` | ST-RT-01, ST-RT-02, UT-OPT-01, UT-OPT-02, UT-OPT-05, UT-OPT-07 | ✅ |
 | REQ-SIM-03 | SPEC-SIM-006 実時間モードの実行時間を --duration で指定できる。既定は sim_duration_s とし、0 なら quit の指令まで動き続ける | `main` | ST-RT-01, ST-RT-03, UT-OPT-01, UT-OPT-02, UT-OPT-03, UT-OPT-04, UT-OPT-06 | ✅ |
@@ -371,7 +382,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 54 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"]
+    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 60 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"]
     C -.->|失敗| X["CI 失敗 → PR をマージ不可"]
     D -.->|未達| X
 ```
@@ -385,12 +396,10 @@ just cov     # build-cov/html/index.html にカバレッジレポートを出力
 ### テストコードのコメント
 
 各テストには、本書と同じ項目（ケース ID・目的・技法・前提・手順・期待値・検証する仕様）を Doxygen コメント（`@test`）で書いている。
-`just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 53 件のテストが一覧になる。関数・引数・戻り値に Doxygen コメントがないと、`cmake/check_doxygen_warnings.cmake` が `just docs` を失敗させる（CI でも検査する）。
+`just docs` を実行すると、Doxygen の設計書に「テスト一覧」ページ（`test.html`）ができ、全 59 件のテストが一覧になる。関数・引数・戻り値に Doxygen コメントがないと、`cmake/check_doxygen_warnings.cmake` が `just docs` を失敗させる（CI でも検査する）。
 各テストのページには、そのテストが呼び出す製品コードの関数も表示される（`REFERENCES_RELATION`）。
 GoogleTest の `TEST_F` / `TEST` マクロは、Doxyfile の `PREDEFINED` 設定で通常の関数として解釈させている。
 
 ## 9. 既知の課題と今後の追加候補
 
-| 内容 | 対応案 |
-|---|---|
-| シミュレーションテストの ST-01〜06 は、CSV と波形を目で確認している | 期待値を書いた CSV を用意し、ctest で比較して自動化する |
+現在、登録している項目はない。

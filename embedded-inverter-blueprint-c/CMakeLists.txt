@@ -143,6 +143,14 @@ if(BUILD_TESTING)
     target_link_libraries(test_sim_command PRIVATE sim_options GTest::gtest_main)
     gtest_discover_tests(test_sim_command DISCOVERY_MODE PRE_TEST)
 
+    # 標準シナリオのシミュレーションテスト（sim_inv の CSV を、Rust 版と共通の期待値 CSV と比べる）
+    add_executable(test_sim_scenario tests/test_sim_scenario.cpp)
+    target_link_libraries(test_sim_scenario PRIVATE GTest::gtest_main)
+    target_compile_definitions(test_sim_scenario PRIVATE SIM_INV_PATH="$<TARGET_FILE:sim_inv>"
+                               SIM_EXPECTED_CSV="${CMAKE_CURRENT_SOURCE_DIR}/../spec/expected/standard-scenario.csv")
+    add_dependencies(test_sim_scenario sim_inv)
+    gtest_discover_tests(test_sim_scenario DISCOVERY_MODE PRE_TEST)
+
     # 実時間モードと指令のシステムテスト（ビルドした sim_inv を別プロセスで起動する）
     add_executable(test_sim_realtime tests/test_sim_realtime.cpp)
     target_link_libraries(test_sim_realtime PRIVATE GTest::gtest_main)

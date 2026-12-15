@@ -24,6 +24,12 @@ flowchart LR
 | 各実装の `docs/design/*.md` | `<!-- usdm:… -->` で囲んだ部分（要求一覧・テストケース表・トレース表） |
 | Excel（`--xlsx`） | USDM シート、実装ごとのマトリクス、パラメータ。GitHub Pages の `/spec/` から取得できる |
 
+## 期待値
+
+[expected/standard-scenario.csv](expected/standard-scenario.csv) は、標準シナリオ（SPEC-SIM-002）の期待値（ヘッダ ＋ 251 行）。
+C 言語版と Rust 版のシミュレーションテスト（ST-01〜06）が、`sim_inv` の出力をこのファイルと比べる。
+値は `sim_inv` の出力の写しではなく、仕様の式から別に計算したもの。仕様を変えたときは、出力を写して上書きせず、変更後の仕様から値を求め直す。
+
 ## 使い方
 
 ```sh
