@@ -1,5 +1,5 @@
 # CI: C 版・Rust 版それぞれ フォーマット検査 → 静的解析 → テスト → カバレッジ → 波形 → 設計書（just all）
-#     + C 版の実機ドライバ（STM32G4）のクロスビルド
+#     + C 版・Rust 版の実機ドライバ（STM32G4）のクロスビルド
 #     + C 版と Rust 版のシミュレーション CSV 完全一致チェック
 #     + Rust 版の分岐カバレッジ（nightly）
 #     + 要求・仕様のトレーサビリティ検査（USDM → 実装 → テスト）
@@ -159,6 +159,9 @@ jobs:
 
       - name: no_std 層のベアメタル（Cortex-M4F）ビルド
         run: just nostd
+
+      - name: 実機ドライバ（STM32G474）のビルドとリンク
+        run: just stm32
 
       - name: C と Rust のシミュレーション CSV 完全一致チェック
         run: just parity

@@ -4,7 +4,7 @@
 # 宣言していないクレートは `use` できない（コンパイルエラー）= 依存ルールの機械的な強制。
 #
 #   inv_app ──▶ inv_middleware
-#      └──────▶ inv_hal ◀── inv_driver_sim
+#      └──────▶ inv_hal ◀── inv_driver_sim, inv_driver_stm32
 #   app_main ──▶ inv_app + inv_driver_sim（DI の組み立てのみ）
 # Trace: SPEC-ARCH-002
 [workspace]
@@ -14,6 +14,7 @@ members = [
     "crates/02_middleware",
     "crates/03_hal",
     "crates/04_driver_sim",
+    "crates/04_driver_stm32",
     "crates/app_main",
 ]
 

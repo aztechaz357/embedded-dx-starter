@@ -13,7 +13,7 @@
 | 実装 | 対象の仕様（実装済） | 実装へのトレースあり | 検証ありの仕様 | 未トレース |
 |---|---:|---:|---:|---:|
 | C 言語版 | 47 | 42 / 42 | 47 / 47 | ✅ 0 |
-| Rust 版 | 35 | 31 / 31 | 35 / 35 | ✅ 0 |
+| Rust 版 | 45 | 40 / 40 | 45 / 45 | ✅ 0 |
 | 波形表示ツール（Python） | 14 | 12 / 12 | 14 / 14 | ✅ 0 |
 
 計画中（未実装）の仕様: 0 件。
@@ -107,17 +107,20 @@
 
 | 要求 | 仕様 | C 言語版 実装 | C 言語版 検証 | Rust 版 実装 | Rust 版 検証 | 波形表示ツール（Python） 実装 | 波形表示ツール（Python） 検証 | 判定 |
 |---|---|---|---|---|---|---|---|---|
-| REQ-HW-01 | **SPEC-HW-001** app・middleware・hal を変更せずに、実機ドライバと組み合わせて Cortex-M4F 向けにビルドできる | [CMakeLists.txt](../../embedded-inverter-blueprint-c/CMakeLists.txt)<br>[stm32_inverter_as_hal](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_inverter.h) | [UT-STM-14](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp)<br>テスト | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
-| REQ-HW-01 | **SPEC-HW-002** 指令された線間電圧（実効値）と周波数の三相正弦波（U → V → W の順に 120° ずつ遅れる）を PWM で出力する | [stm32_inverter_on_pwm_update](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_inverter.h)<br>[stm32_pwm_calc_duty](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_pwm_calc.h)<br>[write_zero_voltage](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c)<br>[hal_set_pwm_voltage](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-01](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp)<br>[UT-STM-08](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
+| REQ-HW-01 | **SPEC-HW-001** app・middleware・hal を変更せずに、実機ドライバと組み合わせて Cortex-M4F 向けにビルドできる | [CMakeLists.txt](../../embedded-inverter-blueprint-c/CMakeLists.txt)<br>[stm32_inverter_as_hal](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_inverter.h) | [UT-STM-14](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp)<br>テスト | [Cargo.toml](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/Cargo.toml)<br>[impl HalInverter for Stm32Inverter](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | [main](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/examples/nucleo_g474.rs)<br>[UT-STM-12](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs)<br>[just stm32](../../embedded-inverter-blueprint-rs/justfile)<br>テスト | 対象外 | 対象外 | ✅ |
+| REQ-HW-01 | **SPEC-HW-002** 指令された線間電圧（実効値）と周波数の三相正弦波（U → V → W の順に 120° ずつ遅れる）を PWM で出力する | [stm32_inverter_on_pwm_update](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_inverter.h)<br>[stm32_pwm_calc_duty](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_pwm_calc.h)<br>[write_zero_voltage](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c)<br>[hal_set_pwm_voltage](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-01](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp)<br>[UT-STM-08](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | [duty](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/calc.rs)<br>[on_pwm_update](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs)<br>[write_duty](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs)<br>[set_pwm_voltage](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | [UT-STM-01](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/calc.rs)<br>[UT-STM-05](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | 対象外 | 対象外 | ✅ |
 | REQ-HW-01 | **SPEC-HW-003** 中央揃えの相補 PWM とし、設定したキャリア周波数で動かして、デューティ比をキャリア 1 周期に 1 回更新する | [stm32_inverter_init](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_inverter.h)<br>[stm32_inverter_on_pwm_update](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_inverter.h)<br>[calc_period](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c)<br>[start_timer](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-05](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp)<br>[UT-STM-08](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
 | REQ-HW-01 | **SPEC-HW-004** 上下アームの切り替えにデッドタイムを入れる。設定できる値の刻みに合わないときは、指定より長い側に丸める | [stm32_pwm_calc_dead_time](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_pwm_calc.h)<br>[start_timer](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-03](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp)<br>[UT-STM-05](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
-| REQ-HW-01 | **SPEC-HW-005** デューティ比は 1 − max_duty 以上、max_duty 以下に制限する | [stm32_pwm_calc_duty](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_pwm_calc.h)<br>[clamp_duty](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_pwm_calc.c) | [UT-STM-02](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
+| REQ-HW-01 | **SPEC-HW-005** デューティ比は 1 − max_duty 以上、max_duty 以下に制限する | [stm32_pwm_calc_duty](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_pwm_calc.h)<br>[clamp_duty](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_pwm_calc.c) | [UT-STM-02](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | [duty](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/calc.rs) | [UT-STM-02](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/calc.rs) | 対象外 | 対象外 | ✅ |
+| REQ-HW-01 | **SPEC-HW-012** 出力周波数の指令は、電圧の指令とは別に受け取る。周波数の指令が 0 Hz の間は、電圧の指令があっても出力を 0 V とする | 対象外 | 対象外 | [set_frequency](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs)<br>[on_pwm_update](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | [UT-STM-06](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | 対象外 | 対象外 | ✅ |
 | REQ-HW-02 | **SPEC-HW-006** U・V 相の電流を、キャリア 1 周期に 1 回、PWM に同期して AD 変換する | [stm32_inverter_init](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_inverter.h)<br>[start_timer](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c)<br>[start_adc](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-06](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
-| REQ-HW-02 | **SPEC-HW-007** 電流の計測値は、三相（W 相は U・V 相から計算）のうち絶対値が最大の相の電流 [A]（符号付き）とする | [stm32_pwm_calc_peak_current](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_pwm_calc.h)<br>[hal_read_current_a](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-04](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp)<br>[UT-STM-10](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
-| REQ-HW-03 | **SPEC-HW-008** ゲート遮断の指示を受けたら、その呼び出しの中で全相の上下アームをオフにし、次の電圧指令まで保つ | [hal_set_pwm_voltage](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c)<br>[hal_gate_shutdown](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-09](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp)<br>[UT-STM-14](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
-| REQ-HW-03 | **SPEC-HW-009** 初期化が終わっても、最初の電圧指令を受けるまでは全相の上下アームをオフにしておく | [stm32_inverter_init](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_inverter.h)<br>[start_timer](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-07](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
+| REQ-HW-02 | **SPEC-HW-007** 電流の計測値は、三相（W 相は U・V 相から計算）のうち絶対値が最大の相の電流 [A]（符号付き）とする | [stm32_pwm_calc_peak_current](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_pwm_calc.h)<br>[hal_read_current_a](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-04](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp)<br>[UT-STM-10](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | [peak_current](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/calc.rs)<br>[read_current_a](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | [UT-STM-03](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/calc.rs)<br>[UT-STM-08](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | 対象外 | 対象外 | ✅ |
+| REQ-HW-03 | **SPEC-HW-008** ゲート遮断の指示を受けたら、その呼び出しの中で全相の上下アームをオフにし、次の電圧指令まで保つ | [hal_set_pwm_voltage](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c)<br>[hal_gate_shutdown](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-09](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp)<br>[UT-STM-14](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | [set_pwm_voltage](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs)<br>[gate_shutdown](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | [UT-STM-07](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs)<br>[UT-STM-12](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | 対象外 | 対象外 | ✅ |
+| REQ-HW-03 | **SPEC-HW-009** 初期化が終わっても、最初の電圧指令を受けるまでは全相の上下アームをオフにしておく | [stm32_inverter_init](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_inverter.h)<br>[start_timer](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-07](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | [new](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | [UT-STM-04](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | 対象外 | 対象外 | ✅ |
 | REQ-HW-03 | **SPEC-HW-010** 設定が範囲外のとき、または ADC が 1 ms 以内に応答しないときは初期化を失敗とし、ゲートを遮断したままにする | [stm32_inverter_init](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_inverter.h)<br>[wait_bits](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c)<br>[is_valid_config](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c)<br>[start_adc](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-11](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp)<br>[UT-STM-12](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
-| REQ-HW-03 | **SPEC-HW-011** 電圧指令・周波数指令が負・無限大・NaN のとき、または周波数がキャリア周波数の半分を超えるときは、出力を 0 V とする | [hal_set_pwm_voltage](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-13](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
+| REQ-HW-03 | **SPEC-HW-011** 電圧指令・周波数指令が負・無限大・NaN のとき、または周波数がキャリア周波数の半分を超えるときは、出力を 0 V とする | [hal_set_pwm_voltage](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/src/stm32_inverter.c) | [UT-STM-13](../../embedded-inverter-blueprint-c/tests/test_stm32_inverter.cpp) | [set_frequency](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs)<br>[set_pwm_voltage](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | [UT-STM-09](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | 対象外 | 対象外 | ✅ |
+| REQ-HW-03 | **SPEC-HW-013** 設定が範囲外のとき、または周辺回路の操作か最初の電流計測に失敗したときは初期化を失敗とし、ゲートを遮断したままにする | 対象外 | 対象外 | [Config::is_valid](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs)<br>[new](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | [UT-STM-10](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | 対象外 | 対象外 | ✅ |
+| REQ-HW-03 | **SPEC-HW-014** 運転中に電流計測に失敗したときは、電流の計測値を無限大とし、過電流保護で停止させる。 PWM またはゲートの操作に失敗したときはゲートの遮断を指示し、以後は初期化し直すまでゲートを有効にせず、電流の計測値を無限大とする | 対象外 | 対象外 | [on_pwm_update](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs)<br>[set_pwm_voltage](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs)<br>[read_current_a](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs)<br>[gate_shutdown](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | [UT-STM-11](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | 対象外 | 対象外 | ✅ |
 
 ## 3. XDDP トレーサビリティマトリクス（仕様 × モジュール）
 
@@ -181,43 +184,53 @@
 
 ### Rust 版
 
-| 仕様 | 01_app | 02_middleware | 03_hal | 04_driver_sim | app_main | build |
-|---|---|---|---|---|---|---|
-| SPEC-CMD-001 | ●1 ○1 | ●1 ○1 |  |  | ○1 |  |
-| SPEC-CMD-002 | ●2 ○2 | ●1 |  |  | ○1 |  |
-| SPEC-CMD-003 | ●2 ○1 |  |  |  | ○1 |  |
-| SPEC-CMD-004 | ●1 ○2 |  |  |  |  |  |
-| SPEC-CMD-005 | ●1 ○1 | ●1 |  |  |  |  |
-| SPEC-CMD-006 | ●2 ○2 |  |  |  |  |  |
-| SPEC-CMD-007 | ●4 ○2 | ●1 |  |  |  |  |
-| SPEC-CMD-008 | ●1 ○1 |  |  |  |  |  |
-| SPEC-VF-001 |  | ●1 ○2 |  |  | ○1 |  |
-| SPEC-VF-002 | ○1 | ●1 ○3 |  |  | ○1 |  |
-| SPEC-VF-003 |  | ●1 ○2 |  |  |  |  |
-| SPEC-VF-004 | ●1 ○2 |  |  |  |  |  |
-| SPEC-VF-005 | ○1 | ●1 ○3 |  |  | ○1 |  |
-| SPEC-VF-006 |  | ●1 ○2 |  |  |  |  |
-| SPEC-VF-007 |  | ●1 ○5 |  |  | ○1 |  |
-| SPEC-VF-008 |  | ●1 ○3 |  |  |  |  |
-| SPEC-PROT-001 | ●1 ○1 |  |  |  |  |  |
-| SPEC-PROT-002 | ○2 | ●1 ○4 |  |  | ○2 |  |
-| SPEC-PROT-003 | ●2 ○3 |  |  |  | ○1 |  |
-| SPEC-PROT-004 | ●1 ○1 |  |  |  |  |  |
-| SPEC-PROT-005 | ●1 ○1 | ●1 ○1 |  |  | ○1 |  |
-| SPEC-PROT-006 | ●1 ○1 |  |  |  |  |  |
-| SPEC-PROT-007 | ●1 ○1 |  |  |  | ○1 |  |
-| SPEC-PROT-008 | ●1 ○3 |  |  |  |  |  |
-| SPEC-ARCH-001 |  |  | ●1 | ●1 |  |  |
-| SPEC-ARCH-002 | ●1 |  |  |  |  | ●1 |
-| SPEC-ARCH-003 | ●1 | ●1 | ●1 |  |  | ○1 |
-| SPEC-SIM-001 |  |  |  | ●2 ○2 | ○4 |  |
-| SPEC-SIM-002 |  |  |  | ●1 ○1 | ●2 ○4 | ○1 |
-| SPEC-SIM-003 |  |  |  |  | ●1 ○1 | ○1 |
-| SPEC-SIM-004 |  |  |  |  |  | ○1 |
-| SPEC-SIM-005 |  |  |  |  | ●2 ○6 |  |
-| SPEC-SIM-006 |  |  |  |  | ●3 ○7 |  |
-| SPEC-SIM-007 |  |  |  |  | ●7 ○8 |  |
-| SPEC-SIM-008 |  |  |  |  | ●5 ○7 | ○1 |
+| 仕様 | 01_app | 02_middleware | 03_hal | 04_driver_sim | 04_driver_stm32 | app_main | build |
+|---|---|---|---|---|---|---|---|
+| SPEC-CMD-001 | ●1 ○1 | ●1 ○1 |  |  |  | ○1 |  |
+| SPEC-CMD-002 | ●2 ○2 | ●1 |  |  |  | ○1 |  |
+| SPEC-CMD-003 | ●2 ○1 |  |  |  |  | ○1 |  |
+| SPEC-CMD-004 | ●1 ○2 |  |  |  |  |  |  |
+| SPEC-CMD-005 | ●1 ○1 | ●1 |  |  |  |  |  |
+| SPEC-CMD-006 | ●2 ○2 |  |  |  |  |  |  |
+| SPEC-CMD-007 | ●4 ○2 | ●1 |  |  |  |  |  |
+| SPEC-CMD-008 | ●1 ○1 |  |  |  |  |  |  |
+| SPEC-VF-001 |  | ●1 ○2 |  |  |  | ○1 |  |
+| SPEC-VF-002 | ○1 | ●1 ○3 |  |  |  | ○1 |  |
+| SPEC-VF-003 |  | ●1 ○2 |  |  |  |  |  |
+| SPEC-VF-004 | ●1 ○2 |  |  |  |  |  |  |
+| SPEC-VF-005 | ○1 | ●1 ○3 |  |  |  | ○1 |  |
+| SPEC-VF-006 |  | ●1 ○2 |  |  |  |  |  |
+| SPEC-VF-007 |  | ●1 ○5 |  |  |  | ○1 |  |
+| SPEC-VF-008 |  | ●1 ○3 |  |  |  |  |  |
+| SPEC-PROT-001 | ●1 ○1 |  |  |  |  |  |  |
+| SPEC-PROT-002 | ○2 | ●1 ○4 |  |  |  | ○2 |  |
+| SPEC-PROT-003 | ●2 ○3 |  |  |  |  | ○1 |  |
+| SPEC-PROT-004 | ●1 ○1 |  |  |  |  |  |  |
+| SPEC-PROT-005 | ●1 ○1 | ●1 ○1 |  |  |  | ○1 |  |
+| SPEC-PROT-006 | ●1 ○1 |  |  |  |  |  |  |
+| SPEC-PROT-007 | ●1 ○1 |  |  |  |  | ○1 |  |
+| SPEC-PROT-008 | ●1 ○3 |  |  |  |  |  |  |
+| SPEC-ARCH-001 |  |  | ●1 | ●1 |  |  |  |
+| SPEC-ARCH-002 | ●1 |  |  |  |  |  | ●1 |
+| SPEC-ARCH-003 | ●1 | ●1 | ●1 |  |  |  | ○1 |
+| SPEC-SIM-001 |  |  |  | ●2 ○2 |  | ○4 |  |
+| SPEC-SIM-002 |  |  |  | ●1 ○1 |  | ●2 ○4 | ○1 |
+| SPEC-SIM-003 |  |  |  |  |  | ●1 ○1 | ○1 |
+| SPEC-SIM-004 |  |  |  |  |  |  | ○1 |
+| SPEC-SIM-005 |  |  |  |  |  | ●2 ○6 |  |
+| SPEC-SIM-006 |  |  |  |  |  | ●3 ○7 |  |
+| SPEC-SIM-007 |  |  |  |  |  | ●7 ○8 |  |
+| SPEC-SIM-008 |  |  |  |  |  | ●5 ○7 | ○1 |
+| SPEC-HW-001 |  |  |  |  | ●2 ○2 |  | ○1 |
+| SPEC-HW-002 |  |  |  |  | ●4 ○2 |  |  |
+| SPEC-HW-005 |  |  |  |  | ●1 ○1 |  |  |
+| SPEC-HW-012 |  |  |  |  | ●2 ○1 |  |  |
+| SPEC-HW-007 |  |  |  |  | ●2 ○2 |  |  |
+| SPEC-HW-008 |  |  |  |  | ●2 ○2 |  |  |
+| SPEC-HW-009 |  |  |  |  | ●1 ○1 |  |  |
+| SPEC-HW-011 |  |  |  |  | ●2 ○1 |  |  |
+| SPEC-HW-013 |  |  |  |  | ●2 ○1 |  |  |
+| SPEC-HW-014 |  |  |  |  | ●4 ○1 |  |  |
 
 ### 波形表示ツール（Python）
 
@@ -438,6 +451,31 @@
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | UT-DRV-01 | 検証 | SPEC-SIM-001 |
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | UT-DRV-02 | 検証 | SPEC-SIM-001 |
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | UT-DRV-03 | 検証 | SPEC-SIM-002 |
+| 04_driver_stm32 | [crates/04_driver_stm32/Cargo.toml](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/Cargo.toml) | Cargo.toml | 実装 | SPEC-HW-001 |
+| 04_driver_stm32 | [crates/04_driver_stm32/examples/nucleo_g474.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/examples/nucleo_g474.rs) | main | 検証 | SPEC-HW-001 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/calc.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/calc.rs) | duty | 実装 | SPEC-HW-002, SPEC-HW-005 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/calc.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/calc.rs) | peak_current | 実装 | SPEC-HW-007 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/calc.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/calc.rs) | UT-STM-01 | 検証 | SPEC-HW-002 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/calc.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/calc.rs) | UT-STM-02 | 検証 | SPEC-HW-005 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/calc.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/calc.rs) | UT-STM-03 | 検証 | SPEC-HW-007 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | Config::is_valid | 実装 | SPEC-HW-013 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | new | 実装 | SPEC-HW-009, SPEC-HW-013 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | set_frequency | 実装 | SPEC-HW-011, SPEC-HW-012 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | on_pwm_update | 実装 | SPEC-HW-002, SPEC-HW-012, SPEC-HW-014 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | write_duty | 実装 | SPEC-HW-002 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | impl HalInverter for Stm32Inverter | 実装 | SPEC-HW-001 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | set_pwm_voltage | 実装 | SPEC-HW-002, SPEC-HW-008, SPEC-HW-011, SPEC-HW-014 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | read_current_a | 実装 | SPEC-HW-007, SPEC-HW-014 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/lib.rs) | gate_shutdown | 実装 | SPEC-HW-008, SPEC-HW-014 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/tests.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | UT-STM-04 | 検証 | SPEC-HW-009 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/tests.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | UT-STM-05 | 検証 | SPEC-HW-002 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/tests.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | UT-STM-06 | 検証 | SPEC-HW-012 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/tests.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | UT-STM-07 | 検証 | SPEC-HW-008 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/tests.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | UT-STM-08 | 検証 | SPEC-HW-007 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/tests.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | UT-STM-09 | 検証 | SPEC-HW-011 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/tests.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | UT-STM-10 | 検証 | SPEC-HW-013 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/tests.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | UT-STM-11 | 検証 | SPEC-HW-014 |
+| 04_driver_stm32 | [crates/04_driver_stm32/src/tests.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/tests.rs) | UT-STM-12 | 検証 | SPEC-HW-001, SPEC-HW-008 |
 | app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | parse_command | 実装 | SPEC-SIM-007, SPEC-SIM-008 |
 | app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | apply | 実装 | SPEC-SIM-007 |
 | app_main | [crates/app_main/src/command.rs](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | Script::next | 実装 | SPEC-SIM-007, SPEC-SIM-008 |
@@ -478,6 +516,7 @@
 | app_main | [crates/app_main/tests/scenario.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/scenario.rs) | ST-06 | 検証 | SPEC-PROT-007, SPEC-SIM-001, SPEC-SIM-002 |
 | build | [Cargo.toml](../../embedded-inverter-blueprint-rs/Cargo.toml) | Cargo.toml | 実装 | SPEC-ARCH-002 |
 | build | [justfile](../../embedded-inverter-blueprint-rs/justfile) | just nostd | 検証 | SPEC-ARCH-003 |
+| build | [justfile](../../embedded-inverter-blueprint-rs/justfile) | just stm32 | 検証 | SPEC-HW-001 |
 | build | [justfile](../../embedded-inverter-blueprint-rs/justfile) | just parity | 検証 | SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-004, SPEC-SIM-008 |
 
 ### 波形表示ツール（Python）

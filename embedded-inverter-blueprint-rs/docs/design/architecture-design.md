@@ -11,12 +11,13 @@
 ## 1. 目的と範囲
 
 本書は、C 言語版と同じ仕様の汎用インバータ模擬ソフトウェアを Rust で実装した `embedded-inverter-blueprint-rs` について、構造と振る舞いを定義する。
-対象は Cargo Workspace の 5 クレートである。
+対象は Cargo Workspace の 6 クレートである。
 
 - `inv_app`
 - `inv_middleware`
 - `inv_hal`
-- `inv_driver_sim`
+- `inv_driver_sim`（PC 用の模擬モータ）
+- `inv_driver_stm32`（実機ドライバ。4.2 節）
 - `app_main`（実行ファイル `sim_inv`）
 
 振る舞い（状態遷移・制御周期の処理・出力 CSV）は C 言語版と同一である。本書では、Rust で実現方法が変わる部分を中心に記述する。
@@ -52,9 +53,9 @@
 | REQ-TOOL-03 | ツールの画面から運転を操作できること | SPEC-TOOL-009, SPEC-TOOL-010 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-04 | 観測した波形を残し、後から見直せること | SPEC-TOOL-011, SPEC-TOOL-012 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-05 | 開発者が手元ですぐに使え、品質を保ったまま改良できること | SPEC-TOOL-013, SPEC-TOOL-014 | ✅ 実装済 0.5.0 |
-| REQ-HW-01 | PC で確かめた制御ロジックで、三相モータを駆動できること | SPEC-HW-001, SPEC-HW-002, SPEC-HW-003, SPEC-HW-004, SPEC-HW-005 | ✅ 実装済 0.6.0 |
+| REQ-HW-01 | PC で確かめた制御ロジックで、三相モータを駆動できること | SPEC-HW-001, SPEC-HW-002, SPEC-HW-003, SPEC-HW-004, SPEC-HW-005, SPEC-HW-012 | ✅ 実装済 0.6.0 |
 | REQ-HW-02 | モータの電流を計測できること | SPEC-HW-006, SPEC-HW-007 | ✅ 実装済 0.6.0 |
-| REQ-HW-03 | 異常のときや準備ができていないときに、モータへ電圧を出さないこと | SPEC-HW-008, SPEC-HW-009, SPEC-HW-010, SPEC-HW-011 | ✅ 実装済 0.6.0 |
+| REQ-HW-03 | 異常のときや準備ができていないときに、モータへ電圧を出さないこと | SPEC-HW-008, SPEC-HW-009, SPEC-HW-010, SPEC-HW-011, SPEC-HW-013, SPEC-HW-014 | ✅ 実装済 0.6.0 |
 
 要求・理由・説明・仕様の全文は [要求仕様書（USDM）](../../../spec/generated/requirements-spec.md)、仕様ごとの実装・検証の対応は [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` から自動生成している。
 <!-- usdm:requirements:end -->
@@ -89,9 +90,13 @@ flowchart TB
     subgraph L4["crates/04_driver_sim : inv_driver_sim"]
         SIM["SimMotor<br/>RL 一次遅れ模擬モータ"]
     end
+    subgraph L4B["crates/04_driver_stm32 : inv_driver_stm32（no_std）"]
+        STM["Stm32Inverter<br/>embedded-hal の PWM・端子"]
+    end
     APP -->|uses| VF
     APP -->|トレイト境界| HAL
     SIM -.->|impl HalInverter| HAL
+    STM -.->|impl HalInverter| HAL
     MAIN -->|"InverterApp::new(SimMotor, cfg)"| APP
     MAIN -->|constructs| SIM
 ```
@@ -102,6 +107,7 @@ flowchart TB
 | `inv_middleware` | なし | ✅ | 加減速ランプ・V/f 演算・過電流判定 |
 | `inv_hal` | なし | ✅ | `trait HalInverter` の定義 |
 | `inv_driver_sim` | `inv_hal` | — | RL 模擬モータ（`impl HalInverter`） |
+| `inv_driver_stm32` | `inv_hal`, `embedded-hal`, `libm` | ✅ | 実機の三相 PWM・電流計測・ゲート遮断（`impl HalInverter`） |
 | `app_main` | `inv_app`, `inv_driver_sim` | — | DI とシナリオの実行 |
 
 `app_main` は `inv_middleware` に直接依存しない。設定型 `ControlConfig` は `inv_app` が再エクスポートしたものを使い、依存の経路を最小にする。
@@ -120,6 +126,7 @@ Rust 版では、抽象をトレイト `HalInverter`（`inv_hal`）で表す。
 | `inv_app`（`InverterApp<H: HalInverter>`） | 上位：状態遷移と制御周期の方針 | トレイト `HalInverter` だけを知る。`inv_driver_sim` は `[dependencies]` に無い |
 | `inv_hal`（`trait HalInverter`） | 抽象：ハードウェアに求める操作 | なし |
 | `inv_driver_sim`（`SimMotor`） | 詳細：PC 用の模擬モータ | `impl HalInverter for SimMotor` でトレイトを実装する |
+| `inv_driver_stm32`（`Stm32Inverter`） | 詳細：実機の PWM と ADC | `impl HalInverter for Stm32Inverter` でトレイトを実装する |
 | `app_main`（`main`） | 組み立て：どの実装を使うかを決める | `inv_app` と `inv_driver_sim` |
 
 実行時の呼び出しは「app → HAL → driver」の向きだが、クレートの依存は driver から HAL へ向く。これが「依存の逆転」である（上の図の点線）。
@@ -127,6 +134,50 @@ Rust 版では、抽象をトレイト `HalInverter`（`inv_hal`）で表す。
 
 C 言語版は関数ポインタ構造体と `ctx` で実行時に差し替えるが、Rust 版はジェネリクスで型として注入する（静的ディスパッチ）。
 単体テストでは `FakeHal` を、実機では STM32 のドライバを、`inv_app` を変えずに差し込める。
+
+### 4.2 実機ドライバ `inv_driver_stm32`
+
+`embedded-hal` 1.0 のトレイトの上に作り、対象は STM32G474 とする（SPEC-HW-001・002・005・007〜009・011〜014）。三相の計算は C 言語版と同じ式である。
+
+```mermaid
+flowchart LR
+    subgraph CTRL["制御周期"]
+        TICK["app.tick()"]
+        FREQ["set_frequency(app.freq_hz())"]
+    end
+    subgraph ISR["PWM の更新割り込み（キャリア周期ごと）"]
+        UPD["on_pwm_update<br/>位相を進め、三相のデューティ比を計算"]
+    end
+    subgraph PORT["周辺回路（トレイト）"]
+        PWM["SetDutyCycle × 3"]
+        GATE["OutputPin<br/>ゲートの許可端子"]
+        ADC["PhaseCurrentAdc<br/>U・V 相の AD 変換値"]
+    end
+    TICK -->|電圧の指令| UPD
+    FREQ -->|周波数の指令| UPD
+    TICK -->|許可 / 遮断| GATE
+    UPD --> PWM
+    ADC -->|電流| TICK
+```
+
+C 言語版との違い:
+
+| 項目 | C 言語版 | Rust 版 | 理由 |
+|---|---|---|---|
+| 周辺回路 | レジスタを直接操作する | `embedded-hal` のトレイトで受け取る | マイコンを変えても、そのまま使える |
+| PWM の方式・デッドタイム・AD 変換の同期 | ドライバが設定する | ボードの初期化（HAL クレート）で設定する | `embedded-hal` に、これらを設定するトレイトがない |
+| ゲートの遮断 | タイマの出力許可ビット（MOE） | ゲートの許可端子（`OutputPin`） | 同上。MOE を操作する型に `OutputPin` を実装して渡すこともできる |
+| ADC | レジスタを直接読む | `PhaseCurrentAdc` をこのクレートで定義する | `embedded-hal` 1.0 で ADC のトレイトが廃止された。0.2 の `OneShot` は読むたびに変換するため、PWM に同期した計測に合わない |
+| 周波数の指令 | HAL の引数で渡る | `set_frequency` で別に渡す | `HalInverter::set_pwm_voltage` の引数が電圧だけである。`inv_app` を変えずに済ませた |
+| 周辺回路の故障 | 初期化のときだけ確かめる | 運転中も確かめ、電流を無限大と報告して `Fault` にする | トレイトの操作が `Result` を返す |
+
+使う前に知っておくこと:
+
+- **周波数の渡し忘れ**: `set_frequency` を呼ばない間は 0 V になる。ただし、途中から呼ばなくなった場合は検出できず、最後の周波数のままになる。
+- **デッドタイム**: `stm32g4xx-hal` 0.1.0 は、指定した時間をクロック数に切り捨ててから設定する。端数が出る値では、指定よりわずかに短くなることがあるので、余裕を持たせる。
+- **AD 変換の同期**: `stm32g4xx-hal` 0.1.0 の PWM には、AD 変換を始めるトリガを設定する関数がない。レジスタの操作で設定する必要がある。
+- **過電流保護の速さ**: 遮断の判定は制御周期ごとのソフトウェアだけで行う。短絡のような速い過電流には、ハードウェアの遮断（ブレーキ入力など）が別に必要である。
+- **実機では未確認**: 波形と電流の計測は [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で、割り込みとの共有は [#42](https://github.com/aztechaz357/embedded-dx-starter/issues/42) で扱う。
 
 ## 5. クラス図
 
@@ -535,6 +586,7 @@ embedded-inverter-blueprint-rs/
 │   ├── 02_middleware/  inv_middleware  src/lib.rs
 │   ├── 03_hal/         inv_hal         src/lib.rs
 │   ├── 04_driver_sim/  inv_driver_sim  src/lib.rs
+│   ├── 04_driver_stm32/ inv_driver_stm32 src/lib.rs, src/calc.rs, examples/nucleo_g474.rs（ビルド確認）
 │   └── app_main/       sim_inv         src/main.rs
 ├── docs/mermaid-header.html    # cargo doc に Mermaid を埋め込むためのヘッダ
 └── justfile
@@ -560,7 +612,8 @@ embedded-inverter-blueprint-rs/
 
 ## 12. 拡張方針
 
-- **実機への移植**: `crates/04_driver_stm32` などを追加し、`impl HalInverter` を書く。`embedded-hal` の PWM / ADC トレイトの上に実装すれば、マイコンのベンダーに依存しない。アプリ層は変更しない。
+- **ほかのマイコンへの移植**: `inv_driver_stm32` に、そのマイコンの HAL クレートの PWM・端子を渡す。アプリ層は変更しない。
+- **HAL の電圧指令に周波数を加える**: C 言語版と同じ引数にすると `set_frequency` が要らなくなり、渡し忘れもなくなる。`inv_app` と `inv_driver_sim` の変更が必要である。
 - **割り込みとの共有**: 制御周期をタイマ割り込みで回す場合は、`InverterApp` を `critical_section::Mutex<RefCell<…>>` に入れて共有する。所有権のモデルはそのまま使える。
 - **過電流フィルタ**: ミドルウェア層に判定器を追加する。C 言語版と同時に変更し、`just parity` で両者の一致を確かめる。
 
