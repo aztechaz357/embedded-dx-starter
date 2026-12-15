@@ -12,16 +12,18 @@ name: Add to GitHub Projects
 on:
   issues:
     types: [opened]
-  # フォークからの PR でもシークレットを使えるよう pull_request_target を使う。
-  # このワークフローはコードをチェックアウト・実行しないため安全。
-  pull_request_target:
+  # pull_request_target は、GitHub が公開リポジトリで既定で制限しているため使わない（起動に失敗する）。
+  # pull_request ではフォークからの PR にシークレットが渡らないので、その場合はジョブをスキップする（手で追加する）。
+  pull_request:
     types: [opened]
 
 permissions: {}
 
 jobs:
   add-to-project:
-    if: ${{ vars.PROJECT_URL != '' }}
+    if: >-
+      ${{ vars.PROJECT_URL != '' && (github.event_name == 'issues'
+      || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     steps:
       - name: Add issue / PR to project
