@@ -124,6 +124,18 @@ def make_source(args: argparse.Namespace) -> Source:
     return UdpSource(args.udp)
 
 
+def _tolerate_console_encoding() -> None:
+    """日本語を表せない文字コード（英語版 Windows の cp1252 など）の出力でも落ちないようにする.
+
+    文字コードは変えずに、表せない文字だけを ``?`` に置き換える（日本語版 Windows の cp932 や UTF-8 ではそのまま出る）。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="replace")
+
+
+# @trace SPEC-TOOL-013
 def main(argv: Sequence[str] | None = None) -> int:
     """接続先から受信し、波形の画面を開く（``--headless`` なら件数を表示する）.
 
@@ -134,6 +146,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         終了コード（0: 正常 / 1: 取得中の異常 / 2: 起動オプションの誤り）
 
     """
+    _tolerate_console_encoding()
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.file and not os.path.isfile(args.file):

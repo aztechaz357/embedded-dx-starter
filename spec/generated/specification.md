@@ -113,5 +113,5 @@
 | **SPEC-TOOL-010** | 実行中にシミュレーション条件（負荷抵抗）を変える指令を送れる。実機に接続しているときは、シミュレーション条件の操作を無効にする | REQ-TOOL-03 | — | 機能 | 波形表示ツール（Python） | 波形表示ツール（Python）: テスト 7 件 | ✅ 実装済 0.5.0 |
 | **SPEC-TOOL-011** | 表示中のデータを SPEC-SIM-003 と同じ CSV 形式で保存できる。保存した CSV や sim_inv の出力を読み込み、同じ画面で再生できる。再生の速さは実時間の倍率で選べ、0 なら一度に読み込む | REQ-TOOL-04 | — | 機能 | 波形表示ツール（Python） | 波形表示ツール（Python）: テスト 10 件 | ✅ 実装済 0.5.0 |
 | **SPEC-TOOL-012** | 表示中の画面を PNG で保存できる | REQ-TOOL-04 | — | 機能 | 波形表示ツール（Python） | 波形表示ツール（Python）: テスト 1 件 | ✅ 実装済 0.5.0 |
-| **SPEC-TOOL-013** | uv で依存を管理し、uv run の 1 コマンドで起動できる。Windows と Linux（WSL）で動く | REQ-TOOL-05 | — | 制約 | 波形表示ツール（Python） | デモ（波形表示ツール（Python））: CI の tool ジョブ（Linux・Windows）で uv run による起動（--help・記録の再生・Linux では実物の sim_inv）を確かめる | ✅ 実装済 0.5.0 |
+| **SPEC-TOOL-013** | uv で依存を管理し、uv run の 1 コマンドで起動できる。Windows と Linux（WSL）で動く | REQ-TOOL-05 | — | 制約 | 波形表示ツール（Python） | 波形表示ツール（Python）: テスト 1 件<br>デモ（波形表示ツール（Python））: CI の tool ジョブ（Linux・Windows）で uv run による起動（--help・記録の再生・Linux では実物の sim_inv）を確かめる | ✅ 実装済 0.5.0 |
 | **SPEC-TOOL-014** | GUI 以外（変換・受信・バッファ）を pytest で検査し、行カバレッジを tool_test_coverage_min 以上とする。CI で ruff と pytest を実行する | REQ-TOOL-05 | `tool_test_coverage_min` | 制約 | 波形表示ツール（Python） | 解析（波形表示ツール（Python））: CI の pytest --cov の結果 | ✅ 実装済 0.5.0 |

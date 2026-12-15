@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import io
+import sys
 import threading
 import time
 from collections.abc import Iterator
 
+import pytest
 from conftest import fake_sim
 
 from waveform_viewer.__main__ import build_parser, main, make_source
@@ -191,3 +194,27 @@ def test_main_prints_stats(monkeypatch, capsys):
     err = capsys.readouterr().err
     assert "accepted=3" in err
     assert "latest=0.02,RUN,50.00,200.00,10.000" in err
+
+
+# UT-CLI-03 日本語を表せない文字コードの出力でも起動できる
+#
+# - **目的**: 英語版 Windows（cp1252）のコンソールや、その文字コードへのリダイレクトでも、日本語のヘルプや件数の表示で落ちないことを確認する（CI の Windows で見つかった不具合）。
+# - **技法**: 異常系（日本語を表せない文字コード）
+# - **手順**:
+#   1. 標準出力・標準エラーを cp1252（表せない文字は例外）に差し替えて、--help で起動する
+# - **期待値**:
+#   - 終了コード 0 で終わる（UnicodeEncodeError にならない）
+#   - 英字の部分（"usage: waveform-viewer"）はそのまま出て、日本語は "?" に置き換わる
+# - **Verifies**: SPEC-TOOL-013
+def test_help_survives_non_japanese_console(monkeypatch):
+    out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict")
+    err = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict")
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    with pytest.raises(SystemExit) as e:
+        main(["--help"])
+    assert e.value.code == 0
+    out.flush()
+    text = out.buffer.getvalue().decode("cp1252")
+    assert "usage: waveform-viewer" in text
+    assert "?" in text
