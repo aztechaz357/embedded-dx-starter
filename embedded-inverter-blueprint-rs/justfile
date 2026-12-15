@@ -10,6 +10,9 @@ export RUSTDOCFLAGS := "--html-in-header " + join(justfile_directory(), "docs", 
 # カバレッジ対象外（App 層と Middleware 層だけを計測する）
 cov_ignore := "(03_hal|04_driver_sim|app_main)"
 
+# 分岐カバレッジ（-Z coverage-options=branch）だけに使う nightly。結果が日によって変わらないよう日付で固定する
+nightly := "nightly-2026-12-01"
+
 # 既定: レシピ一覧
 default:
     @just --list
@@ -45,6 +48,19 @@ cov:
     cargo llvm-cov report --html --ignore-filename-regex "{{cov_ignore}}"
     cargo llvm-cov report --lcov --output-path target/lcov.info --ignore-filename-regex "{{cov_ignore}}"
     cargo llvm-cov report --summary-only --ignore-filename-regex "{{cov_ignore}}"
+
+# 分岐カバレッジを計測し、100% でなければ失敗 → target/llvm-cov-branch/html（CI の rust-branch-cov ジョブで実行）
+#   事前に: just setup-nightly
+cov-branch:
+    cargo +{{nightly}} llvm-cov clean --workspace
+    cargo +{{nightly}} llvm-cov --no-report --branch -p inv_app -p inv_middleware
+    cargo +{{nightly}} llvm-cov report --branch --html --output-dir target/llvm-cov-branch --ignore-filename-regex "{{cov_ignore}}"
+    cargo +{{nightly}} llvm-cov report --branch --json --output-path target/branch.json --ignore-filename-regex "{{cov_ignore}}"
+    uv run scripts/check_branch_coverage.py target/branch.json
+
+# cov-branch に使う nightly を入れる（既定のツールチェーンは変えない）
+setup-nightly:
+    rustup toolchain install {{nightly}} --profile minimal --component llvm-tools-preview --no-self-update
 
 # シミュレーション波形を docs/metrics/waveform.png に出力
 wave: build

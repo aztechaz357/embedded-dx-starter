@@ -335,12 +335,16 @@ sequenceDiagram
 |---|---|---|
 | テスト結果 | 62 件（単体: middleware 14 ＋ app 17 ＋ driver 3 ＋ 起動オプション 9 ＋ 指令 7、標準シナリオ 6、実時間モード・指令 6）がすべて成功 | ✅ 62/62 |
 | カバレッジ（inv_app ＋ inv_middleware、cargo-llvm-cov） | リージョン・関数・行すべて 100% | ✅ リージョン 554/554、関数 63/63、行 414/414 |
+| 分岐カバレッジ（inv_app ＋ inv_middleware、nightly の cargo-llvm-cov） | 100%（CI の `rust-branch-cov` ジョブで、届かなければ失敗） | ✅ 28/28 |
 | 静的検査 | rustfmt の差分 0、clippy の警告 0 | ✅ |
 | no_std | Cortex-M4F 向けビルドが成功 | ✅ |
 | C 言語版との一致 | `just parity` で差分 0 | ✅ |
 | 仕様の網羅 | 対象の仕様すべてに、実装と検証のトレースがある（`trace.py --check` が CI で成功） | ✅（7 章） |
 
-分岐カバレッジは、cargo-llvm-cov の安定版ツールチェーンでは計測できない（nightly の `-Z coverage-options=branch` が必要）。代わりに 4.3 のデシジョンテーブルで、分岐の組み合わせを網羅していることを示す。
+分岐カバレッジは安定版のツールチェーンでは計測できない（`-Z coverage-options=branch` が必要）ため、日付で固定した nightly で計測する（`just cov-branch`。版は `justfile` の `nightly`）。
+
+- 1 つの分岐を true 側・false 側の 2 通りと数える。判定は `scripts/check_branch_coverage.py` が分岐の一覧から行う。llvm-cov の集計値は、一度も呼ばれない関数の分岐を分母から除くので使わない。
+- nightly の分岐計測は `if` などの真偽の条件が対象で、`match` のどの腕を通ったかは数えない。腕はリージョンカバレッジで、条件の組み合わせは 4.3 のデシジョンテーブルで確かめる。
 
 ## 7. トレーサビリティ（要求 → 仕様 → 実装 → テスト）
 
@@ -392,8 +396,8 @@ sequenceDiagram
 
 | 項目 | 内容 |
 |---|---|
-| ローカル | WSL2 Ubuntu 24.04、rustup stable、cargo-llvm-cov 0.9 |
-| CI | GitHub Actions `ci.yml` の `rust` ジョブ（ubuntu-24.04）。`main` への push と PR のたびに実行 |
+| ローカル | WSL2 Ubuntu 24.04、rustup stable（分岐カバレッジだけ日付を固定した nightly）、cargo-llvm-cov 0.9 |
+| CI | GitHub Actions `ci.yml` の `rust` ジョブと `rust-branch-cov` ジョブ（ubuntu-24.04）。`main` への push と PR のたびに実行 |
 | テストフレームワーク | Rust 標準のテストハーネス（外部クレート不要） |
 
 ```mermaid
@@ -408,6 +412,7 @@ flowchart LR
 just all      # fmt-check → lint → test → cov → wave → docs
 just nostd    # ベアメタル向けビルド（事前に rustup target add thumbv7em-none-eabihf）
 just parity   # C 言語版との CSV 一致を確認
+just cov-branch   # 分岐カバレッジ 100% を確認（事前に just setup-nightly）
 ```
 
 ### テストコードのコメント
@@ -420,5 +425,4 @@ just parity   # C 言語版との CSV 一致を確認
 
 | 内容 | 対応案 |
 |---|---|
-| 分岐カバレッジを計測していない | nightly ツールチェーンで `cargo llvm-cov --branch` を CI に追加する |
 | テストのケース数が少ない入力範囲（ランプ幅や電流値） | `proptest` でランダムな入力に対し、「目標を行き過ぎない」「電圧が `[0, max]` に収まる」といった性質をまとめて検証する |

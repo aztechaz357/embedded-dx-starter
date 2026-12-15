@@ -186,7 +186,7 @@ just all   # fmt-check → lint → test → cov → wave → docs
 - Cargo Workspace の 4 クレート。依存方向は各クレートの `Cargo.toml` で強制（違反すると `use` がコンパイルエラー）
 - app / middleware / hal は `#![no_std]`。Cortex-M4F（`thumbv7em-none-eabihf`）向けにクロスビルドを確認
 - `trait HalInverter` ＋ ジェネリクスによる静的ディスパッチの DI、`FakeHal` によるテスト
-- rustfmt / clippy（`-D warnings`）、cargo-llvm-cov でカバレッジ 100%、cargo doc ＋ Mermaid の設計書
+- rustfmt / clippy（`-D warnings`）、cargo-llvm-cov でカバレッジ 100%（分岐は nightly で計測）、cargo doc ＋ Mermaid の設計書
 - 公開サイト: [/rs/](https://aztechaz357.github.io/embedded-dx-starter/rs/)。C 言語版との比較表は [embedded-inverter-blueprint-rs/README.md](embedded-inverter-blueprint-rs/README.md#c-言語版との比較) にあります
 
 ```bash

@@ -38,12 +38,12 @@ GitHub 上でも Mermaid の図がそのまま表示されます。Pages では 
 | 標準ライブラリ非依存 | ctest で上位層の `<stdio.h>` などを検査 | `#![no_std]`。CI で `thumbv7em-none-eabihf`（Cortex-M4F）向けにクロスビルド |
 | メモリ安全性 | MISRA-C や静的解析で補う | `unsafe_code = "forbid"`（ワークスペース全体で unsafe を禁止） |
 | 単体テスト | GoogleTest（C++）＋ Fake HAL | 標準の `#[test]` ＋ `FakeHal`（呼び出し回数を記録） |
-| カバレッジ | gcovr（行・関数・分岐） | cargo-llvm-cov（リージョン・関数・行）→ HTML / lcov |
+| カバレッジ | gcovr（行・関数・分岐） | cargo-llvm-cov（リージョン・関数・行、分岐は nightly）→ HTML / lcov |
 | フォーマット | clang-format | rustfmt（`cargo fmt --all -- --check`） |
 | 静的解析 | cppcheck | clippy（`-D warnings`） |
 | 設計書 | Doxygen ＋ Graphviz ＋ Mermaid | cargo doc ＋ Mermaid v11（`docs/mermaid-header.html`） |
 | 波形描画 | `scripts/plot_waveform.py`（PEP 723、`uv run`） | 同じスクリプトを共用 |
-| テスト数 / カバレッジ | 29 テスト / 行・関数・分岐 100% | 32 テスト / リージョン・関数・行 100%（app・middleware） |
+| テスト数 / カバレッジ | 60 テスト / 行・関数・分岐 100% | 62 テスト / リージョン・関数・行・分岐 100%（app・middleware） |
 
 ## 構成
 
@@ -83,6 +83,7 @@ flowchart TB
 rustup component add rustfmt clippy llvm-tools-preview
 rustup target add thumbv7em-none-eabihf
 cargo install cargo-llvm-cov --locked
+just setup-nightly   # 分岐カバレッジ（just cov-branch）を計測するときだけ。既定の stable は変わらない
 ```
 
 | コマンド | 内容 |
@@ -92,6 +93,7 @@ cargo install cargo-llvm-cov --locked
 | `just fmt` / `just fmt-check` | rustfmt による整形 / 違反検知 |
 | `just lint` | `cargo clippy --workspace --all-targets -- -D warnings` |
 | `just cov` | `target/llvm-cov/html/index.html` と `target/lcov.info` を生成 |
+| `just cov-branch` | 分岐カバレッジを計測し、100% でなければ失敗。`target/llvm-cov-branch/html/index.html` を生成（事前に `just setup-nightly`） |
 | `just wave` | `docs/metrics/waveform.png` を生成 |
 | `just docs` | `target/doc/inv_app/index.html` を生成（Mermaid 図入り） |
 | `just nostd` | no_std 層を Cortex-M4F 向けにクロスビルド |

@@ -1,5 +1,6 @@
 # CI: C 版・Rust 版それぞれ フォーマット検査 → 静的解析 → テスト → カバレッジ → 波形 → 設計書（just all）
 #     + C 版と Rust 版のシミュレーション CSV 完全一致チェック
+#     + Rust 版の分岐カバレッジ（nightly）
 #     + 要求・仕様のトレーサビリティ検査（USDM → 実装 → テスト）
 #     + 波形表示ツール（Python）の ruff・pytest（Linux・Windows）
 name: CI
@@ -150,6 +151,42 @@ jobs:
         with:
           name: rust-waveform
           path: embedded-inverter-blueprint-rs/docs/metrics/waveform.png
+          if-no-files-found: ignore
+
+  # Rust 版の分岐カバレッジ（100 % 未満なら失敗）。安定版では計測できないので、日付で固定した nightly を使う
+  # 版は embedded-inverter-blueprint-rs/justfile の nightly だけに書く
+  rust-branch-cov:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: embedded-inverter-blueprint-rs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install just
+        run: |
+          uv tool install rust-just
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install the pinned nightly toolchain
+        run: just setup-nightly
+
+      - name: 分岐カバレッジ 100 % の確認
+        run: just cov-branch
+
+      - name: Upload branch coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-branch-coverage-html
+          path: embedded-inverter-blueprint-rs/target/llvm-cov-branch/html/
           if-no-files-found: ignore
 
   # 波形表示ツール（tools/waveform-viewer）: 整形・静的検査・テスト（GUI 以外のカバレッジ 80 % 以上）・起動・配布物
