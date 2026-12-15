@@ -2,6 +2,7 @@
 //
 // 静止座標系（αβ）の T 形等価回路を、PWM のキャリア 1 周期ごとの平均電圧で解く。
 // 定数は 200 V 級・0.75 kW 程度を想定した値で、特定の製品のものではない。
+// 基板の過電流検出回路（比較器）も持ち、相電流が TripLevel を超えている間、遮断信号を Low にする。
 //   無負荷 約 1500 rpm、負荷 5 N·m で 約 1420 rpm・5 A、20 N·m では回れずに止まり 20 A を超える
 using System;
 using Antmicro.Renode.Core;
@@ -24,12 +25,17 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
             Locked = false;
             SensorOffsetU = 0;
             OvercurrentLevel = 15;
+            TripLevel = 25;
+            TripWireConnected = true;
+            Shorted = false;
+            shortCurrent = 0;
             iA = iB = fluxA = fluxB = speed = 0;
             ClearRecord();
         }
 
-        // キャリア 1 周期分を進める。duty は上アームのオン比率（U・V・W）、gateOn が false なら全アームがオフ
-        public void Step(double seconds, double dutyU, double dutyV, double dutyW, bool gateOn)
+        // キャリア 1 周期分を進める。duty は上アームのオン比率（U・V・W）、gateOn が false なら全アームがオフ。
+        // 遮断信号が Low の間は onTrip を呼び、true が返ったら（マイコンが遮断したら）その場で全アームをオフにする
+        public void Step(double seconds, double dutyU, double dutyV, double dutyW, bool gateOn, Func<bool> onTrip)
         {
             var dt = seconds / SubSteps;
             for(var i = 0; i < SubSteps; i++)
@@ -44,19 +50,25 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
                 else
                 {
                     // 全アームがオフ: 残った電流はダイオードを通って直流側へ戻り、すぐに 0 A になる
-                    vU = Freewheel(CurrentU);
-                    vV = Freewheel(CurrentV);
+                    vU = Freewheel(WindingU);
+                    vV = Freewheel(WindingV);
                     vW = Freewheel(CurrentW);
                 }
                 var vA = (2 * vU - vV - vW) / 3;
                 var vB = (vV - vW) / Math.Sqrt(3);
                 Integrate(dt, vA, vB, gateOn);
+                IntegrateShort(dt, dutyU, dutyV, gateOn);
+                Record(dt, gateOn);
+                if(TripSignalLow && onTrip())
+                {
+                    gateOn = false;
+                }
                 if(gateOn)
                 {
-                    LastLineVoltage = Math.Max(LastLineVoltage * (1 - dt * 5), Math.Abs(vU - vV));
+                    PeakLineVoltage = Math.Max(PeakLineVoltage, Math.Abs(vU - vV));
                 }
             }
-            Record(seconds, gateOn);
+            GateOn = gateOn;
         }
 
         // 電流センサの出力を 12 ビットの AD 変換値で返す（0.02 A/カウント、0 A で 2048）。phase は 0: U、1: V
@@ -70,7 +82,6 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
         {
             PeakCurrent = 0;
             PeakLineVoltage = 0;
-            LastLineVoltage = 0;
             OvercurrentToShutdownMs = -1;
             overcurrentSeconds = -1;
             GateOn = false;
@@ -83,17 +94,41 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
         public double SensorOffsetU { get; set; }    // U 相の電流センサのずれ [A]
         public double OvercurrentLevel { get; set; } // 遮断までの時間を測り始める電流 [A]
 
+        public bool Shorted { get; set; }            // true: モータの端子で U 相と V 相が短絡する
+        public double TripLevel { get; set; }        // 過電流検出回路が遮断信号を出す電流 [A]
+        public bool TripWireConnected { get; set; }  // false: 遮断信号の配線が外れている
+
         // ---- 観測値 ----
+        // 過電流検出回路の出力（Low で遮断）
+        public bool TripSignalLow => TripWireConnected &&
+            Math.Max(Math.Abs(CurrentU), Math.Max(Math.Abs(CurrentV), Math.Abs(CurrentW))) > TripLevel;
         public double SpeedRpm => speed * 60 / (2 * Math.PI);
-        public double CurrentU => iA;
-        public double CurrentV => -0.5 * iA + Math.Sqrt(3) / 2 * iB;
+        public double CurrentU => WindingU + shortCurrent;
+        public double CurrentV => WindingV - shortCurrent;
         public double CurrentW => -0.5 * iA - Math.Sqrt(3) / 2 * iB;
-        public double CurrentAmplitude => Math.Sqrt(iA * iA + iB * iB);
+        public double CurrentAmplitude => Math.Max(Math.Sqrt(iA * iA + iB * iB), Math.Abs(shortCurrent));
         public double PeakCurrent { get; private set; }              // 相電流の最大 [A]
         public double PeakLineVoltage { get; private set; }          // 線間電圧（キャリア 1 周期の平均）の最大 [V]
         public double OvercurrentToShutdownMs { get; private set; }  // 過電流からゲート遮断までの時間 [ms]（未発生は -1）
         public bool GateOn { get; private set; }
-        private double LastLineVoltage { get; set; }
+
+        // 巻線だけの電流（短絡電流を除く）
+        private double WindingU => iA;
+        private double WindingV => -0.5 * iA + Math.Sqrt(3) / 2 * iB;
+
+        // U-V 間の短絡電流（配線の抵抗とインダクタンスだけで決まる）
+        private void IntegrateShort(double dt, double dutyU, double dutyV, bool gateOn)
+        {
+            if(!Shorted)
+            {
+                shortCurrent = 0;
+                return;
+            }
+            // 遮断した後は、ダイオードを通って直流側へ戻り、0 A で止まる
+            var voltage = gateOn ? (dutyU - dutyV) * DcBusVoltage : -Math.Sign(shortCurrent) * DcBusVoltage;
+            var next = shortCurrent + dt * (voltage - ShortResistance * shortCurrent) / ShortInductance;
+            shortCurrent = (!gateOn && next * shortCurrent <= 0) ? 0 : next;
+        }
 
         private double Freewheel(double current)
         {
@@ -139,7 +174,6 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
         {
             var current = Math.Max(Math.Abs(CurrentU), Math.Max(Math.Abs(CurrentV), Math.Abs(CurrentW)));
             PeakCurrent = Math.Max(PeakCurrent, current);
-            PeakLineVoltage = Math.Max(PeakLineVoltage, LastLineVoltage);
             if(gateOn && overcurrentSeconds < 0 && current > OvercurrentLevel)
             {
                 overcurrentSeconds = 0;
@@ -152,15 +186,17 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
                     OvercurrentToShutdownMs = overcurrentSeconds * 1000;
                 }
             }
-            GateOn = gateOn;
         }
 
         private double iA, iB;         // 固定子電流 [A]
         private double fluxA, fluxB;   // 回転子の鎖交磁束 [Wb]
         private double speed;          // 回転速度（機械角）[rad/s]
+        private double shortCurrent;   // U-V 間の短絡電流 [A]
         private double overcurrentSeconds;
 
         private const int SubSteps = 20;
+        private const double ShortResistance = 0.1;    // 短絡した経路の抵抗 [Ω]
+        private const double ShortInductance = 100e-6; // 短絡した経路のインダクタンス [H]
         private const double AmperePerCount = 0.02;
         private const int PolePairs = 2;
         private const double Rs = 2.7;         // 固定子の抵抗 [Ω]

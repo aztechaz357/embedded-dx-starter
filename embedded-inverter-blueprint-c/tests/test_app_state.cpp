@@ -44,6 +44,8 @@ struct FakeHal {
     float last_freq_hz = -1.0f;     ///< 最後に set_pwm_voltage へ渡された周波数 [Hz]（未呼び出しは −1）
     int pwm_calls = 0;              ///< set_pwm_voltage の呼び出し回数
     int shutdown_calls = 0;         ///< gate_shutdown の呼び出し回数
+    bool hw_input = false;          ///< ハードウェア遮断の原因が続いているか（テストで設定する入力）
+    bool hw_latched = false;        ///< ハードウェア遮断の記録（テストで設定する入力）
 };
 
 /**
@@ -80,6 +82,19 @@ void FakeGateShutdown(void *ctx)
 }
 
 /**
+ * @brief HalInverter::poll_hw_trip の Fake 実装（読むと記録を消す。原因が続いていれば残る）
+ * @param ctx FakeHal へのポインタ
+ * @return 遮断の記録があれば true
+ */
+bool FakePollHwTrip(void *ctx)
+{
+    auto *f = static_cast<FakeHal *>(ctx);
+    const bool tripped = f->hw_latched || f->hw_input;
+    f->hw_latched = false;
+    return tripped;
+}
+
+/**
  * @brief app_state のテストフィクスチャ
  *
  * 各テストの前に FakeHal を注入した AppContext を app_init で初期化する（テスト間で状態を共有しない）。
@@ -92,6 +107,7 @@ protected:
         hal_.set_pwm_voltage = FakeSetPwm;
         hal_.read_current_a = FakeReadCurrent;
         hal_.gate_shutdown = FakeGateShutdown;
+        hal_.poll_hw_trip = FakePollHwTrip;
         hal_.ctx = &fake_;
 
         cfg_.v_per_hz = 4.0f;
@@ -583,6 +599,79 @@ TEST_F(AppStateTest, CurrentAtThresholdDoesNotTripInRun)
     EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
     EXPECT_EQ(fake_.shutdown_calls, 1);
     EXPECT_EQ(fake_.pwm_calls, 6);
+}
+
+// ---- ハードウェアによる遮断 ----
+
+/**
+ * @test UT-APP-18 ハードウェアが遮断したら、電流がしきい値以下でも FAULT になる
+ * @par 目的
+ * 制御周期の間に起きて終わった過電流でも、運転を続けずに FAULT にすることを確認する。
+ * @verifies SPEC-PROT-009
+ * @par 技法
+ * 状態遷移テスト（T5: RUN → FAULT、T4: STOP → FAULT）
+ * @pre 電流 0 A
+ * @par 手順
+ * -# 運転して 10 周期進め、遮断の記録を付けて 1 周期進める
+ * -# 初期化し直し、STOP のまま遮断の記録を付けて 1 周期進める
+ * @par 期待値
+ * - 手順 1: 状態 = FAULT、0 Hz・0 V、gate_shutdown の呼び出し 1 回、set_pwm_voltage の呼び出しは増えない（10 回）
+ * - 手順 2: 状態 = FAULT
+ */
+TEST_F(AppStateTest, HardwareTripCausesFault)
+{
+    app_start(&app_, 50.0f);
+    Tick(10);
+    ASSERT_EQ(app_get_state(&app_), INV_STATE_RUN);
+    fake_.hw_latched = true;
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+    EXPECT_FLOAT_EQ(app_get_freq_hz(&app_), 0.0f);
+    EXPECT_FLOAT_EQ(app_get_voltage_v(&app_), 0.0f);
+    EXPECT_EQ(fake_.shutdown_calls, 1);
+    EXPECT_EQ(fake_.pwm_calls, 10);
+
+    app_init(&app_, &hal_, &cfg_);
+    fake_.hw_latched = true;
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+}
+
+/**
+ * @test UT-APP-19 遮断の原因が続く間は、リセットしても FAULT に戻る
+ * @par 目的
+ * 原因を取り除けば復帰でき、取り除くまでは運転できないことを確認する。
+ * @verifies SPEC-PROT-009 SPEC-PROT-008
+ * @par 技法
+ * 状態遷移テスト（T4 → T7 の繰り返し）
+ * @pre 遮断の原因が続いている
+ * @par 手順
+ * -# 運転指令を出して 2 周期進める
+ * -# 異常リセットと運転指令を出して 1 周期進める
+ * -# 原因を取り除いて 1 周期進め、異常リセットと運転指令を出して 1 周期進める
+ * @par 期待値
+ * - 手順 1・2: 状態 = FAULT、set_pwm_voltage の呼び出し 0 回
+ * - 手順 3: 状態 = RUN（FAULT 中の記録は残らない）
+ */
+TEST_F(AppStateTest, HardwareTripPersistsUntilCauseIsRemoved)
+{
+    fake_.hw_input = true;
+    app_start(&app_, 50.0f);
+    Tick(2);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+    app_reset_fault(&app_);
+    app_start(&app_, 50.0f);
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+    EXPECT_EQ(fake_.pwm_calls, 0);
+
+    fake_.hw_input = false;
+    fake_.hw_latched = true;
+    Tick(1);
+    app_reset_fault(&app_);
+    app_start(&app_, 50.0f);
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_RUN);
 }
 
 }  // namespace

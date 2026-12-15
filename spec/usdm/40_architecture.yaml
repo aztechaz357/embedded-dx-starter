@@ -16,7 +16,7 @@ requirements:
     since: 0.1.0
     specs:
       - id: SPEC-ARCH-001
-        text: ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断）経由に限る
+        text: ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る
         verification:
           - method: test
             by: Fake HAL を注入した app 層の単体テストで、ハードウェアなしに全状態遷移を検証する

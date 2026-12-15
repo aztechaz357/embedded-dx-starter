@@ -10,7 +10,7 @@
 ```sh
 (cd ../../embedded-inverter-blueprint-c && just stm32)   # ファームウェアをビルド
 just install   # Renode 1.17.1 を ~/.local/opt に入れる（約 70 MB。RENODE_HOME で場所を変えられる）
-just test      # 自動テスト 11 件（約 40 秒）。結果は build/report.html、UART の記録は build/VB-*.csv
+just test      # 自動テスト 14 件（約 45 秒）。結果は build/report.html、UART の記録は build/VB-*.csv
 just run       # 実時間で動かす
 ```
 
@@ -29,6 +29,8 @@ uv run waveform-viewer --serial socket://localhost:3456
 |---|---|
 | `sysbus.tim1.motor LoadTorque 20` | 負荷トルクを 20 N·m にする（過負荷でトリップする） |
 | `sysbus.tim1.motor Locked true` | 軸を固定する |
+| `sysbus.tim1.motor Shorted true` | モータの端子で U 相と V 相を短絡させる（ハードウェアの遮断が働く） |
+| `sysbus.tim1.motor TripWireConnected false` | 遮断信号（PB12）の配線を外す |
 | `sysbus.tim1.motor SensorOffsetU 16` | U 相の電流センサを 16 A ずらす |
 | `sysbus.adc1 Stuck true` | ADC が応答しない故障にする（起動前に設定する） |
 | `sysbus.tim1.motor SpeedRpm` | 回転速度 [rpm] を表示する |
@@ -40,16 +42,16 @@ uv run waveform-viewer --serial socket://localhost:3456
 |---|---|
 | `nucleo_g474re.repl` | 基板の構成（番地・割り込み番号・配線） |
 | `nucleo_g474re.resc` | 起動スクリプト |
-| `peripherals/Stm32G4Tim1.cs` | TIM1。デューティ比・MOE・ピンの設定からモータの電圧を決め、ADC の変換と更新割り込みを起こす |
+| `peripherals/Stm32G4Tim1.cs` | TIM1。デューティ比・MOE・ピンの設定からモータの電圧を決め、ADC の変換と更新割り込みを起こす。ブレーキ入力（PB12）でその場で遮断する |
 | `peripherals/Stm32G4Adc.cs` | ADC1 の注入変換。起動の順序を守らないと応答しない |
 | `peripherals/Stm32G4Rcc.cs` | クロック。設定から 170 MHz を計算し、供給していない周辺回路は動かさない |
-| `peripherals/InductionMotor.cs` | インバータの主回路・電流センサと、誘導電動機（T 形等価回路、4 極、0.75 kW 程度を想定） |
+| `peripherals/InductionMotor.cs` | インバータの主回路・電流センサ・過電流検出回路（25 A）と、誘導電動機（T 形等価回路、4 極、0.75 kW 程度を想定） |
 | `tests/` | Robot Framework のテスト。内容は [C 版のテスト設計書](../../embedded-inverter-blueprint-c/docs/design/test-design.md) 5.10 節 |
 
 ## 仮想評価ボードで分からないこと
 
 - **実際のジッタと計算時間**: CPU の速さは近似で、`timing` の値は実機の値ではありません。
-- **1 パルスごとの波形**: 電圧はキャリア 1 周期の平均で計算します。デッドタイムは 0 でないことだけを確かめ、電圧のひずみや電流のリップルは計算しません。
+- **1 パルスごとの波形**: 電圧はキャリア 1 周期の平均で計算します。デッドタイムは 0 でないことだけを確かめ、電圧のひずみや電流のリップルは計算しません。短絡の電流も平均電圧で計算するので、遮断の速さ（計算の刻みは 5 µs）と電流の大きさは目安です。
 - **電気的なこと**: 配線の誤り、ノイズ、発熱、直流電圧の変動。
 - **モデルの誤り**: TIM1 と ADC のモデルは、リファレンスマニュアルを読んで作ったもので、実機と比べていません。モータの定数も特定の製品のものではありません。
 

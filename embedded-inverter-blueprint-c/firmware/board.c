@@ -108,6 +108,9 @@ void board_init(void)
     pin_init(GPIOA, 8U, MODE_AF, 6U);
     pin_init(GPIOA, 9U, MODE_AF, 6U);
     pin_init(GPIOA, 10U, MODE_AF, 6U);
+    /* ブレーキ入力は、配線が外れたら Low（遮断）になるようにプルダウンする */
+    GPIOB->PUPDR = (GPIOB->PUPDR & ~GPIO_PUPDR_PUPD12) | GPIO_PUPDR_PUPD12_1;
+    pin_init(GPIOB, 12U, MODE_AF, 6U);
     pin_init(GPIOB, 13U, MODE_AF, 6U);
     pin_init(GPIOB, 14U, MODE_AF, 6U);
     pin_init(GPIOB, 15U, MODE_AF, 4U); /* W 相の下アームだけ番号が違う */

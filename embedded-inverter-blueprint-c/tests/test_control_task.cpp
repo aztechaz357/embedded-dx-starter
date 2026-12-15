@@ -86,6 +86,12 @@ void FakeGateShutdown(void *)
 {
     CheckMasked();
 }
+/** @brief poll_hw_trip の Fake @return 常に false（遮断なし） */
+bool FakePollHwTrip(void *)
+{
+    CheckMasked();
+    return false;
+}
 
 /** @brief control_task のテストフィクスチャ（Fake を初期状態に戻してから始める） */
 class ControlTaskTest : public ::testing::Test {
@@ -113,7 +119,8 @@ protected:
     }
 
     const ControlPort port_ = {FakeLock, FakeUnlock, FakeNow}; ///< 割り込み禁止とカウンタの Fake
-    const HalInverter hal_ = {FakeSetPwm, FakeReadCurrent, FakeGateShutdown, nullptr}; ///< HAL の Fake
+    const HalInverter hal_ = {FakeSetPwm, FakeReadCurrent, FakeGateShutdown, FakePollHwTrip,
+                              nullptr}; ///< HAL の Fake
     ControlTask task_{}; ///< テスト対象
 };
 
@@ -375,6 +382,7 @@ TEST(ControlTaskConcurrencyTest, NoDataRace)
         [](void *ctx, float v, float f) { *static_cast<SharedCommand *>(ctx) = {v, f}; },
         [](void *) { return 1.0f; },
         [](void *ctx) { *static_cast<SharedCommand *>(ctx) = {0.0f, 0.0f}; },
+        [](void *) { return false; },
         &cmd,
     };
     const ControlPort port = {MutexLock, MutexUnlock, SteadyNowUs};

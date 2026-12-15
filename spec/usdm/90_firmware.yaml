@@ -37,6 +37,11 @@ requirements:
         targets: [c]
         verification:
           - {method: test, by: 仮想評価ボードのテスト VB-09・VB-10（CI の stm32 ジョブ）}
+      - id: SPEC-FW-007
+        text: 遮断信号（SPEC-HW-015）は PB12 で受ける。配線が外れているときは遮断する
+        targets: [c]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト VB-12〜VB-14（CI の stm32 ジョブ）}
 
   - id: REQ-FW-02
     text: 実機とモータがなくても、ファームウェアの動作を確かめられること
@@ -54,10 +59,10 @@ requirements:
         kind: constraint
         targets: [c]
         verification:
-          - {method: test, by: 仮想評価ボードのテスト VB-02〜VB-07（CI の stm32 ジョブ）}
+          - {method: test, by: 仮想評価ボードのテスト VB-02〜VB-07・VB-12（CI の stm32 ジョブ）}
       - id: SPEC-FW-006
         text: 運転・停止・過電流トリップ・異常リセットを、仮想評価ボードで自動的に確かめる
         kind: constraint
         targets: [c]
         verification:
-          - {method: test, by: 仮想評価ボードのテスト VB-01〜VB-11（CI の stm32 ジョブ）}
+          - {method: test, by: 仮想評価ボードのテスト VB-01〜VB-14（CI の stm32 ジョブ）}

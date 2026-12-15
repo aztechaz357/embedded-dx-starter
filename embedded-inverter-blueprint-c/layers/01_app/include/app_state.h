@@ -78,7 +78,7 @@ void app_stop(AppContext *app);
 void app_reset_fault(AppContext *app);
 
 /**
- * @brief 制御周期ごとの処理（電流計測 → 過電流判定 → 状態別処理）
+ * @brief 制御周期ごとの処理（電流計測 → 過電流とハードウェア遮断の判定 → 状態別処理）
  * @param app  アプリケーションコンテキスト
  * @param dt_s 制御周期 [s]
  *
@@ -92,8 +92,10 @@ void app_reset_fault(AppContext *app);
  *     Main->>App: app_tick(dt)
  *     App->>HAL: read_current_a()
  *     HAL-->>App: current_a
+ *     App->>HAL: poll_hw_trip()
+ *     HAL-->>App: hw_tripped
  *     App->>VF: vf_is_overcurrent(current_a)
- *     alt 過電流 (最優先)
+ *     alt 過電流またはハードウェア遮断 (最優先)
  *         App->>HAL: gate_shutdown()
  *         Note over App: state = FAULT
  *     else RUN 状態
@@ -109,7 +111,7 @@ void app_reset_fault(AppContext *app);
  *         end
  *     end
  * @endmermaid
- * @trace SPEC-CMD-002 SPEC-CMD-003 SPEC-CMD-004 SPEC-PROT-001 SPEC-PROT-003 SPEC-PROT-004 SPEC-PROT-005 SPEC-PROT-007
+ * @trace SPEC-CMD-002 SPEC-CMD-003 SPEC-CMD-004 SPEC-PROT-001 SPEC-PROT-003 SPEC-PROT-004 SPEC-PROT-005 SPEC-PROT-007 SPEC-PROT-009
  */
 void app_tick(AppContext *app, float dt_s);
 

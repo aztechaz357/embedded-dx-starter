@@ -187,3 +187,55 @@ VB-11 不正な指令を無視し、制御周期を計測できる
     # 仮想時間の刻みによる誤差（1% 程度）を含む。実機のジッタではない
     Timing Interval Should Be Within    1700000    34000
     Log Should Have No Gaps
+
+VB-12 短絡したら、ソフトウェアを待たずに遮断する
+    Start Motor
+    Execute Command    tim1.motor Shorted true
+    Run For    0.05
+    Last Row Should Be    FAULT    0    0
+    States Should Be    STOP    RUN    FAULT
+    Gate Should Be Off
+    # 15 A を超えてから 0.02 ms 以内に遮断し、電流は検出レベル（25 A）から大きくは増えない
+    Value Should Be Between    tim1.motor OvercurrentToShutdownMs    0    0.02
+    Value Should Be Between    tim1.motor PeakCurrent    25    50
+    Execute Command    tim1.motor Shorted false
+    # 惰性で回っているモータを 0 Hz から運転し直すと過電流になるので、軸を止めてから再運転する
+    Execute Command    tim1.motor Locked true
+    Send    reset
+    Run For    0.2
+    Last Row Should Be    STOP    0    0
+    Execute Command    tim1.motor Locked false
+    Send    run 30
+    Run For    1
+    Last Row Should Be    RUN    30    120
+    Gate Should Be On
+
+VB-13 ソフトウェアの判定にかからない遮断でも FAULT になる
+    Run For    0.1
+    # 検出レベルを、ソフトウェアのしきい値より低い 2 A にして、加速中の電流で遮断させる
+    Execute Command    tim1.motor TripLevel 2
+    Send    run 50
+    Run For    0.5
+    Last Row Should Be    FAULT    0    0
+    States Should Be    STOP    RUN    FAULT
+    Gate Should Be Off
+    Value Should Be Between    tim1.motor PeakCurrent    2    3
+
+VB-14 遮断信号の配線が外れていたら運転できない
+    Execute Command    tim1.motor TripWireConnected false
+    Run For    0.2
+    Last Row Should Be    FAULT    0    0
+    Send    reset
+    Run For    0.1
+    Send    run 50
+    Run For    0.3
+    Last Row Should Be    FAULT    0    0
+    Gate Should Be Off
+    Value Should Be Between    tim1.motor SpeedRpm    0    0
+    Execute Command    tim1.motor TripWireConnected true
+    Send    reset
+    Run For    0.1
+    Send    run 50
+    Run For    1.5
+    Last Row Should Be    RUN    50    200
+    Gate Should Be On

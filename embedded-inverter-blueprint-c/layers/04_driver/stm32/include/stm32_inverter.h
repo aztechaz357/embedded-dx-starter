@@ -5,7 +5,7 @@
  * `stm32_inverter_as_hal()` で HAL インタフェース（HalInverter）を生成し、main から App 層へ注入する。
  *
  * @par 使い方
- * 1. ボードの初期化（main 側）: クロック、ピン（TIM1 の CH1〜3 / CH1N〜3N、ADC の入力）、
+ * 1. ボードの初期化（main 側）: クロック、ピン（TIM1 の CH1〜3 / CH1N〜3N、ADC の入力、TIM1 の BKIN）、
  *    TIM1 と ADC のクロック供給。どちらの周辺回路もリセット直後の状態にしておく
  * 2. stm32_inverter_init() を呼ぶ。false なら運転しない
  * 3. TIM1 の更新割り込みで stm32_inverter_on_pwm_update() を呼ぶ（キャリア周期ごと）
@@ -14,7 +14,12 @@
  * 3 と 4 を別々の割り込みで行うときは、control_task を使い、3 も同じ割り込み禁止区間で囲む
  * （電圧と周波数の指令を、同じ周期の組で読むため）。
  *
- * @warning 実機では未確認。ハードウェアによる過電流遮断（ブレーキ入力）は使っていない。
+ * @par ハードウェアによる遮断
+ * TIM1 のブレーキ入力（BKIN 端子、Low で遮断）に、過電流検出回路やゲートドライバの異常出力をつなぐ。
+ * Low になると、ソフトウェアを介さずに全相の上下アームがオフになり、app 層は次の制御周期で FAULT になる。
+ * 使わないときは High に固定する。
+ *
+ * @warning 実機では未確認。
  */
 #ifndef STM32_INVERTER_H
 #define STM32_INVERTER_H
