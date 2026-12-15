@@ -1,7 +1,7 @@
 # waveform-viewer — リアルタイム波形表示ツール（Python）
 
 インバータ制御ソフトの出力周波数・出力電圧・出力電流・状態を、オシロスコープのように実時間で表示するツールです（親 Issue [#44](https://github.com/aztechaz357/embedded-dx-starter/issues/44)）。
-接続先は、シミュレータ（C 版・Rust 版の `sim_inv`）の標準出力・実機の UART・UDP から選べます。
+接続先は、シミュレータ（C 版・Rust 版の `sim_inv`）の標準出力・実機の UART・UDP から選べます。保存した記録（CSV）も同じ画面で再生できます。
 
 要求・仕様は [spec/usdm/60_tool.yaml](../../spec/usdm/60_tool.yaml)（REQ-TOOL-01〜05）にあります。
 
@@ -12,12 +12,12 @@
 | [#47](https://github.com/aztechaz357/embedded-dx-starter/issues/47) | データ取得層（標準出力・UART・UDP、変換、リングバッファ、取得スレッド） | ✅ |
 | [#48](https://github.com/aztechaz357/embedded-dx-starter/issues/48) | リアルタイム描画（3 段グラフ・状態の帯・表示幅・一時停止・FAULT トリガ） | ✅ |
 | [#49](https://github.com/aztechaz357/embedded-dx-starter/issues/49) | 操作パネル（運転・停止・異常リセット・負荷抵抗） | ✅ |
-| [#50](https://github.com/aztechaz357/embedded-dx-starter/issues/50) | 記録と再生 | 未着手 |
+| [#50](https://github.com/aztechaz357/embedded-dx-starter/issues/50) | 記録と再生（CSV の保存・読み込み・再生、PNG の保存） | ✅ |
 | [#51](https://github.com/aztechaz357/embedded-dx-starter/issues/51) | テスト・CI・配布 | 未着手 |
 
 ![FAULT トリガで止めた画面](docs/screenshot-trigger.png)
 
-*標準シナリオ（C 版 sim_inv）で、1.52 s の過電流トリップを FAULT トリガで止めた画面。背景の色が状態（灰: STOP、緑: RUN、赤: FAULT）、赤の縦線がトリガ時刻、電流の破線が過電流しきい値 ±15 A。2 段目が操作パネル。*
+*標準シナリオ（C 版 sim_inv）の出力を「CSV 読込」で一括で読み込み、1.52 s の過電流トリップを FAULT トリガで止めた画面。背景の色が状態（灰: STOP、緑: RUN、赤: FAULT）、赤の縦線がトリガ時刻、電流の破線が過電流しきい値 ±15 A。1 段目の右側が記録と再生、2 段目が操作パネル（記録の再生中は無効）。*
 
 ## 使い方
 
@@ -33,6 +33,10 @@ uv run waveform-viewer --serial COM3 --baud 115200
 
 # UDP（既定ポート 50000）
 uv run waveform-viewer --udp
+
+# 記録の再生（保存した CSV、または sim_inv の出力）
+uv run waveform-viewer --file waveform.csv
+uv run waveform-viewer --file waveform.csv --speed 0
 ```
 
 `--sim` はシミュレータを `--realtime --duration <秒>` で起動します（既定 0 = 止めるまで）。ウィンドウを閉じると、シミュレータも終了します。
@@ -41,6 +45,7 @@ uv run waveform-viewer --udp
 |---|---|
 | `--window 秒` | 表示する時間幅（1〜60、既定 5）。画面の「表示幅」でも変えられる |
 | `--no-trigger` | FAULT への遷移で止めない（画面の「FAULT でトリガ」でも切り替えられる） |
+| `--speed 倍率` | 記録の再生の速さ（実時間の倍率、既定 1。0 は待たずに一度に読み込む）。`--file` と画面の「CSV 読込」で使う |
 | `--manual` | シミュレータを標準シナリオなしで起動し、操作パネルの指令だけで動かす（`--sim` のとき） |
 | `--headless` | 画面を開かず、受信した件数と最新のサンプルを 1 秒ごとに表示する（Ctrl+C で終了） |
 
@@ -49,6 +54,22 @@ uv run waveform-viewer --udp
 - **流れる表示**: 最新の時刻から表示幅の分をさかのぼって描きます（20 fps 以上）。3 段のグラフの時間軸は連動します。
 - **一時停止 / 再開**: 一時停止中も受信は続けます。止めている間は、マウスのホイールで拡大、ドラッグで移動、右クリックで全体表示ができます。
 - **FAULT トリガ**: 状態が FAULT に変わると、その前 1 s・後 1 s を待ってから止めます。取得元が先に終わったときは、届いた分で止めます。「再開」で次のトリガを待ちます。
+- **全体**: 受信・読み込みしたデータ全体（最大 600 s 分）を止めて表示します。「再開」で流れる表示に戻ります。
+
+### 記録と再生
+
+1 段目の右側のボタンで、波形を残したり見直したりします。
+
+- **CSV 保存**: 表示中の波形（流れる表示なら表示幅の分、止めているならその内容）を、`sim_inv` と同じ CSV 形式（`time_s,state,freq_hz,voltage_v,current_a`）で保存します。全部を残すときは、先に「全体」を押します。
+- **PNG 保存**: 表示中の 3 段のグラフを画像で保存します。
+- **CSV 読込**: 保存した CSV や `sim_inv` の出力を読み込み、隣で選んだ速さ（一括・×1・×2・×5・×10）で再生します。今の接続は止まり、操作パネルは無効になります。FAULT トリガも受信のときと同じように働くので、一括で読み込むと過電流トリップの前後で止まります。
+- `sim_inv` の出力を読み込んで全体を保存すると、元のファイルと 1 バイトも変わりません。
+
+```sh
+# シミュレーションの結果を、後から画面で見る
+../../embedded-inverter-blueprint-c/build/bin/sim_inv > result.csv
+uv run waveform-viewer --file result.csv --speed 0
+```
 
 ### 操作パネル
 
@@ -69,6 +90,7 @@ flowchart LR
         P["ProcessSource<br/>sim_inv の標準出力"]
         S["SerialSource<br/>UART（pyserial）"]
         U["UdpSource<br/>UDP"]
+        F["FileSource<br/>記録の再生（recording.py）"]
     end
     ACQ["Acquisition<br/>取得スレッド（acquisition.py）"]
     PARSE["parse_line / LineSplitter<br/>行 → Sample（samples.py）"]
@@ -77,10 +99,11 @@ flowchart LR
     VIEW["WaveformWindow<br/>pyqtgraph の画面（gui.py）"]
     PANEL["ControlPanel<br/>操作パネル（gui.py）"]
     CMD["commands.py<br/>指令の文字列"]
-    P & S & U -->|行| ACQ
+    P & S & U & F -->|行| ACQ
     PANEL --> CMD -->|send| ACQ -->|"標準入力 / UART / UDP"| SRC
     ACQ --> PARSE --> BUF
     BUF -->|snapshot| CTL -->|Frame| VIEW
+    VIEW -->|"save_csv（表示中の Frame）"| CSV[("CSV / PNG")]
 ```
 
 | モジュール | 役割 | 仕様 |
@@ -90,9 +113,10 @@ flowchart LR
 | `buffer.py` | スレッドから安全に使えるリングバッファ。一杯のときだけ古い順に捨てて数える | SPEC-TOOL-008 |
 | `acquisition.py` | 描画と別のスレッドで取得し、件数（受信・変換・破棄）を数える | SPEC-TOOL-007、008 |
 | `commands.py` | 指令（run / stop / reset / load / quit）の文字列を作り、範囲の外の値を送る前に止める | SPEC-TOOL-009、010 |
-| `display.py` | 表示の判断（GUI に依存しない）: 表示範囲・状態の区間・一時停止・FAULT トリガ。画面なしでテストできる | SPEC-TOOL-001、003〜005 |
-| `gui.py` | pyqtgraph（Qt）の画面。`display.py` が決めた内容を 50 ms ごとに描くだけ。操作パネル `ControlPanel` | SPEC-TOOL-001〜005、009、010 |
-| `__main__.py` | 起動オプションで接続先を選び、画面を開く | SPEC-TOOL-006 |
+| `recording.py` | CSV の保存（`save_csv`）と、記録を時刻に合わせて再生する取得元 `FileSource` | SPEC-TOOL-011 |
+| `display.py` | 表示の判断（GUI に依存しない）: 表示範囲・状態の区間・一時停止・FAULT トリガ・全体表示。画面なしでテストできる | SPEC-TOOL-001、003〜005、011 |
+| `gui.py` | pyqtgraph（Qt）の画面。`display.py` が決めた内容を 50 ms ごとに描くだけ。操作パネル `ControlPanel`、記録の保存・読み込み | SPEC-TOOL-001〜005、009〜012 |
+| `__main__.py` | 起動オプションで接続先（または再生する記録）を選び、画面を開く | SPEC-TOOL-006、011 |
 
 ## 開発
 

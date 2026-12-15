@@ -33,7 +33,7 @@ class Mode(Enum):
     """表示のモード."""
 
     LIVE = "live"  #: 最新の時刻に合わせて流れる
-    PAUSED = "paused"  #: 一時停止中（受信は続け、表示だけ止める。拡大・移動できる）
+    PAUSED = "paused"  #: 一時停止中（受信は続け、表示だけ止める。拡大・移動できる。全体の表示もこのモード）
     TRIGGERED = "triggered"  #: トリガで止めた（FAULT の前後を表示している）
 
 
@@ -69,6 +69,7 @@ class Frame:
     x_range: tuple[float, float] | None  #: 時間軸の範囲。None は利用者の拡大・移動をそのまま保つ
     mode: Mode  #: 表示のモード
     trigger_s: float | None  #: トリガの時刻（トリガで止めたとき）
+    samples: tuple[Sample, ...] = ()  #: 描いたサンプル（CSV の保存用。SPEC-TOOL-011）
 
 
 # @trace SPEC-TOOL-001
@@ -212,6 +213,37 @@ class DisplayController:
         self._frozen = None
         self._pending_trigger = None
 
+    # @trace SPEC-TOOL-011
+    def show_all(self) -> None:
+        """バッファにあるサンプル全体を止めて表示する（読み込んだ記録の見直しや、全体の保存に使う）.
+
+        モードは一時停止と同じ（受信は続け、拡大・移動できる）。``resume()`` で流れる表示に戻る。
+        """
+        samples = self.buffer.snapshot()
+        lo = samples[0].time_s if samples else 0.0
+        hi = samples[-1].time_s + self.period_s if samples else self.period_s
+        self._frozen = Frame(
+            to_series(samples),
+            state_segments(samples, self.period_s),
+            (lo, hi),
+            Mode.PAUSED,
+            None,
+            tuple(samples),
+        )
+        self._mode = Mode.PAUSED
+        self._pending_trigger = None
+        self._range_sent = False
+
+    # @trace SPEC-TOOL-011
+    def reset(self) -> None:
+        """バッファを入れ替えた（記録の読み込みなど）ときに、最初の状態（流れる表示・トリガ待ち）に戻す."""
+        self._mode = Mode.LIVE
+        self._seen_total = 0
+        self._detector = TriggerDetector()
+        self._pending_trigger = None
+        self._frozen = None
+        self._range_sent = False
+
     def finish(self) -> None:
         """取得元が終わったことを伝える. トリガの後ろの時間が足りなくても、届いた分で止める."""
         if self._pending_trigger is not None and self._mode is Mode.LIVE:
@@ -239,6 +271,7 @@ class DisplayController:
                 None,
                 self._frozen.mode,
                 self._frozen.trigger_s,
+                self._frozen.samples,
             )
         self._range_sent = True
         return self._frozen
@@ -277,6 +310,7 @@ class DisplayController:
             (start, latest),
             mode,
             None,
+            tuple(samples),
         )
 
     def _freeze_trigger(self, t_trig: float) -> None:
@@ -292,6 +326,7 @@ class DisplayController:
             (lo, hi),
             Mode.TRIGGERED,
             t_trig,
+            tuple(samples),
         )
         self._mode = Mode.TRIGGERED
         self._pending_trigger = None

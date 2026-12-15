@@ -1,4 +1,4 @@
-"""波形表示の画面（gui）のテスト（UT-GUI-01〜06、操作パネル UT-PNL-01〜03）. 画面を出さない Qt（offscreen）で動かす."""
+"""波形表示の画面（gui）のテスト（UT-GUI-01〜09、操作パネル UT-PNL-01〜03）. 画面を出さない Qt（offscreen）で動かす."""
 
 from __future__ import annotations
 
@@ -17,7 +17,8 @@ from waveform_viewer.acquisition import Acquisition  # noqa: E402
 from waveform_viewer.buffer import SampleBuffer  # noqa: E402
 from waveform_viewer.display import REDRAW_PERIOD_S, DisplayController, Mode  # noqa: E402
 from waveform_viewer.gui import WaveformWindow  # noqa: E402
-from waveform_viewer.samples import Sample  # noqa: E402
+from waveform_viewer.recording import save_csv  # noqa: E402
+from waveform_viewer.samples import CSV_HEADER, Sample  # noqa: E402
 
 
 class RecordingSource(ListSource):
@@ -263,3 +264,92 @@ def test_panel_shows_send_error(app):
     win = WaveformWindow(DisplayController(SampleBuffer()), Acquisition(src, SampleBuffer()))
     win.control_panel.stop_button.click()
     assert win.control_panel.message.text().startswith("送信できません")
+
+
+# UT-GUI-07 表示中の波形を CSV で保存する
+#
+# - **目的**: 画面に描いている範囲（流れる表示の時間幅、または全体）をそのまま CSV で残せることを確認する。
+# - **技法**: 同値分割（流れる表示・全体）
+# - **手順**:
+#   1. RUN だけの 1,001 件（0〜10 s）を入れ、表示幅 5 s で refresh して保存する
+#   2. 「全体」を押してから保存する
+# - **期待値**:
+#   - 手順 1: 501 件（5.00〜10.00 s）。1 行目はヘッダ。結果の欄にファイル名と件数
+#   - 手順 2: 1,001 件
+# - **Verifies**: SPEC-TOOL-011
+def test_saves_displayed_waveform_as_csv(app, tmp_path):
+    win = make_window(running(1001), window_s=5.0)
+    win.refresh()
+    path = tmp_path / "shown.csv"
+    assert win.save_csv(path) == 501
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == CSV_HEADER
+    assert lines[1].startswith("5.00,RUN") and lines[-1].startswith("10.00,RUN")
+    assert "shown.csv（501 件）" in win.record_message.text()
+    win.all_button.click()
+    assert win.save_csv(tmp_path / "all.csv") == 1001
+
+
+# UT-GUI-08 表示中のグラフを PNG で保存する
+#
+# - **目的**: 報告やレビューに貼れるように、3 段のグラフを画像で残せることを確認する。
+# - **技法**: 画面のスモークテスト（offscreen）、異常系（書けない保存先）
+# - **手順**:
+#   1. 標準シナリオを描いて PNG に保存する
+#   2. 存在しないフォルダの中に保存する
+# - **期待値**:
+#   - 手順 1: True。ファイルは PNG の署名で始まり、幅と高さはグラフの部品と同じ
+#   - 手順 2: False。結果の欄に "保存できません"
+# - **Verifies**: SPEC-TOOL-012
+def test_saves_plots_as_png(app, tmp_path):
+    win = make_window(scenario(301))
+    win.refresh()
+    path = tmp_path / "shown.png"
+    assert win.save_png(path)
+    data = path.read_bytes()
+    assert data.startswith(b"\x89PNG\r\n\x1a\n")
+    width = int.from_bytes(data[16:20], "big")
+    height = int.from_bytes(data[20:24], "big")
+    ratio = win.graphics.devicePixelRatioF()
+    assert (width, height) == (
+        round(win.graphics.width() * ratio),
+        round(win.graphics.height() * ratio),
+    )
+    assert not win.save_png(tmp_path / "no-such-dir" / "x.png")
+    assert win.record_message.text().startswith("保存できません")
+
+
+# UT-GUI-09 記録を読み込んで同じ画面で再生する
+#
+# - **目的**: 保存した CSV を画面から読み込み、受信と同じ表示（トリガを含む）で見直せることを確認する。
+# - **技法**: 結合（画面 + 再生の取得元）、異常系（存在しないファイル）
+# - **手順**:
+#   1. 受信中の取得元を持つ画面で、標準シナリオ 301 件（1.52 s で FAULT）の CSV を一括で読み込む
+#   2. 読み込みが終わってから refresh する
+#   3. 存在しないファイルを読み込む
+# - **期待値**:
+#   - 手順 1: 元の取得元は止まり、題名は読み込んだファイルになる。操作パネルは無効（指令を送れない）
+#   - 手順 2: バッファは 301 件だけ（前のデータは残らない）。FAULT のトリガで止まり、縦線は 1.52 s
+#   - 手順 3: 取得元は替わらず、結果の欄に "読み込めません"
+# - **Verifies**: SPEC-TOOL-011 SPEC-TOOL-005
+def test_opens_recording_and_replays_it(app, tmp_path):
+    path = tmp_path / "rec.csv"
+    save_csv(scenario(301), path)
+    old_src = RecordingSource(simulation=True)
+    buf = SampleBuffer()
+    fill(buf, running(50))
+    win = WaveformWindow(DisplayController(buf), Acquisition(old_src, buf), replay_speed=0.0)
+    win.open_recording(path)
+    assert old_src.stopping
+    assert "rec.csv" in win.windowTitle()
+    assert not win.control_panel.run_button.isEnabled()
+    acq = win.acquisition
+    assert acq is not None
+    acq.join(5.0)
+    frame = win.refresh()
+    assert len(buf) == 301
+    assert frame.mode is Mode.TRIGGERED
+    assert win.trigger_lines[0].value() == pytest.approx(1.52)
+    win.open_recording(tmp_path / "missing.csv")
+    assert win.acquisition is acq
+    assert win.record_message.text().startswith("読み込めません")

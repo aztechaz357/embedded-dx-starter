@@ -1,4 +1,4 @@
-"""コマンドライン: 接続先を起動オプションで選び、波形の画面を開く（SPEC-TOOL-006）.
+"""コマンドライン: 接続先（または再生する記録）を起動オプションで選び、波形の画面を開く（SPEC-TOOL-006、SPEC-TOOL-011）.
 
 ``--headless`` を付けると画面を開かず、受信した件数と最新のサンプルを 1 秒ごとに表示する。
 
@@ -7,18 +7,21 @@
     uv run waveform-viewer --sim ../../embedded-inverter-blueprint-c/build/bin/sim_inv
     uv run waveform-viewer --serial COM3 --baud 115200
     uv run waveform-viewer --udp 50000
+    uv run waveform-viewer --file waveform.csv --speed 0
     uv run waveform-viewer --sim ../../embedded-inverter-blueprint-c/build/bin/sim_inv --headless
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 
 from waveform_viewer.acquisition import Acquisition
 from waveform_viewer.buffer import SampleBuffer
 from waveform_viewer.display import DEFAULT_WINDOW_S, DisplayController
+from waveform_viewer.recording import DEFAULT_REPLAY_SPEED, FileSource
 from waveform_viewer.sources import (
     DEFAULT_BAUD,
     DEFAULT_UDP_PORT,
@@ -33,7 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
     """起動オプションの定義を作る.
 
     Returns:
-        引数パーサ（接続先は ``--sim`` / ``--serial`` / ``--udp`` のどれか 1 つ）
+        引数パーサ（接続先は ``--sim`` / ``--serial`` / ``--udp`` / ``--file`` のどれか 1 つ）
 
     """
     p = argparse.ArgumentParser(
@@ -44,6 +47,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--serial", metavar="PORT", help="UART のポート（COM3、/dev/ttyACM0 など）")
     g.add_argument(
         "--udp", metavar="PORT", type=int, nargs="?", const=DEFAULT_UDP_PORT, help="UDP で受ける"
+    )
+    g.add_argument(
+        "--file", metavar="CSV", help="保存した記録や sim_inv の出力（CSV）を読み込んで再生する"
     )
     p.add_argument("--baud", type=int, default=DEFAULT_BAUD, help="UART の通信速度 [bps]")
     p.add_argument(
@@ -58,6 +64,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="シミュレータを標準シナリオなしで起動し、操作パネルの指令だけで動かす（--sim のとき）",
     )
     p.add_argument(
+        "--speed",
+        type=_speed,
+        default=DEFAULT_REPLAY_SPEED,
+        help="記録の再生の速さ（実時間の倍率。0 は一度に読み込む。--file と画面の読み込みで使う）",
+    )
+    p.add_argument(
         "--window", type=float, default=DEFAULT_WINDOW_S, help="表示する時間幅 [s]（1〜60）"
     )
     p.add_argument("--no-trigger", action="store_true", help="FAULT への遷移で波形を止めない")
@@ -67,7 +79,29 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-# @trace SPEC-TOOL-006
+def _speed(text: str) -> float:
+    """--speed の値を読む（0 以上の数）.
+
+    Args:
+        text: 起動オプションの文字列
+
+    Returns:
+        再生の速さ
+
+    Raises:
+        argparse.ArgumentTypeError: 数でないか、負のとき
+
+    """
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"数ではありません: {text}") from None
+    if not value >= 0:  # NaN も弾く
+        raise argparse.ArgumentTypeError(f"0 以上にしてください: {text}")
+    return value
+
+
+# @trace SPEC-TOOL-006 SPEC-TOOL-011
 def make_source(args: argparse.Namespace) -> Source:
     """起動オプションから取得元を作る.
 
@@ -85,6 +119,8 @@ def make_source(args: argparse.Namespace) -> Source:
         return ProcessSource(command)
     if args.serial:
         return SerialSource(args.serial, args.baud)
+    if args.file:
+        return FileSource(args.file, args.speed)
     return UdpSource(args.udp)
 
 
@@ -95,17 +131,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv: 起動オプション（``None`` ならコマンドラインから読む）
 
     Returns:
-        終了コード（0: 正常 / 1: 取得中の異常）
+        終了コード（0: 正常 / 1: 取得中の異常 / 2: 起動オプションの誤り）
 
     """
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.file and not os.path.isfile(args.file):
+        parser.error(f"記録のファイルがありません: {args.file}")
     acq = Acquisition(make_source(args), SampleBuffer())
     if not args.headless:
         from waveform_viewer.gui import run_gui  # Qt は画面を開くときだけ読み込む
 
         controller = DisplayController(acq.buffer, window_s=args.window)
         controller.trigger_enabled = not args.no_trigger
-        return run_gui(acq, controller)
+        return run_gui(acq, controller, args.speed)
     return run_headless(acq)
 
 
@@ -120,7 +159,11 @@ def run_headless(acq: Acquisition) -> int:
 
     """
     print(f"connecting: {acq.source.describe()}  (Ctrl+C で終了)", file=sys.stderr)
-    acq.start()
+    try:
+        acq.start()
+    except OSError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
     try:
         while acq.running:
             acq.join(1.0)

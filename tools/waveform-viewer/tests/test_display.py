@@ -278,3 +278,45 @@ def test_update_is_fast_enough_for_60s_window():
     avg = (time.perf_counter() - t0) / 20
     assert len(frame.series) == 6001
     assert avg < REDRAW_PERIOD_S / 2
+
+
+# UT-DSP-11 全体を止めて表示し、読み込み前の状態に戻せる
+#
+# - **目的**: 読み込んだ記録や長い受信を全体で見直し、そのまま保存できること、記録の読み込み前に表示を初期化できることを確認する。
+# - **技法**: 状態遷移（流れる表示 → 全体 → 再開、初期化）
+# - **手順**:
+#   1. RUN だけの 1,001 件（0〜10 s）を入れ、表示幅 5 s で update する
+#   2. show_all() して update を 2 回呼ぶ
+#   3. resume() して update する
+#   4. 標準シナリオでトリガを待たせた状態から、バッファを空にして reset() する
+# - **期待値**:
+#   - 手順 1: 描いたサンプルは 501 件
+#   - 手順 2: 1 回目は 1,001 件全部、時間軸は 0〜10.01 s、モードは一時停止。2 回目は時間軸を返さない（拡大・移動を保つ）
+#   - 手順 3: 流れる表示（501 件）に戻る
+#   - 手順 4: 流れる表示で、トリガ待ちもない。空のバッファの全体表示は 0 件
+# - **Verifies**: SPEC-TOOL-011
+def test_show_all_and_reset():
+    buf = SampleBuffer()
+    fill(buf, running(1001))
+    ctl = DisplayController(buf, window_s=5.0)
+    assert len(ctl.update().samples) == 501
+    ctl.show_all()
+    first = ctl.update()
+    assert len(first.samples) == 1001
+    assert first.x_range == pytest.approx((0.0, 10.01))
+    assert first.mode is Mode.PAUSED
+    assert ctl.update().x_range is None
+    ctl.resume()
+    assert len(ctl.update().samples) == 501
+
+    buf2 = SampleBuffer()
+    fill(buf2, scenario(160))  # 1.52 s で FAULT、後ろ 1 s はまだ届いていない
+    ctl2 = DisplayController(buf2)
+    ctl2.update()
+    assert ctl2.trigger_pending
+    buf2.clear()
+    ctl2.reset()
+    assert ctl2.mode is Mode.LIVE
+    assert not ctl2.trigger_pending
+    ctl2.show_all()
+    assert len(ctl2.update().samples) == 0
