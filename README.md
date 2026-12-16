@@ -165,7 +165,7 @@ gh variable set PROJECT_URL -R aztechaz357/embedded-dx-starter --body "https://g
 
 - 4 層レイヤード（app / middleware / hal / driver）＋ DIP（Dependency Inversion Principle：依存性逆転の原則）。依存方向は CMake で機械的に強制
 - GoogleTest による TDD（Fake HAL 注入）、gcovr で行・分岐カバレッジ 100%
-- clang-format / cppcheck による品質ゲート
+- clang-format / cppcheck（MISRA C:2012 の検査を含む）による品質ゲート
 - matplotlib による波形グラフの自動生成
 - イシュー駆動開発（Issue フォーム・PR テンプレート・GitHub Projects 自動追加）と CI（`just all`）
 - GitHub Projects のステータスから日次 4 種チャート（バーンダウン / バーンアップ / CFD / フィーバー）を自動生成

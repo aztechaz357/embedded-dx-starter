@@ -15,19 +15,19 @@
 
 bool stm32_pwm_calc_dead_time(uint32_t timer_clock_hz, uint32_t dead_time_ns, uint8_t *dtg)
 {
-    uint64_t ticks = ((uint64_t)timer_clock_hz * dead_time_ns + NS_PER_S - 1U) / NS_PER_S;
+    uint64_t ticks = (((uint64_t)timer_clock_hz * dead_time_ns) + NS_PER_S - 1U) / NS_PER_S;
 
-    if (ticks == 0U || ticks > 1008U) {
+    if ((ticks == 0U) || (ticks > 1008U)) {
         return false;
     }
     if (ticks <= 127U) {
         *dtg = (uint8_t)ticks; /* 0xxxxxxx: DTG × 1 */
     } else if (ticks <= 254U) {
-        *dtg = (uint8_t)(0x80U | ((ticks + 1U) / 2U - 64U)); /* 10xxxxxx: (64 + x) × 2 */
+        *dtg = (uint8_t)(0x80U | (((ticks + 1U) / 2U) - 64U)); /* 10xxxxxx: (64 + x) × 2 */
     } else if (ticks <= 504U) {
-        *dtg = (uint8_t)(0xC0U | ((ticks + 7U) / 8U - 32U)); /* 110xxxxx: (32 + x) × 8 */
+        *dtg = (uint8_t)(0xC0U | (((ticks + 7U) / 8U) - 32U)); /* 110xxxxx: (32 + x) × 8 */
     } else {
-        *dtg = (uint8_t)(0xE0U | ((ticks + 15U) / 16U - 32U)); /* 111xxxxx: (32 + x) × 16 */
+        *dtg = (uint8_t)(0xE0U | (((ticks + 15U) / 16U) - 32U)); /* 111xxxxx: (32 + x) × 16 */
     }
     return true;
 }
@@ -44,7 +44,7 @@ static float clamp_duty(float duty, float max_duty)
     if (duty > max_duty) {
         return max_duty;
     }
-    return (duty >= 1.0f - max_duty) ? duty : 1.0f - max_duty;
+    return (duty >= (1.0f - max_duty)) ? duty : (1.0f - max_duty);
 }
 
 void stm32_pwm_calc_duty(float voltage_v, float vdc_v, float phase_turns, float max_duty,
@@ -52,9 +52,9 @@ void stm32_pwm_calc_duty(float voltage_v, float vdc_v, float phase_turns, float 
 {
     const float amplitude = voltage_v * LINE_RMS_TO_PHASE_PEAK / vdc_v;
     const float u = amplitude * sinf(TWO_PI * phase_turns);
-    const float v = amplitude * sinf(TWO_PI * (phase_turns - 1.0f / 3.0f));
+    const float v = amplitude * sinf(TWO_PI * (phase_turns - (1.0f / 3.0f)));
     const float w = -u - v;
-    const float center = 0.5f - (fmaxf(u, fmaxf(v, w)) + fminf(u, fminf(v, w))) / 2.0f;
+    const float center = 0.5f - ((fmaxf(u, fmaxf(v, w)) + fminf(u, fminf(v, w))) / 2.0f);
 
     duty[0] = clamp_duty(center + u, max_duty);
     duty[1] = clamp_duty(center + v, max_duty);

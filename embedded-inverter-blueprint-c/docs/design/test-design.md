@@ -57,7 +57,7 @@ flowchart LR
 
 | レベル | 対象 | 手段 | 自動化 |
 |---|---|---|---|
-| 静的検査 | 全ソース | clang-format、cppcheck（`--enable=warning,style,performance,portability`）、`-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror` | ✅ `just fmt-check` / `just lint` / ビルド |
+| 静的検査 | 全ソース | clang-format、cppcheck（`--enable=warning,style,performance,portability`、MISRA アドオン）、`-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror` | ✅ `just fmt-check` / `just lint` / ビルド |
 | アーキテクチャテスト | 層の依存方向 | include パスの伝播制御（CMake）、ctest による標準ヘッダの検査 | ✅ `just test` |
 | データ競合の検査 | 割り込みとメイン処理の共有 | `test_control_task` を ThreadSanitizer 付きでビルドし、割り込みをスレッドで代用して実行する | ✅ `just tsan`（CI の `all` ジョブ） |
 | 単体テスト | middleware / app / 割り込みとの共有 / 起動オプション / 指令 / 実機ドライバ | GoogleTest。app は Fake HAL を注入し、driver をリンクしない。実機ドライバは、レジスタをメモリ上の構造体に差し替える | ✅ `just test` |
@@ -411,7 +411,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | 仮想評価ボードのテスト | 15 件がすべて成功 | ✅ 15/15 |
 | 実機テスト | 10 章の項目がすべて合格 | ❌ 未実施 |
 | データ競合 | ThreadSanitizer の報告 0（`just tsan`） | ✅ |
-| 静的検査 | clang-format の差分 0、cppcheck の指摘 0、コンパイラ警告 0 | ✅ |
+| 静的検査 | clang-format の差分 0、cppcheck の指摘 0、MISRA C:2012 の指摘は[逸脱一覧](misra-deviations.md)にあるものだけ、コンパイラ警告 0 | ✅ |
 | 仕様の網羅 | 対象の仕様すべてに、実装と検証のトレースがある（`trace.py --check` が CI で成功） | ✅（7 章） |
 
 カバレッジ 100% は合格の必要条件にすぎない。分岐の判定順序や、同じ周期で PWM を出さないことは、呼び出し回数を確かめるテスト（UT-APP-08、11）で別に保証している。
@@ -462,7 +462,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-SIM-04 | SPEC-SIM-007 実時間モードでは標準入力から 1 行 1 指令を受け付ける（run <周波数 Hz> / stop / reset / load <抵抗 Ω> / quit）。指令は次の制御周期の始めに反映する。形式の違う指令は無視し、理由を標準エラーに出す | `apply_commands`, `main` | ST-RT-04, ST-RT-06, UT-OPT-08, UT-OPT-09, UT-SCMD-01, UT-SCMD-02, UT-SCMD-03, UT-SCMD-04 | ✅ |
 | REQ-SIM-04 | SPEC-SIM-008 指令の形式と反映のタイミングは C 版と Rust 版で同じとし、同じ指令列に対して同じ CSV を出す | `load_scenario` | ST-RT-05, ST-RT-06, UT-OPT-08, UT-SCMD-01, UT-SCMD-05, UT-SCMD-06, UT-SCMD-07 | ✅ |
 | REQ-HW-01 | SPEC-HW-001 app・middleware・hal を変更せずに、実機ドライバと組み合わせて Cortex-M4F 向けにビルドできる | `CMakeLists.txt`, `stm32_inverter_as_hal` | UT-STM-14, テスト | ✅ |
-| REQ-HW-01 | SPEC-HW-002 指令された線間電圧（実効値）と周波数の三相正弦波（U → V → W の順に 120° ずつ遅れる）を PWM で出力する | `hal_set_pwm_voltage`, `stm32_inverter_on_pwm_update`, `stm32_pwm_calc_duty`, `write_zero_voltage` | UT-STM-01, UT-STM-08 | ✅ |
+| REQ-HW-01 | SPEC-HW-002 指令された線間電圧（実効値）と周波数の三相正弦波（U → V → W の順に 120° ずつ遅れる）を PWM で出力する | `duty_to_count`, `hal_set_pwm_voltage`, `stm32_inverter_on_pwm_update`, `stm32_pwm_calc_duty`, `write_zero_voltage` | UT-STM-01, UT-STM-08 | ✅ |
 | REQ-HW-01 | SPEC-HW-003 中央揃えの相補 PWM とし、設定したキャリア周波数で動かして、デューティ比をキャリア 1 周期に 1 回更新する | `calc_period`, `start_timer`, `stm32_inverter_init`, `stm32_inverter_on_pwm_update` | UT-STM-05, UT-STM-08 | ✅ |
 | REQ-HW-01 | SPEC-HW-004 上下アームの切り替えにデッドタイムを入れる。設定できる値の刻みに合わないときは、指定より長い側に丸める | `start_timer`, `stm32_pwm_calc_dead_time` | UT-STM-03, UT-STM-05 | ✅ |
 | REQ-HW-01 | SPEC-HW-005 デューティ比は 1 − max_duty 以上、max_duty 以下に制限する | `clamp_duty`, `stm32_pwm_calc_duty` | UT-STM-02 | ✅ |

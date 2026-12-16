@@ -51,7 +51,9 @@ void TIM1_UP_TIM16_IRQHandler(void)
 void HardFault_Handler(void);
 void HardFault_Handler(void)
 {
-    TIM1->BDTR &= ~(uint32_t)TIM_BDTR_MOE; /* 端子をオフのレベルに保つ設定（OSSI・OSSR）は残す */
+    const uint32_t moe = TIM_BDTR_MOE;
+
+    TIM1->BDTR &= ~moe; /* 端子をオフのレベルに保つ設定（OSSI・OSSR）は残す */
     for (;;) {
     }
 }
@@ -85,13 +87,15 @@ static void send_row(uint32_t tick, const ControlStatus *status)
     char voltage[16];
     char current[16];
     char line[96];
+    const uint32_t seconds = tick / CONTROL_HZ;
+    const uint32_t hundredths = tick % CONTROL_HZ; /* CONTROL_HZ が 100 なので 0.01 s 単位 */
 
     format_fixed(freq, sizeof freq, status->freq_hz, 100L, 2);
     format_fixed(voltage, sizeof voltage, status->voltage_v, 100L, 2);
     format_fixed(current, sizeof current,
                  fmaxf(-MAX_SHOWN_A, fminf(status->current_a, MAX_SHOWN_A)), 1000L, 3);
-    (void)snprintf(line, sizeof line, "%lu.%02lu,%s,%s,%s,%s\n", (unsigned long)(tick / CONTROL_HZ),
-                   (unsigned long)(tick % CONTROL_HZ), app_state_name(status->state), freq, voltage,
+    (void)snprintf(line, sizeof line, "%lu.%02lu,%s,%s,%s,%s\n", (unsigned long)seconds,
+                   (unsigned long)hundredths, app_state_name(status->state), freq, voltage,
                    current);
     board_uart_write(line);
 }
@@ -165,8 +169,8 @@ static void handle_line(const char *line)
  */
 static void show_state(uint32_t tick, InvState state)
 {
-    board_led_set(state == INV_STATE_RUN ||
-                  (state == INV_STATE_FAULT && (tick / FAULT_BLINK_N) % 2U == 0U));
+    board_led_set((state == INV_STATE_RUN) ||
+                  ((state == INV_STATE_FAULT) && (((tick / FAULT_BLINK_N) % 2U) == 0U)));
 }
 
 /**

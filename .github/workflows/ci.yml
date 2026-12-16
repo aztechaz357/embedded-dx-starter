@@ -79,6 +79,14 @@ jobs:
       - name: 割り込みとメイン処理のデータ競合の検査（ThreadSanitizer）
         run: just tsan
 
+      - name: Upload MISRA report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: misra-report
+          path: embedded-inverter-blueprint-c/build/misra-report.txt
+          if-no-files-found: ignore
+
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@v4

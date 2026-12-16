@@ -48,6 +48,8 @@ float vf_ramp_step(VfController *vf, float dt_s)
         if (vf->freq_hz < vf->target_hz) {
             vf->freq_hz = vf->target_hz;
         }
+    } else {
+        /* 目標に到達済み（または NaN）なので、周波数を変えない */
     }
     return vf->freq_hz;
 }
@@ -60,6 +62,8 @@ float vf_calc_voltage(const VfConfig *cfg, float freq_hz)
         v = cfg->max_voltage_v;
     } else if (v < 0.0f) {
         v = 0.0f;
+    } else {
+        /* 範囲内なので、そのまま使う */
     }
     return v;
 }
