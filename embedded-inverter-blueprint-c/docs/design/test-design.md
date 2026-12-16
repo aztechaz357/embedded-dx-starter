@@ -39,7 +39,7 @@ flowchart LR
         U6["test_control_task<br/>割り込みと共有 7 件"]
         U3["test_sim_options<br/>9 件"]
         U4["test_sim_command<br/>指令 7 件"]
-        U5["test_stm32_inverter<br/>実機ドライバ 16 件（模擬レジスタ）"]
+        U5["test_stm32_inverter<br/>実機ドライバ 17 件（模擬レジスタ）"]
     end
     subgraph ST["シミュレーションテスト"]
         S1["test_sim_scenario<br/>期待値 CSV との比較 6 件"]
@@ -47,7 +47,7 @@ flowchart LR
         S3["test_sim_realtime<br/>実時間モード・指令 6 件"]
     end
     subgraph VT["仮想評価ボードのテスト"]
-        V1["nucleo_g474re.robot<br/>実機と同じファームウェア ＋ 仮想モータ 14 件"]
+        V1["nucleo_g474re.robot<br/>実機と同じファームウェア ＋ 仮想モータ 15 件"]
     end
     subgraph HT["実機テスト（未実施）"]
         H1["10 章の手順"]
@@ -332,7 +332,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 |---|---|---|---|
 | ST-07 | 全 251 行 | Rust 版 `sim_inv` の CSV とバイト単位で一致（`just parity`） | SPEC-SIM-003, SPEC-SIM-004 |
 
-### 5.8 実機ドライバ `test_stm32_inverter`（16 件）
+### 5.8 実機ドライバ `test_stm32_inverter`（17 件）
 
 レジスタは、ST 公式ヘッダの構造体をメモリ上に置いて差し替える。ハードウェアが自分で変えるビット（ADC の校正終了など）は、待ち関数の代わりの `FakeDelay` が変える。
 
@@ -355,6 +355,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | UT-STM-14 | `WorksWithAppLayer`<br>app 層と組み合わせて、運転・過電流トリップ・遮断ができる | 1. app_start(50 Hz) の後、app_tick を 10 回行う<br>2. 電流を U = 16 A（しきい値 15 A）にして app_tick を 1 回行う | ・手順 1: RUN になり、ゲートが有効<br>・手順 2: FAULT になり、ゲートが遮断 | SPEC-HW-001<br>SPEC-HW-008 |
 | UT-STM-15 | `CommandDoesNotOverrideHardwareBreak`<br>ハードウェアが遮断した後は、電圧を指令してもゲートを有効にしない | 1. 200 V・50 Hz で運転中に、ハードウェアの遮断を起こす<br>2. 電圧指令を続けて 2 回出す<br>3. ゲート遮断を指示し、記録が残ったまま電圧を指令する<br>4. 記録を 2 回読んでから、ゲート遮断の指示と電圧指令を出す | ・手順 2・3: ゲートは遮断のまま<br>・手順 4: 記録は 1 回目が true、2 回目が false で、電圧指令でゲートが有効になる | SPEC-HW-016 |
 | UT-STM-16 | `HardwareBreakCausesFaultAndCanRecover`<br>app 層と組み合わせて、ハードウェアの遮断から FAULT・復帰までできる | 1. 50 Hz の運転中（電流 0 A）に、ハードウェアの遮断を起こして app_tick を 1 回行う<br>2. 異常リセットと運転指令を出して app_tick を 1 回行う | ・手順 1: FAULT になり、ゲートが遮断<br>・手順 2: RUN になり、ゲートが有効 | SPEC-HW-016<br>SPEC-PROT-009 |
+| UT-STM-17 | `StoppedAdcCausesFaultAndCanRecover`<br>運転中に AD 変換が止まったら、app 層が FAULT で止まる | 1. 50 Hz の運転中に、JEOS と ADRDY を 1 にして app_tick を 1 回行う<br>2. JEOS を 0 にして（電流の値は 0 A のまま）、app_tick を 1 回行う<br>3. JEOS を 1 に戻し、異常リセットと運転指令を出して app_tick を 1 回行う | ・手順 1: RUN のまま。ISR には JEOS だけを書く（ほかのフラグを消さない）<br>・手順 2: 電流が無限大で FAULT になり、ゲートが遮断<br>・手順 3: RUN になり、ゲートが有効 | SPEC-HW-014 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-STM:end -->
@@ -377,7 +378,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-TASK:end -->
 
-### 5.10 仮想評価ボード `tools/virtual-board`（14 件）
+### 5.10 仮想評価ボード `tools/virtual-board`（15 件）
 
 実機と同じファームウェア（`nucleo_g474re.elf`）を動かし、UART の指令で操作する。結果は、UART の記録と、仮想モータの電流・回転速度で確かめる。テストコードは [nucleo_g474re.robot](../../../tools/virtual-board/tests/nucleo_g474re.robot)（この表は手で書いているので、テストを変えたら直す）。
 
@@ -397,14 +398,15 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | VB-12 | 短絡したら、ソフトウェアを待たずに遮断する | 運転中に U-V 間を短絡 → 直して軸を止め、`reset` → `run 30` | 相電流が 15 A を超えてから 0.02 ms 以内に遮断、ピーク 50 A 以下、FAULT → STOP → RUN | SPEC-FW-005・007、SPEC-HW-015・016 |
 | VB-13 | ソフトウェアの判定にかからない遮断でも FAULT になる | 検出回路のレベルを 2 A に下げて `run 50` | ピーク 2〜3 A で遮断し、FAULT | SPEC-FW-007、SPEC-PROT-009 |
 | VB-14 | 遮断信号の配線が外れていたら運転できない | 配線を外して起動し、`reset`・`run 50` → つないで `reset`・`run 50` | つなぐまで FAULT、つなぐと RUN | SPEC-FW-007 |
+| VB-15 | 運転中に電流を測れなくなったら遮断する | 運転中に ADC を応答なしにする → 戻して軸を止め、`reset` → `run 30` | FAULT・ゲート遮断 → STOP → RUN・30 Hz | SPEC-HW-014 |
 
 ## 6. 合格基準
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | ctest 85 件（単体 72 ＋ 標準シナリオ 6 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 85/85 |
+| テスト結果 | ctest 86 件（単体 73 ＋ 標準シナリオ 6 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 86/86 |
 | カバレッジ（app ＋ middleware、gcovr） | 行・関数・分岐すべて 100% | ✅ 行 186/186、関数 30/30、分岐 49/49 |
-| 仮想評価ボードのテスト | 14 件がすべて成功 | ✅ 14/14 |
+| 仮想評価ボードのテスト | 15 件がすべて成功 | ✅ 15/15 |
 | 実機テスト | 10 章の項目がすべて合格 | ❌ 未実施 |
 | データ競合 | ThreadSanitizer の報告 0（`just tsan`） | ✅ |
 | 静的検査 | clang-format の差分 0、cppcheck の指摘 0、コンパイラ警告 0 | ✅ |
@@ -467,6 +469,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-HW-03 | SPEC-HW-009 初期化が終わっても、最初の電圧指令を受けるまでは全相の上下アームをオフにしておく | `start_timer`, `stm32_inverter_init` | UT-STM-07 | ✅ |
 | REQ-HW-03 | SPEC-HW-010 設定が範囲外のとき、または ADC が 1 ms 以内に応答しないときは初期化を失敗とし、ゲートを遮断したままにする | `is_valid_config`, `start_adc`, `stm32_inverter_init`, `wait_bits` | UT-STM-11, UT-STM-12 | ✅ |
 | REQ-HW-03 | SPEC-HW-011 電圧指令・周波数指令が負・無限大・NaN のとき、または周波数がキャリア周波数の半分を超えるときは、出力を 0 V とする | `hal_set_pwm_voltage` | UT-STM-13 | ✅ |
+| REQ-HW-03 | SPEC-HW-014 運転中に電流計測に失敗したとき（前の制御周期から AD 変換が 1 回も終わっていないときを含む）は、 電流の計測値を無限大とし、過電流保護で停止させる | `hal_read_current_a` | UT-STM-17, テスト | ✅ |
 | REQ-HW-03 | SPEC-HW-015 外部の遮断信号（過電流検出回路やゲートドライバの異常出力、Low で遮断）が約 50 ns 以上続いたら、 ソフトウェアを介さずに全相の上下アームをオフにする | `start_timer` | UT-STM-05 | ✅ |
 | REQ-HW-03 | SPEC-HW-016 遮断信号で遮断したら、信号が戻っても自動では復帰しない。遮断の記録を app 層に伝え、 記録が残っている間は電圧の指令を受けてもゲートを有効にしない | `hal_poll_hw_trip`, `hal_set_pwm_voltage` | UT-STM-15, UT-STM-16 | ✅ |
 | REQ-TASK-01 | SPEC-TASK-001 タイマ割り込みの処理 1 回につき、制御周期の処理を 1 回行う | `control_task_init`, `control_task_on_timer` | UT-TASK-01, UT-TASK-02 | ✅ |
@@ -494,7 +497,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 ```mermaid
 flowchart LR
-    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 85 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"] --> G["just tsan"]
+    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 86 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"] --> G["just tsan"]
     C -.->|失敗| X["CI 失敗 → PR をマージ不可"]
     D -.->|未達| X
 ```
@@ -520,7 +523,6 @@ GoogleTest の `TEST_F` / `TEST` マクロは、Doxyfile の `PREDEFINED` 設定
 | 内容 | 対応案 |
 |---|---|
 | 実機ドライバのカバレッジを CI で計測していない（手元の計測では分岐 100%） | `just cov` の対象に `layers/04_driver/stm32` を加える |
-| 運転中に AD 変換が止まると、最後の電流値を使い続けるので、ソフトウェアの過電流保護が働かない（ハードウェアの遮断は働く）。Rust 版は検出して FAULT にする（SPEC-HW-014） | SPEC-HW-014 を C 版にも適用する |
 | 惰性で回っているモータを運転し直すと、過電流で FAULT になる | 回転中の再始動の仕様を決める |
 
 ## 10. 実機テスト（未実施）

@@ -1,6 +1,6 @@
 *** Comments ***
 仮想評価ボード（NUCLEO-G474RE ＋ インバータ ＋ 誘導電動機）で、実機に書き込むのと同じファームウェアを動かす。
-ファームウェアは変数 FIRMWARE で選ぶ（C 版が既定。Rust 版は just test-rs）。rust-only のタグは、C 版にない動作を表す。
+ファームウェアは変数 FIRMWARE で選ぶ（C 版が既定。Rust 版は just test-rs）。
 ケース ID は C 版のテスト設計書 5.10 節に対応する。実機テスト（同 10 章）も同じ操作と合格基準を使う。
 
 *** Settings ***
@@ -248,7 +248,6 @@ VB-14 遮断信号の配線が外れていたら運転できない
     Gate Should Be On
 
 VB-15 運転中に電流を測れなくなったら遮断する
-    [Tags]    rust-only
     Start Motor
     Execute Command    adc1 Stuck true
     Run For    0.05

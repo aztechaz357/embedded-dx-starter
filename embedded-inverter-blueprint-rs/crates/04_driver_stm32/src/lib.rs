@@ -215,7 +215,7 @@ where
     /// ゲートの遮断中と、周波数の指令が 0 Hz のときは、三相のデューティ比をそろえる（線間電圧 0 V）。
     /// 周波数の渡し忘れで、モータに直流を流し続けないためである。
     ///
-    /// Trace: SPEC-HW-002, SPEC-HW-012, SPEC-HW-014
+    /// Trace: SPEC-HW-002, SPEC-HW-012, SPEC-HW-017
     #[allow(clippy::cast_precision_loss)]
     pub fn on_pwm_update(&mut self) {
         if !self.gate_on {
@@ -279,7 +279,7 @@ where
     /// 負・無限大・NaN は 0 V として扱う。周辺回路の操作に失敗した後は、ゲートを有効にしない。
     /// ハードウェアの遮断の記録が残っている間も有効にしない。
     ///
-    /// Trace: SPEC-HW-002, SPEC-HW-008, SPEC-HW-011, SPEC-HW-014, SPEC-HW-016
+    /// Trace: SPEC-HW-002, SPEC-HW-008, SPEC-HW-011, SPEC-HW-016, SPEC-HW-017
     #[allow(clippy::cast_possible_truncation)]
     fn set_pwm_voltage(&mut self, voltage_v: f64) {
         let voltage_v = voltage_v as f32;
@@ -304,7 +304,7 @@ where
     ///
     /// 計測できないとき、または周辺回路の操作に失敗した後は無限大を返す。app 層はこれを過電流と判定して止まる。
     ///
-    /// Trace: SPEC-HW-007, SPEC-HW-014
+    /// Trace: SPEC-HW-007, SPEC-HW-014, SPEC-HW-017
     fn read_current_a(&self) -> f64 {
         match self.adc.read_counts() {
             Ok(counts) if !self.failed => {
@@ -319,7 +319,7 @@ where
 
     /// ゲートを遮断し、三相のデューティ比をそろえる
     ///
-    /// Trace: SPEC-HW-008, SPEC-HW-014
+    /// Trace: SPEC-HW-008, SPEC-HW-017
     fn gate_shutdown(&mut self) {
         // 何よりも先に出力を止める
         let gate = self.gate.set_low().map_err(|_| ());

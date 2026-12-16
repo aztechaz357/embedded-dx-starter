@@ -379,7 +379,7 @@ PWM・ゲートの端子・ADC・遮断の記録を模擬に差し替え、書�
 | UT-STM-08 | `read_current_converts_adc_counts`<br>ADC の値を電流に換算する | 1. (U, V) = (0, 0)、(12, -6)、(3, -14)、(8, 8) A にあたる ADC 値を設定し、電流を読む | ・0、12、-14、-16 A（誤差 0.001 A 以内） | SPEC-HW-007 |
 | UT-STM-09 | `invalid_command_outputs_zero_voltage`<br>異常な指令では 0 V になる | 1. 200 V・50 Hz で 30 回更新してから、異常な電圧または周波数を指令して 1 回更新する<br>2. 200 V・5000 Hz（上限ちょうど）を指令して 1 回更新する | ・手順 1: 三相のデューティ比が等しい（線間電圧 0 V）<br>・手順 2: 三相のデューティ比が異なる（指令として受け付ける） | SPEC-HW-011 |
 | UT-STM-10 | `init_failure_keeps_gate_off`<br>組み立てに失敗したら、ゲートは遮断のまま | 前提: 直前までゲートが有効だった状態から始める<br>1. 標準の設定から 1 項目だけを範囲外の値に変えて組み立てる<br>2. PWM の周期が 99 カウント、電流計測の失敗、PWM の故障のそれぞれで組み立てる | ・すべて対応する `InitError` を返し、ゲートは遮断のまま | SPEC-HW-013 |
-| UT-STM-11 | `hardware_failure_trips_app`<br>運転中に周辺回路が故障したら、app 層が FAULT で止まる | 前提: app 層に注入し、50 Hz の運転中<br>1. 電流計測・PWM・ゲートの遮断のどれか 1 つを故障させ、更新割り込みの処理と `tick` を行う<br>2. PWM とゲートの故障では、故障が直ったことにして `reset_fault`・`start`・`tick` を行う | ・手順 1: `Fault` になり、ドライバはゲートを遮断する（遮断の操作ができないときは、線間電圧を 0 V にする）<br>・手順 2: 再び `Fault` になり、運転を再開しない | SPEC-HW-014 |
+| UT-STM-11 | `hardware_failure_trips_app`<br>運転中に周辺回路が故障したら、app 層が FAULT で止まる | 前提: app 層に注入し、50 Hz の運転中<br>1. 電流計測・PWM・ゲートの遮断のどれか 1 つを故障させ、更新割り込みの処理と `tick` を行う<br>2. PWM とゲートの故障では、故障が直ったことにして `reset_fault`・`start`・`tick` を行う | ・手順 1: `Fault` になり、ドライバはゲートを遮断する（遮断の操作ができないときは、線間電圧を 0 V にする）<br>・手順 2: 再び `Fault` になり、運転を再開しない | SPEC-HW-014<br>SPEC-HW-017 |
 | UT-STM-12 | `works_with_app_layer`<br>app 層と組み合わせて、運転・過電流トリップ・遮断ができる | 1. `start(50.0)` の後、`tick` と `set_frequency` を 10 回行う<br>2. 電流を U = 16 A（しきい値 15 A）にして `tick` を 1 回行う | ・手順 1: `Run` になり、ゲートが有効で、線間電圧が出ている<br>・手順 2: `Fault` になり、ゲートが遮断され、線間電圧が 0 V になる | SPEC-HW-001<br>SPEC-HW-008 |
 | UT-STM-13 | `command_does_not_override_hardware_trip`<br>ハードウェアが遮断したら、電圧の指令ではゲートを有効に戻さない | 1. 運転中に遮断信号を入れ、電圧を指令する<br>2. ゲートの遮断を指示してから、電圧を指令する<br>3. 遮断信号が続いたまま記録を 2 回読み、電圧を指令する<br>4. 遮断信号を戻して記録を 2 回読み、電圧を指令する | ・手順 1〜3: ゲートは遮断のまま。手順 3 で読んだ記録は 2 回とも遮断あり<br>・手順 4: 記録は 1 回目だけ遮断あり。指令でゲートが有効になる | SPEC-HW-016 |
 | UT-STM-14 | `hardware_trip_causes_fault_and_can_recover`<br>ハードウェアの遮断で app 層が Fault になり、原因がなくなれば復帰できる | 前提: app 層に注入し、50 Hz に向けて運転中（電流 0 A）<br>1. 遮断信号を入れて `tick` を 1 回行う<br>2. 遮断信号が続いたまま、`reset_fault`・`start`・`tick` を行う<br>3. 遮断信号を戻して `tick`・`reset_fault`・`start`・`tick` を行う | ・手順 1・2: `Fault`、ゲートは遮断のまま<br>・手順 3: `Run`、ゲートが有効 | SPEC-HW-016<br>SPEC-PROT-009 |
@@ -409,11 +409,7 @@ PWM・ゲートの端子・ADC・遮断の記録を模擬に差し替え、書�
 ### 5.11 仮想評価ボード `tools/virtual-board`（15 件）
 
 実機に書き込むのと同じファームウェア（`nucleo_g474re`）を動かし、UART の指令で操作する（`just stm32` の後、`tools/virtual-board` で `just test-rs`）。
-VB-01〜VB-14 は C 言語版と同じテストで、内容は [C 言語版のテスト設計書](../../../embedded-inverter-blueprint-c/docs/design/test-design.md) 5.10 節にある。次の 1 件は Rust 版だけで行う。
-
-| ID | 目的 | 手順 | 期待値 | 検証する仕様 |
-|---|---|---|---|---|
-| VB-15 | 運転中に電流を測れなくなったら遮断する | 運転中に ADC を応答なしにする → 戻して軸を止め、`reset` → `run 30` | FAULT・ゲート遮断 → STOP → RUN・30 Hz | SPEC-HW-006・014 |
+C 言語版と同じテストで、内容は [C 言語版のテスト設計書](../../../embedded-inverter-blueprint-c/docs/design/test-design.md) 5.10 節にある。
 
 ## 6. 合格基準
 
@@ -488,7 +484,8 @@ VB-01〜VB-14 は C 言語版と同じテストで、内容は [C 言語版の�
 | REQ-HW-03 | SPEC-HW-009 初期化が終わっても、最初の電圧指令を受けるまでは全相の上下アームをオフにしておく | `new`, `start` | UT-STM-04 | ✅ |
 | REQ-HW-03 | SPEC-HW-011 電圧指令・周波数指令が負・無限大・NaN のとき、または周波数がキャリア周波数の半分を超えるときは、出力を 0 V とする | `set_frequency`, `set_pwm_voltage` | UT-STM-09 | ✅ |
 | REQ-HW-03 | SPEC-HW-013 設定が範囲外のとき、または周辺回路の操作か最初の電流計測に失敗したときは初期化を失敗とし、ゲートを遮断したままにする | `Config::is_valid`, `new`, `start` | UT-STM-10 | ✅ |
-| REQ-HW-03 | SPEC-HW-014 運転中に電流計測に失敗したときは、電流の計測値を無限大とし、過電流保護で停止させる。 PWM またはゲートの操作に失敗したときはゲートの遮断を指示し、以後は初期化し直すまでゲートを有効にせず、電流の計測値を無限大とする | `InjectedAdc::read_counts`, `gate_shutdown`, `on_pwm_update`, `read_current_a`, `set_pwm_voltage` | UT-STM-11 | ✅ |
+| REQ-HW-03 | SPEC-HW-014 運転中に電流計測に失敗したとき（前の制御周期から AD 変換が 1 回も終わっていないときを含む）は、 電流の計測値を無限大とし、過電流保護で停止させる | `InjectedAdc::read_counts`, `read_current_a` | UT-STM-11, テスト | ✅ |
+| REQ-HW-03 | SPEC-HW-017 PWM またはゲートの操作に失敗したときはゲートの遮断を指示し、以後は初期化し直すまでゲートを有効にせず、電流の計測値を無限大とする | `gate_shutdown`, `on_pwm_update`, `read_current_a`, `set_pwm_voltage` | UT-STM-11 | ✅ |
 | REQ-HW-03 | SPEC-HW-015 外部の遮断信号（過電流検出回路やゲートドライバの異常出力、Low で遮断）が約 50 ns 以上続いたら、 ソフトウェアを介さずに全相の上下アームをオフにする | `start` | テスト | ✅ |
 | REQ-HW-03 | SPEC-HW-016 遮断信号で遮断したら、信号が戻っても自動では復帰しない。遮断の記録を app 層に伝え、 記録が残っている間は電圧の指令を受けてもゲートを有効にしない | `BreakInput::is_tripped`, `poll_hw_trip`, `set_pwm_voltage` | UT-STM-13, UT-STM-14 | ✅ |
 | REQ-TASK-01 | SPEC-TASK-001 タイマ割り込みの処理 1 回につき、制御周期の処理を 1 回行う | `ControlTask::on_timer` | UT-TASK-01 | ✅ |
