@@ -94,12 +94,15 @@ classDiagram
         +float last_freq_hz
         +int pwm_calls
         +int shutdown_calls
+        +bool hw_input
+        +bool hw_latched
     }
     class HalInverter {
         <<interface>>
         +set_pwm_voltage = FakeSetPwm
         +read_current_a = FakeReadCurrent
         +gate_shutdown = FakeGateShutdown
+        +poll_hw_trip = FakePollHwTrip
         +ctx = &fake_
     }
     class AppContext {
