@@ -43,7 +43,7 @@ GitHub 上でも Mermaid の図がそのまま表示されます。Pages では 
 | 静的解析 | cppcheck | clippy（`-D warnings`） |
 | 設計書 | Doxygen ＋ Graphviz ＋ Mermaid | cargo doc ＋ Mermaid v11（`docs/mermaid-header.html`） |
 | 波形描画 | `scripts/plot_waveform.py`（PEP 723、`uv run`） | 同じスクリプトを共用 |
-| テスト数 / カバレッジ | 85 テスト / 行・関数・分岐 100% | 93 テスト / リージョン・関数・行・分岐 100%（app・middleware） |
+| テスト数 / カバレッジ | 86 テスト / 行・関数・分岐 100% | 93 テスト / リージョン・関数・行・分岐 100%（app・middleware） |
 
 ## 構成
 

@@ -12,16 +12,16 @@ install:
     ./install_renode.sh
 
 # C 版のファームウェアの自動テスト（結果は build/report.html、UART の記録は build/VB-*.csv）
-test: (_test firmware "build" "--exclude" "rust-only")
+test: (_test firmware "build")
 
 # Rust 版のファームウェアの自動テスト（結果は build-rs/ に出る）
 test-rs: (_test firmware_rs "build-rs")
 
-_test elf out *options:
+_test elf out:
     test -f "{{elf}}" || { echo "ファームウェアがない（先に just stm32 でビルドする）: {{elf}}"; exit 1; }
     mkdir -p {{out}}
     cd {{out}} && uv run --no-project --python 3.12 --with-requirements ../requirements.txt \
-        {{renode}}/renode-test --variable "FIRMWARE:{{elf}}" {{options}} ../tests/nucleo_g474re.robot
+        {{renode}}/renode-test --variable "FIRMWARE:{{elf}}" ../tests/nucleo_g474re.robot
 
 # C 版を実時間で動かす（UART は TCP のポート 3456。波形表示ツールは --serial socket://localhost:3456 でつなぐ）
 run: (_run firmware)

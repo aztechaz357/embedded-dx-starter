@@ -1,6 +1,6 @@
 /**
  * @file test_stm32_inverter.cpp
- * @brief 実機ドライバ（STM32）の単体テスト（UT-STM-01〜14）
+ * @brief 実機ドライバ（STM32）の単体テスト（UT-STM-01〜17）
  *
  * @par テスト対象
  * stm32_pwm_calc.h の計算と、stm32_inverter.h のレジスタ操作。
@@ -26,14 +26,15 @@
 #include "stm32_inverter.h"
 #include "stm32_pwm_calc.h"
 
-namespace {
+namespace
+{
 
 TIM_TypeDef g_tim;               ///< 模擬の TIM1
 ADC_TypeDef g_adc;               ///< 模擬の ADC1
 ADC_Common_TypeDef g_adc_common; ///< 模擬の ADC 共通レジスタ
 uint32_t g_waited_us;            ///< 待ち時間の合計 [µs]
-uint32_t g_adc_stuck_bit;        ///< 応答させないビット（ADCAL / ADEN / JADSTART。0 なら正常）
-bool g_gate_was_on;              ///< 初期化中に一度でもゲートが有効になったか
+uint32_t g_adc_stuck_bit; ///< 応答させないビット（ADCAL / ADEN / JADSTART。0 なら正常）
+bool g_gate_was_on;       ///< 初期化中に一度でもゲートが有効になったか
 
 /**
  * @brief 待ち関数の代わり。待つ間に ADC が進んだことにして、ビットを変える
@@ -60,8 +61,9 @@ constexpr uint32_t kBdtrGateOff =
     TIM_BDTR_OSSI | TIM_BDTR_OSSR | TIM_BDTR_BKE | (3U << TIM_BDTR_BKF_Pos) | 0x95U;
 
 /** @brief 実機ドライバのテストフィクスチャ（レジスタをリセット値に戻してから始める） */
-class Stm32Test : public ::testing::Test {
-protected:
+class Stm32Test : public ::testing::Test
+{
+  protected:
     /** @brief レジスタと模擬の待ちを初期状態にし、標準の設定を用意する */
     void SetUp() override
     {
@@ -628,7 +630,8 @@ TEST_F(Stm32Test, CommandDoesNotOverrideHardwareBreak)
     EXPECT_FALSE(GateOn());
 
     EXPECT_TRUE(hal_.poll_hw_trip(hal_.ctx));
-    EXPECT_EQ(g_tim.SR, ~static_cast<uint32_t>(TIM_SR_BIF)); /* BIF のほかは 1 を書く（UIF を消さない） */
+    EXPECT_EQ(g_tim.SR,
+              ~static_cast<uint32_t>(TIM_SR_BIF)); /* BIF のほかは 1 を書く（UIF を消さない） */
     EXPECT_FALSE(hal_.poll_hw_trip(hal_.ctx));
     hal_.gate_shutdown(hal_.ctx);
     hal_.set_pwm_voltage(hal_.ctx, 200.0f, 50.0f);
@@ -665,6 +668,53 @@ TEST_F(Stm32Test, HardwareBreakCausesFaultAndCanRecover)
     EXPECT_EQ(app_get_state(&app), INV_STATE_FAULT);
     EXPECT_FALSE(GateOn());
 
+    app_reset_fault(&app);
+    app_start(&app, 50.0f);
+    app_tick(&app, 0.01f);
+    EXPECT_EQ(app_get_state(&app), INV_STATE_RUN);
+    EXPECT_TRUE(GateOn());
+}
+
+/**
+ * @test UT-STM-17 運転中に AD 変換が止まったら、app 層が FAULT で止まる
+ * @par 目的
+ * 変換が止まったときに最後の電流値を使い続けず、過電流保護で停止し、直れば運転できることを確認する。
+ * @verifies SPEC-HW-014
+ * @par 技法
+ * 故障の注入・結合テスト（app 層 ＋ 実機ドライバ ＋ 模擬レジスタ）
+ * @par 前提条件
+ * ISR の JEOS は、変換が終わると 1 になり、1 を書くと消える。メモリでは消えないので、止まったことはテストが 0 にして表す
+ * @par 手順
+ * -# 50 Hz の運転中に、JEOS と ADRDY を 1 にして app_tick を 1 回行う
+ * -# JEOS を 0 にして（電流の値は 0 A のまま）、app_tick を 1 回行う
+ * -# JEOS を 1 に戻し、異常リセットと運転指令を出して app_tick を 1 回行う
+ * @par 期待値
+ * - 手順 1: RUN のまま。ISR には JEOS だけを書く（ほかのフラグを消さない）
+ * - 手順 2: 電流が無限大で FAULT になり、ゲートが遮断
+ * - 手順 3: RUN になり、ゲートが有効
+ */
+TEST_F(Stm32Test, StoppedAdcCausesFaultAndCanRecover)
+{
+    Init();
+    const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f};
+    AppContext app;
+    app_init(&app, &hal_, &vf);
+    app_start(&app, 50.0f);
+    for (int i = 0; i < 10; i++) {
+        app_tick(&app, 0.01f);
+    }
+    g_adc.ISR = ADC_ISR_JEOS | ADC_ISR_ADRDY;
+    app_tick(&app, 0.01f);
+    EXPECT_EQ(app_get_state(&app), INV_STATE_RUN);
+    EXPECT_EQ(g_adc.ISR, ADC_ISR_JEOS);
+
+    g_adc.ISR = 0U;
+    app_tick(&app, 0.01f);
+    EXPECT_EQ(app_get_state(&app), INV_STATE_FAULT);
+    EXPECT_TRUE(std::isinf(app_get_current_a(&app)));
+    EXPECT_FALSE(GateOn());
+
+    g_adc.ISR = ADC_ISR_JEOS;
     app_reset_fault(&app);
     app_start(&app, 50.0f);
     app_tick(&app, 0.01f);

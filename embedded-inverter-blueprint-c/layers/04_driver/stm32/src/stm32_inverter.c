@@ -5,6 +5,7 @@
 #include "stm32_inverter.h"
 
 #include <float.h>
+#include <math.h>
 
 #include "stm32_pwm_calc.h"
 
@@ -197,9 +198,12 @@ static void hal_set_pwm_voltage(void *ctx, float voltage_v, float freq_hz)
 
 /**
  * @brief HalInverter::read_current_a の実装（直近のキャリア周期の計測値を返す）
+ *
+ * キャリア周期ごとに変換するので、前回読んだ後に 1 回も変換が終わっていなければ、故障とみなす。
+ *
  * @param ctx ドライバ（Stm32Inverter）
- * @return 三相のうち絶対値が最大の相の電流 [A]（符号付き）
- * @trace SPEC-HW-007
+ * @return 三相のうち絶対値が最大の相の電流 [A]（符号付き）。変換が止まっていれば無限大（過電流保護が働く）
+ * @trace SPEC-HW-007 SPEC-HW-014
  */
 /* 引数の型は HalInverter で決まっているため const にできない */
 /* cppcheck-suppress constParameterCallback */
@@ -208,9 +212,16 @@ static float hal_read_current_a(void *ctx)
     const Stm32Inverter *inv = (const Stm32Inverter *)ctx;
     const float offset = inv->cfg.current_offset_count;
     const float gain = inv->cfg.current_a_per_count;
-    const float iu_a = ((float)inv->port.adc->JDR1 - offset) * gain;
-    const float iv_a = ((float)inv->port.adc->JDR2 - offset) * gain;
+    ADC_TypeDef *adc = inv->port.adc;
+    float iu_a;
+    float iv_a;
 
+    if ((adc->ISR & ADC_ISR_JEOS) == 0U) {
+        return INFINITY;
+    }
+    adc->ISR = ADC_ISR_JEOS; /* 1 を書いたビットだけが消える */
+    iu_a = ((float)adc->JDR1 - offset) * gain;
+    iv_a = ((float)adc->JDR2 - offset) * gain;
     return stm32_pwm_calc_peak_current(iu_a, iv_a);
 }
 

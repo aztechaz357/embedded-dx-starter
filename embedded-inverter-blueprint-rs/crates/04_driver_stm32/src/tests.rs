@@ -427,7 +427,7 @@ fn init_failure_keeps_gate_off() {
 /// - **期待値**:
 ///   - 手順 1: `Fault` になり、ドライバはゲートを遮断する（遮断の操作ができないときは、線間電圧を 0 V にする）
 ///   - 手順 2: 再び `Fault` になり、運転を再開しない
-/// - **Verifies**: SPEC-HW-014
+/// - **Verifies**: SPEC-HW-014, SPEC-HW-017
 #[test]
 fn hardware_failure_trips_app() {
     // 電流計測の故障

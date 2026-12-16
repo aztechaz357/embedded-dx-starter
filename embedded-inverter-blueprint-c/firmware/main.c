@@ -22,6 +22,8 @@
 #define CONTROL_HZ    100U /**< 制御周期の割り込みの周波数 [Hz]（0.01 s） */
 #define LINE_SIZE     128U /**< UART の 1 行の最大の長さ [byte] */
 #define FAULT_BLINK_N 10U  /**< FAULT のときに LED を反転する間隔 [制御周期] */
+/** @brief CSV に出す電流の上限 [A]（計測できないときの無限大を、表示ツールが読める数にする） */
+#define MAX_SHOWN_A 999.999f
 
 static Stm32Inverter g_inverter;       /**< 実機ドライバ */
 static ControlTask g_task;             /**< 制御周期の処理 */
@@ -86,7 +88,8 @@ static void send_row(uint32_t tick, const ControlStatus *status)
 
     format_fixed(freq, sizeof freq, status->freq_hz, 100L, 2);
     format_fixed(voltage, sizeof voltage, status->voltage_v, 100L, 2);
-    format_fixed(current, sizeof current, status->current_a, 1000L, 3);
+    format_fixed(current, sizeof current,
+                 fmaxf(-MAX_SHOWN_A, fminf(status->current_a, MAX_SHOWN_A)), 1000L, 3);
     (void)snprintf(line, sizeof line, "%lu.%02lu,%s,%s,%s,%s\n", (unsigned long)(tick / CONTROL_HZ),
                    (unsigned long)(tick % CONTROL_HZ), app_state_name(status->state), freq, voltage,
                    current);
