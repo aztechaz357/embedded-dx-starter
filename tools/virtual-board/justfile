@@ -1,7 +1,8 @@
-# 仮想評価ボード（Linux / WSL2）。ファームウェアは先に embedded-inverter-blueprint-c の just stm32 で作る
+# 仮想評価ボード（Linux / WSL2）。ファームウェアは先に各版のフォルダの just stm32 で作る
 
 renode := env_var_or_default("RENODE_HOME", env_var("HOME") / ".local/opt/renode-1.17.1")
 firmware := justfile_directory() / "../../embedded-inverter-blueprint-c/build-stm32/bin/nucleo_g474re.elf"
+firmware_rs := justfile_directory() / "../../embedded-inverter-blueprint-rs/target/thumbv7em-none-eabihf/release/nucleo_g474re"
 
 default:
     @just --list
@@ -10,13 +11,24 @@ default:
 install:
     ./install_renode.sh
 
-# 自動テスト（結果は build/report.html、UART の記録は build/VB-*.csv）
-test:
-    mkdir -p build
-    cd build && uv run --no-project --python 3.12 --with-requirements ../requirements.txt \
-        {{renode}}/renode-test ../tests/nucleo_g474re.robot
+# C 版のファームウェアの自動テスト（結果は build/report.html、UART の記録は build/VB-*.csv）
+test: (_test firmware "build" "--exclude" "rust-only")
 
-# 実時間で動かす（UART は TCP のポート 3456。波形表示ツールは --serial socket://localhost:3456 でつなぐ）
-run:
+# Rust 版のファームウェアの自動テスト（結果は build-rs/ に出る）
+test-rs: (_test firmware_rs "build-rs")
+
+_test elf out *options:
+    test -f "{{elf}}" || { echo "ファームウェアがない（先に just stm32 でビルドする）: {{elf}}"; exit 1; }
+    mkdir -p {{out}}
+    cd {{out}} && uv run --no-project --python 3.12 --with-requirements ../requirements.txt \
+        {{renode}}/renode-test --variable "FIRMWARE:{{elf}}" {{options}} ../tests/nucleo_g474re.robot
+
+# C 版を実時間で動かす（UART は TCP のポート 3456。波形表示ツールは --serial socket://localhost:3456 でつなぐ）
+run: (_run firmware)
+
+# Rust 版を実時間で動かす
+run-rs: (_run firmware_rs)
+
+_run elf:
     {{renode}}/renode --console --disable-gui \
-        -e '$bin=@{{firmware}}; include @nucleo_g474re.resc; emulation CreateServerSocketTerminal 3456 "uart" false; connector Connect lpuart1 uart; start'
+        -e '$bin=@{{elf}}; include @nucleo_g474re.resc; emulation CreateServerSocketTerminal 3456 "uart" false; connector Connect lpuart1 uart; start'

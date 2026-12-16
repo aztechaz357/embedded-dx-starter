@@ -24,4 +24,11 @@ pub trait HalInverter {
 
     /// ゲートを遮断し、出力を即座に停止する
     fn gate_shutdown(&mut self);
+
+    /// 前回の呼び出しの後に、ハードウェアがゲートを遮断したかを返し、その記録を消す
+    ///
+    /// 原因が続いている間は `true` を返し続ける。ハードウェアの遮断がないドライバは、常に `false` を返す。
+    ///
+    /// Trace: SPEC-PROT-009
+    fn poll_hw_trip(&mut self) -> bool;
 }

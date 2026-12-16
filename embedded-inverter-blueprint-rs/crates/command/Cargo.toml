@@ -1,0 +1,13 @@
+[package]
+name = "inv_command"
+description = "Text commands shared by sim_inv and the firmware (no_std, zero dependencies)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# 組み立て側（sim_inv とファームウェア）の部品。どの層にも依存しない
+[dependencies]
+
+[lints]
+workspace = true

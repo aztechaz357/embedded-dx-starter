@@ -1,5 +1,6 @@
 *** Comments ***
 仮想評価ボード（NUCLEO-G474RE ＋ インバータ ＋ 誘導電動機）で、実機に書き込むのと同じファームウェアを動かす。
+ファームウェアは変数 FIRMWARE で選ぶ（C 版が既定。Rust 版は just test-rs）。rust-only のタグは、C 版にない動作を表す。
 ケース ID は C 版のテスト設計書 5.10 節に対応する。実機テスト（同 10 章）も同じ操作と合格基準を使う。
 
 *** Settings ***
@@ -13,12 +14,14 @@ Resource          ${RENODEKEYWORDS}
 *** Variables ***
 ${BOARD}          ${CURDIR}/../nucleo_g474re.resc
 ${OC_A}           15
+${FIRMWARE}       ${CURDIR}/../../../embedded-inverter-blueprint-c/build-stm32/bin/nucleo_g474re.elf
 ${DC_V}           320
 
 *** Keywords ***
 Create Board
     Reset Emulation
     Execute Command    logLevel 2
+    Execute Command    $bin=@${FIRMWARE}
     Execute Command    include @${BOARD}
     ${name}=    Evaluate    $TEST_NAME.split()[0]
     ${log}=    Set Variable    ${OUTPUT_DIR}/${name}.csv
@@ -170,6 +173,10 @@ VB-10 CPU の異常でゲートを遮断する
     # RAM に未定義命令（UDF）を置いて実行させる
     Execute Command    sysbus WriteDoubleWord 0x20018000 0xDE00DE00
     Execute Command    cpu PC 0x20018000
+    # 止まったままだと電流が急増し、ハードウェアの遮断も働く。その前に、ソフトウェアが遮断したことを確かめる
+    Run For    0.0002
+    ${moe}=    Execute Command    tim1 MainOutputEnabled
+    Should Contain    ${moe}    False
     Run For    0.05
     Gate Should Be Off
 
@@ -238,4 +245,25 @@ VB-14 遮断信号の配線が外れていたら運転できない
     Send    run 50
     Run For    1.5
     Last Row Should Be    RUN    50    200
+    Gate Should Be On
+
+VB-15 運転中に電流を測れなくなったら遮断する
+    [Tags]    rust-only
+    Start Motor
+    Execute Command    adc1 Stuck true
+    Run For    0.05
+    Last Row Should Be    FAULT    0    0
+    States Should Be    STOP    RUN    FAULT
+    Gate Should Be Off
+    Execute Command    adc1 Stuck false
+    # 惰性で回っているモータを 0 Hz から運転し直すと過電流になるので、軸を止めてから再運転する
+    Execute Command    tim1.motor Locked true
+    Run For    0.1
+    Send    reset
+    Run For    0.1
+    Last Row Should Be    STOP    0    0
+    Execute Command    tim1.motor Locked false
+    Send    run 30
+    Run For    1
+    Last Row Should Be    RUN    30    120
     Gate Should Be On

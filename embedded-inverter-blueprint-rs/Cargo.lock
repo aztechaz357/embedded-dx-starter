@@ -7,6 +7,7 @@ name = "app_main"
 version = "0.1.0"
 dependencies = [
  "inv_app",
+ "inv_command",
  "inv_driver_sim",
 ]
 
@@ -198,6 +199,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "inv_command"
+version = "0.1.0"
+
+[[package]]
 name = "inv_driver_sim"
 version = "0.1.0"
 dependencies = [
@@ -208,12 +213,23 @@ dependencies = [
 name = "inv_driver_stm32"
 version = "0.1.0"
 dependencies = [
- "cortex-m",
- "cortex-m-rt",
  "embedded-hal 1.0.0",
  "inv_app",
  "inv_hal",
  "libm",
+]
+
+[[package]]
+name = "inv_firmware"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "critical-section",
+ "embedded-hal 1.0.0",
+ "inv_app",
+ "inv_command",
+ "inv_driver_stm32",
  "stm32g4xx-hal",
 ]
 

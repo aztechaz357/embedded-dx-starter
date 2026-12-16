@@ -77,6 +77,11 @@ impl HalInverter for SimMotor {
         self.gate_on = false;
         self.voltage_v = 0.0;
     }
+
+    /// 模擬モータにはハードウェアの遮断がない
+    fn poll_hw_trip(&mut self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]

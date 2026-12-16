@@ -5,7 +5,8 @@
 #
 #   inv_app ──▶ inv_middleware
 #      └──────▶ inv_hal ◀── inv_driver_sim, inv_driver_stm32
-#   app_main ──▶ inv_app + inv_driver_sim（DI の組み立てのみ）
+#   app_main ──▶ inv_app + inv_driver_sim + inv_command（DI の組み立てのみ）
+#   firmware ──▶ inv_app + inv_driver_stm32 + inv_command（評価ボード用の DI の組み立て）
 # Trace: SPEC-ARCH-002
 [workspace]
 resolver = "2"
@@ -16,6 +17,8 @@ members = [
     "crates/04_driver_sim",
     "crates/04_driver_stm32",
     "crates/app_main",
+    "crates/command",
+    "crates/firmware",
 ]
 
 [workspace.package]

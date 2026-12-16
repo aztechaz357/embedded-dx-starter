@@ -41,9 +41,30 @@ pub fn peak_current(iu_a: f32, iv_a: f32) -> f32 {
     peak
 }
 
+/// デッドタイムを、STM32 のタイマの設定値（BDTR の DTG）に変換する
+///
+/// 設定できる刻みに合わないときは、指定より長い側に丸める。0 と、長すぎる値（1008 カウントを超える）は `None`。
+///
+/// * `timer_clock_hz` — タイマのクロック \[Hz\]
+/// * `dead_time_ns` — デッドタイム \[ns\]
+///
+/// Trace: SPEC-HW-004
+#[allow(clippy::cast_possible_truncation)]
+pub const fn dead_time_code(timer_clock_hz: u32, dead_time_ns: u32) -> Option<u8> {
+    let ticks = (timer_clock_hz as u64 * dead_time_ns as u64).div_ceil(1_000_000_000);
+    let code = match ticks {
+        1..=127 => ticks,                               // 0xxxxxxx: DTG × 1
+        128..=254 => 0x80 | (ticks.div_ceil(2) - 64),   // 10xxxxxx: (64 + x) × 2
+        255..=504 => 0xC0 | (ticks.div_ceil(8) - 32),   // 110xxxxx: (32 + x) × 8
+        505..=1008 => 0xE0 | (ticks.div_ceil(16) - 32), // 111xxxxx: (32 + x) × 16
+        _ => return None,
+    };
+    Some(code as u8)
+}
+
 #[cfg(test)]
 mod tests {
-    //! 計算の単体テスト（UT-STM-01〜03）
+    //! 計算の単体テスト（UT-STM-01〜03・15）
 
     use super::*;
     use std::f64::consts::{PI, SQRT_2};
@@ -118,5 +139,35 @@ mod tests {
             assert!(i.iter().any(|x| (x - peak).abs() < 0.001), "{deg}");
             assert!(peak.abs() > 8.66 - 0.001, "{deg}");
         }
+    }
+
+    /// UT-STM-15 デッドタイムは指定より短くならない
+    ///
+    /// - **目的**: 丸めでデッドタイムが短くなり、上下アームが同時にオンになることを防ぐ。
+    /// - **技法**: 全数（設定できる 1〜1008 カウント）・境界値分析（0、1009 カウント）
+    /// - **手順**:
+    ///   1. 1 GHz（1 カウント = 1 ns）で 1〜1008 ns を変換し、設定値をカウントに戻す
+    ///   2. 0 ns と 1009 ns を変換する
+    ///   3. 170 MHz で 1000 ns を変換する
+    /// - **期待値**:
+    ///   - 手順 1: 指定以上で、指定より 16 カウント以上は長くならない
+    ///   - 手順 2: `None`
+    ///   - 手順 3: 0x95（170 カウント）
+    /// - **Verifies**: SPEC-HW-004
+    #[test]
+    fn dead_time_is_never_shorter_than_requested() {
+        for ns in 1..=1008_u32 {
+            let code = u32::from(dead_time_code(1_000_000_000, ns).unwrap());
+            let ticks = match code {
+                0..=0x7F => code,
+                0x80..=0xBF => (64 + (code & 0x3F)) * 2,
+                0xC0..=0xDF => (32 + (code & 0x1F)) * 8,
+                _ => (32 + (code & 0x1F)) * 16,
+            };
+            assert!((ns..ns + 16).contains(&ticks), "{ns} ns -> {ticks}");
+        }
+        assert_eq!(dead_time_code(1_000_000_000, 0), None);
+        assert_eq!(dead_time_code(1_000_000_000, 1009), None);
+        assert_eq!(dead_time_code(170_000_000, 1000), Some(0x95));
     }
 }

@@ -12,8 +12,8 @@ requirements:
     reason: シミュレーションで検証した結果を、作り直しによる誤りなしに実機へ持ち込むため
     description: >-
       HAL の電圧指令は、線間電圧の実効値として扱う。クロックとピンの設定はボードごとに違うので、ドライバには含めない。
-      Rust 版は embedded-hal のトレイトの上に作るため、PWM の方式・デッドタイム（SPEC-HW-003・004）と、
-      AD 変換の同期・応答待ち（SPEC-HW-006・010）は、マイコンの HAL クレートによるボードの初期化で満たす。
+      Rust 版のドライバは embedded-hal のトレイトの上に作るため、PWM の方式・デッドタイム・AD 変換の同期・遮断信号
+      （SPEC-HW-003・004・006・015）は、ファームウェアによるボードの初期化で満たす。
       直流電圧は設定値（固定）とし、計測による補正は行わない。
     status: implemented
     since: 0.6.0
@@ -27,17 +27,19 @@ requirements:
             by: CI の stm32 ジョブで、arm-none-eabi-gcc により app 層と実機ドライバをリンクする（テスト設計書 AT-03）
             targets: [c]
           - method: test
-            by: CI の rust ジョブで、inv_app と実機ドライバを STM32G474 の HAL クレートの型と組み合わせてリンクする（Rust 版のテスト設計書 AT-04）
+            by: CI の rust ジョブで、inv_app と実機ドライバを NUCLEO-G474RE のファームウェアとしてリンクする（Rust 版のテスト設計書 AT-04）
             targets: [rs]
       - id: SPEC-HW-002
         text: 指令された線間電圧（実効値）と周波数の三相正弦波（U → V → W の順に 120° ずつ遅れる）を PWM で出力する
         targets: [c, rs]
       - id: SPEC-HW-003
         text: 中央揃えの相補 PWM とし、設定したキャリア周波数で動かして、デューティ比をキャリア 1 周期に 1 回更新する
-        targets: [c]
+        targets: [c, rs]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト VB-01・VB-02（CI の rust ジョブ）, targets: [rs]}
       - id: SPEC-HW-004
         text: 上下アームの切り替えにデッドタイムを入れる。設定できる値の刻みに合わないときは、指定より長い側に丸める
-        targets: [c]
+        targets: [c, rs]
       - id: SPEC-HW-005
         text: デューティ比は 1 − max_duty 以上、max_duty 以下に制限する
         targets: [c, rs]
@@ -55,7 +57,9 @@ requirements:
     specs:
       - id: SPEC-HW-006
         text: U・V 相の電流を、キャリア 1 周期に 1 回、PWM に同期して AD 変換する
-        targets: [c]
+        targets: [c, rs]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト VB-02・VB-03・VB-15（CI の rust ジョブ）, targets: [rs]}
         note: 中央揃え PWM の山または谷で測ると、スイッチングのノイズを避け、リップルの平均に近い値が得られる
       - id: SPEC-HW-007
         text: 電流の計測値は、三相（W 相は U・V 相から計算）のうち絶対値が最大の相の電流 [A]（符号付き）とする
@@ -92,10 +96,12 @@ requirements:
         text: >-
           外部の遮断信号（過電流検出回路やゲートドライバの異常出力、Low で遮断）が約 50 ns 以上続いたら、
           ソフトウェアを介さずに全相の上下アームをオフにする
-        targets: [c]
+        targets: [c, rs]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト VB-12・VB-14（CI の rust ジョブ）, targets: [rs]}
         note: 制御周期ごとの過電流の判定では、遮断まで 10 ms 以上掛かることがあり、短絡からパワー半導体を守れないため。TIM1 のブレーキ入力を使う
       - id: SPEC-HW-016
         text: >-
           遮断信号で遮断したら、信号が戻っても自動では復帰しない。遮断の記録を app 層に伝え、
           記録が残っている間は電圧の指令を受けてもゲートを有効にしない
-        targets: [c]
+        targets: [c, rs]

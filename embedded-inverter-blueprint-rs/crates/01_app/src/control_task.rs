@@ -247,6 +247,9 @@ mod tests {
         fn gate_shutdown(&mut self) {
             self.voltage_v = 0.0;
         }
+        fn poll_hw_trip(&mut self) -> bool {
+            false
+        }
     }
 
     /// 標準パラメータのアプリケーション

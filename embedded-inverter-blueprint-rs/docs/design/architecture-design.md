@@ -97,12 +97,20 @@ flowchart TB
     subgraph L4B["crates/04_driver_stm32 : inv_driver_stm32（no_std）"]
         STM["Stm32Inverter<br/>embedded-hal の PWM・端子"]
     end
+    subgraph FW["crates/firmware（bin: nucleo_g474re、no_std）: DI の組み立てとボードの初期化"]
+        FMAIN["main()"]
+    end
+    CMD["crates/command : inv_command（no_std）<br/>指令の解析"]
     APP -->|uses| VF
     APP -->|トレイト境界| HAL
     SIM -.->|impl HalInverter| HAL
     STM -.->|impl HalInverter| HAL
     MAIN -->|"InverterApp::new(SimMotor, cfg)"| APP
     MAIN -->|constructs| SIM
+    MAIN --> CMD
+    FMAIN -->|"InverterApp::new(Stm32Inverter, cfg)"| APP
+    FMAIN -->|constructs| STM
+    FMAIN --> CMD
 ```
 
 | クレート | `[dependencies]` | `no_std` | 責務 |
@@ -112,7 +120,9 @@ flowchart TB
 | `inv_hal` | なし | ✅ | `trait HalInverter` の定義 |
 | `inv_driver_sim` | `inv_hal` | — | RL 模擬モータ（`impl HalInverter`） |
 | `inv_driver_stm32` | `inv_hal`, `embedded-hal`, `libm` | ✅ | 実機の三相 PWM・電流計測・ゲート遮断（`impl HalInverter`） |
-| `app_main` | `inv_app`, `inv_driver_sim` | — | DI とシナリオの実行 |
+| `inv_command` | なし | ✅ | 指令（`run 50` など）の解析。PC と実機で共用する |
+| `app_main` | `inv_app`, `inv_driver_sim`, `inv_command` | — | DI とシナリオの実行 |
+| `inv_firmware` | `inv_app`, `inv_driver_stm32`, `inv_command`, `stm32g4xx-hal` ほか | ✅ | NUCLEO-G474RE のボードの初期化、DI、UART での操作と記録（4.4 節） |
 
 `app_main` は `inv_middleware` に直接依存しない。設定型 `ControlConfig` は `inv_app` が再エクスポートしたものを使い、依存の経路を最小にする。
 
@@ -131,7 +141,7 @@ Rust 版では、抽象をトレイト `HalInverter`（`inv_hal`）で表す。
 | `inv_hal`（`trait HalInverter`） | 抽象：ハードウェアに求める操作 | なし |
 | `inv_driver_sim`（`SimMotor`） | 詳細：PC 用の模擬モータ | `impl HalInverter for SimMotor` でトレイトを実装する |
 | `inv_driver_stm32`（`Stm32Inverter`） | 詳細：実機の PWM と ADC | `impl HalInverter for Stm32Inverter` でトレイトを実装する |
-| `app_main`（`main`） | 組み立て：どの実装を使うかを決める | `inv_app` と `inv_driver_sim` |
+| `app_main`・`inv_firmware`（`main`） | 組み立て：どの実装を使うかを決める | `inv_app` と、`inv_driver_sim` または `inv_driver_stm32` |
 
 実行時の呼び出しは「app → HAL → driver」の向きだが、クレートの依存は driver から HAL へ向く。これが「依存の逆転」である（上の図の点線）。
 `main` が `InverterApp::new(SimMotor::new(..), cfg)` で実装を渡すことを **DI**（Dependency Injection：依存性の注入）と呼ぶ。DIP は依存の向きの設計原則、DI はそれを実現する手段である。
@@ -141,7 +151,7 @@ C 言語版は関数ポインタ構造体と `ctx` で実行時に差し替え�
 
 ### 4.2 実機ドライバ `inv_driver_stm32`
 
-`embedded-hal` 1.0 のトレイトの上に作り、対象は STM32G474 とする（SPEC-HW-001・002・005・007〜009・011〜014）。三相の計算は C 言語版と同じ式である。
+`embedded-hal` 1.0 のトレイトの上に作り、対象は STM32G474 とする（SPEC-HW-001・002・005・007〜009・011〜014・016）。三相の計算は C 言語版と同じ式である。
 
 ```mermaid
 flowchart LR
@@ -156,12 +166,14 @@ flowchart LR
         PWM["SetDutyCycle × 3"]
         GATE["OutputPin<br/>ゲートの許可端子"]
         ADC["PhaseCurrentAdc<br/>U・V 相の AD 変換値"]
+        TRIP["HardwareTrip<br/>遮断の記録"]
     end
     TICK -->|電圧の指令| UPD
     FREQ -->|周波数の指令| UPD
     TICK -->|許可 / 遮断| GATE
     UPD --> PWM
     ADC -->|電流| TICK
+    TRIP -->|遮断したか| TICK
 ```
 
 C 言語版との違い:
@@ -169,18 +181,17 @@ C 言語版との違い:
 | 項目 | C 言語版 | Rust 版 | 理由 |
 |---|---|---|---|
 | 周辺回路 | レジスタを直接操作する | `embedded-hal` のトレイトで受け取る | マイコンを変えても、そのまま使える |
-| PWM の方式・デッドタイム・AD 変換の同期 | ドライバが設定する | ボードの初期化（HAL クレート）で設定する | `embedded-hal` に、これらを設定するトレイトがない |
-| ゲートの遮断 | タイマの出力許可ビット（MOE） | ゲートの許可端子（`OutputPin`） | 同上。MOE を操作する型に `OutputPin` を実装して渡すこともできる |
+| PWM の方式・デッドタイム・AD 変換の同期・遮断信号 | ドライバが設定する | ボードの初期化（4.4 節のファームウェア）で設定する | `embedded-hal` に、これらを設定するトレイトがない |
+| ゲートの遮断 | タイマの出力許可ビット（MOE） | ゲートの許可端子（`OutputPin`） | 同上。ファームウェアでは、MOE を操作する型に `OutputPin` を実装して渡す |
+| ハードウェアの遮断の記録 | レジスタを直接読む | `HardwareTrip` をこのクレートで定義する | 同上 |
 | ADC | レジスタを直接読む | `PhaseCurrentAdc` をこのクレートで定義する | `embedded-hal` 1.0 で ADC のトレイトが廃止された。0.2 の `OneShot` は読むたびに変換するため、PWM に同期した計測に合わない |
 | 周波数の指令 | HAL の引数で渡る | `set_frequency` で別に渡す | `HalInverter::set_pwm_voltage` の引数が電圧だけである。`inv_app` を変えずに済ませた |
-| 周辺回路の故障 | 初期化のときだけ確かめる | 運転中も確かめ、電流を無限大と報告して `Fault` にする | トレイトの操作が `Result` を返す |
+| 周辺回路の故障 | 初期化のときだけ確かめる | 運転中も確かめ、電流を無限大と報告して `Fault` にする | トレイトの操作が `Result` を返す。C 言語版は、運転中に AD 変換が止まると最後の値を使い続ける |
 
 使う前に知っておくこと:
 
 - **周波数の渡し忘れ**: `set_frequency` を呼ばない間は 0 V になる。ただし、途中から呼ばなくなった場合は検出できず、最後の周波数のままになる。
-- **デッドタイム**: `stm32g4xx-hal` 0.1.0 は、指定した時間をクロック数に切り捨ててから設定する。端数が出る値では、指定よりわずかに短くなることがあるので、余裕を持たせる。
-- **AD 変換の同期**: `stm32g4xx-hal` 0.1.0 の PWM には、AD 変換を始めるトリガを設定する関数がない。レジスタの操作で設定する必要がある。
-- **過電流保護の速さ**: 遮断の判定は制御周期ごとのソフトウェアだけで行う。短絡のような速い過電流には、ハードウェアの遮断（ブレーキ入力など）が別に必要である。
+- **過電流保護の速さ**: ソフトウェアの判定は制御周期ごとなので、短絡のような速い過電流は、ハードウェアの遮断（ブレーキ入力）で止める。`HardwareTrip` には、その記録を読む型を渡す。
 - **実機では未確認**: 波形と電流の計測は [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で扱う。
 
 ### 4.3 制御周期の割り込みと共有データの保護 `inv_app::control_task`
@@ -212,14 +223,37 @@ C 言語版との違い:
 | 起動の順序 | 初期化してから割り込みを許可する | 登録するまで、割り込みは何もしない |
 | 周波数の受け渡し | `app_tick` の中で渡る | `on_timer` の `after_tick` で、同じ割り込み禁止区間の中で渡す |
 
-ボード側のコードの見本は [nucleo_g474.rs](../../crates/04_driver_stm32/examples/nucleo_g474.rs) にある。PWM の更新割り込みの許可（`NVIC::unmask`）は `unsafe` なので、`unsafe_code = "forbid"` のこのリポジトリには含めていない。
+使い方の例は、評価ボードのファームウェア [main.rs](../../crates/firmware/src/main.rs) にある。
 
 使う前に知っておくこと:
 
 - **PWM の更新割り込みも囲む**: ドライバの指令は電圧と周波数の 2 つの値なので、必ず `with` を通して触る。`with` の中から同じ `ControlTask` の関数を呼ぶとパニックになる。
 - **割り込みを待たせる時間**: 制御周期の処理の間は、PWM の更新割り込みも待たされる。待つ時間の目安は `exec_max` で、キャリア周期（10 kHz なら 100 µs）より十分に短いことを実機で確かめる。
 - **割り込みの抜け**: 割り込みを 1 回取りこぼすと、間隔が約 2 倍と計測される。加減速の計算は設定した周期のまま行うので、補正はしない。
-- **実機では未計測**: PC のテストでは割り込みをスレッドで代用した。実機のジッタは [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で計測する。
+- **実機では未計測**: PC のテストでは割り込みをスレッドで代用し、仮想評価ボードでは本物の割り込みで動かした（CPU の速さは近似）。実機のジッタは [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で計測する。
+
+### 4.4 評価ボードのファームウェア `inv_firmware`
+
+NUCLEO-G474RE で動く実行ファイル `nucleo_g474re` を作る（SPEC-FW-001〜007）。端子・UART の形式・制御の設定は C 言語版のファームウェアと同じで、[仮想評価ボード](../../../tools/virtual-board/) のテストを共用する。
+
+| ファイル | 役割 |
+|---|---|
+| `src/main.rs` | DI の組み立て、割り込みの処理、UART での記録と指令、異常時の停止 |
+| `src/board.rs` | クロック（170 MHz）・端子・割り込みの優先度 |
+| `src/tim1.rs` | 中央揃えの相補 PWM、デッドタイム、ブレーキ入力（PB12）。`SetDutyCycle`・`OutputPin`・`HardwareTrip` を実装する |
+| `src/adc.rs` | PWM に同期した U・V 相の AD 変換。`PhaseCurrentAdc` を実装する |
+| `src/uart.rs` | LPUART1（115200 bps）。受信は割り込み、送信は待つ |
+
+| 割り込み | 優先度 | 処理 |
+|---|---|---|
+| `TIM1_UP_TIM16` | 1（高） | キャリア 1 周期に 1 回、デューティ比を更新する |
+| `LPUART1` | 14 | 受け取った 1 byte をバッファに入れる |
+| `SysTick` | 15（低） | 制御周期（0.01 s）の処理 |
+
+- **HAL クレートの範囲**: クロックと端子は `stm32g4xx-hal` で設定する。端子に割り当てられない周辺回路の番号は、コンパイルエラーになる。TIM1・ADC1・LPUART1 はレジスタを直接設定する。`stm32g4xx-hal` 0.1.0 の PWM は初期化の途中で出力を許可し、遮断中の端子のレベルと AD 変換の開始も設定できないためである（ADR-6）。
+- **AD 変換の停止の検出**: 前の制御周期から新しい変換が 1 回も終わっていなければ、計測の失敗として `Fault` にする（SPEC-HW-014）。このとき CSV の電流は 999.999 A と表示する。
+- **unsafe の範囲**: レジスタの操作に要るので、このクレートだけ `forbid` を `deny` に下げた。使う場所ごとに理由（`SAFETY`）を書き、書いていなければ clippy が失敗する。ほかのクレートは `forbid` のままである。
+- **実機では未確認**: 仮想評価ボードで確かめた。実機で確かめる手順は C 言語版の [テスト設計書](../../../embedded-inverter-blueprint-c/docs/design/test-design.md) 10 章と同じで、書き込むファイルだけが違う。
 
 ## 5. クラス図
 
@@ -286,6 +320,7 @@ classDiagram
         +set_pwm_voltage(&mut self, voltage_v: f64)
         +read_current_a(&self) f64
         +gate_shutdown(&mut self)
+        +poll_hw_trip(&mut self) bool
     }
     class SimMotor {
         <<struct / inv_driver_sim>>
@@ -325,8 +360,8 @@ stateDiagram-v2
     Stop --> Run : tick [run_cmd]
     Run --> Run : tick / ランプ・V/f 出力
     Run --> Stop : tick [!run_cmd かつ freq ≤ 0] / gate_shutdown
-    Stop --> Fault : tick [|I| > 15 A] / gate_shutdown
-    Run --> Fault : tick [|I| > 15 A] / gate_shutdown
+    Stop --> Fault : tick [|I| > 15 A またはハードウェア遮断] / gate_shutdown
+    Run --> Fault : tick [|I| > 15 A またはハードウェア遮断] / gate_shutdown
     Fault --> Fault : tick / 出力停止を維持
     Fault --> Stop : reset_fault
 
@@ -342,7 +377,7 @@ stateDiagram-v2
 
 **状態遷移表**（`—` は遷移しないことを表す）
 
-| 現在の状態 ＼ イベント | 過電流（\|I\| > 15 A） | `run_cmd` = true | `run_cmd` = false かつ 0 Hz 到達 | `reset_fault()` |
+| 現在の状態 ＼ イベント | 過電流（\|I\| > 15 A）またはハードウェアの遮断 | `run_cmd` = true | `run_cmd` = false かつ 0 Hz 到達 | `reset_fault()` |
 |---|---|---|---|---|
 | **Stop** | → Fault（ゲート遮断） | → Run（同じ周期でランプ開始） | — | —（無視） |
 | **Run** | → Fault（ゲート遮断） | Run（ランプ・V/f 出力） | → Stop（ゲート遮断） | —（無視） |
@@ -354,8 +389,8 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TD
-    S((開始)) --> A["self.current_a = self.hal.read_current_a()"]
-    A --> B{"state != Fault かつ<br/>is_overcurrent(cfg, current_a) ?"}
+    S((開始)) --> A["self.current_a = self.hal.read_current_a()<br/>hw_tripped = self.hal.poll_hw_trip()"]
+    A --> B{"state != Fault かつ<br/>（hw_tripped または<br/>is_overcurrent(cfg, current_a)）?"}
     B -- Yes --> F1["state = Fault<br/>run_cmd = false<br/>vf.reset()"]
     F1 --> F2["shutdown_output()<br/>voltage_v = 0, hal.gate_shutdown()"]
     F2 --> E((終了))
@@ -628,7 +663,9 @@ embedded-inverter-blueprint-rs/
 │   ├── 02_middleware/  inv_middleware  src/lib.rs
 │   ├── 03_hal/         inv_hal         src/lib.rs
 │   ├── 04_driver_sim/  inv_driver_sim  src/lib.rs
-│   ├── 04_driver_stm32/ inv_driver_stm32 src/lib.rs, src/calc.rs, examples/nucleo_g474.rs（ビルド確認）
+│   ├── 04_driver_stm32/ inv_driver_stm32 src/lib.rs, src/calc.rs
+│   ├── command/        inv_command     src/lib.rs（指令の解析。PC と実機で共用）
+│   ├── firmware/       inv_firmware    src/main.rs, board.rs, tim1.rs, adc.rs, uart.rs（bin: nucleo_g474re）, memory.x
 │   └── app_main/       sim_inv         src/main.rs
 ├── docs/mermaid-header.html    # cargo doc に Mermaid を埋め込むためのヘッダ
 └── justfile
@@ -639,7 +676,7 @@ embedded-inverter-blueprint-rs/
 1. Cargo は `[dependencies]` に書いたクレートしかリンクしない。
    - 例: `inv_app` で `use inv_driver_sim::SimMotor;` と書くと `error[E0432]: unresolved import` になる。
 2. `just nostd` で、上位 3 クレートを `thumbv7em-none-eabihf`（Cortex-M4F、OS なし）向けにビルドする。`std` を使うとビルドに失敗する（SPEC-ARCH-003）。
-3. `cargo clippy -- -D warnings` と `unsafe_code = "forbid"` で、警告と unsafe を 1 件も残さない。
+3. `cargo clippy -- -D warnings` と `unsafe_code = "forbid"` で、警告と unsafe を 1 件も残さない。レジスタを操作する `inv_firmware` だけは例外で、理由を書いた unsafe を許す（4.4 節）。
 
 ## 11. パラメータ
 
@@ -654,7 +691,7 @@ embedded-inverter-blueprint-rs/
 
 ## 12. 拡張方針
 
-- **ほかのマイコンへの移植**: `inv_driver_stm32` に、そのマイコンの HAL クレートの PWM・端子を渡す。アプリ層は変更しない。
+- **ほかのマイコンへの移植**: `inv_driver_stm32` に、そのマイコンの PWM・端子・ADC・遮断の記録を渡すファームウェアを作る。アプリ層は変更しない。
 - **HAL の電圧指令に周波数を加える**: C 言語版と同じ引数にすると `set_frequency` が要らなくなり、渡し忘れもなくなる。`inv_app` と `inv_driver_sim` の変更が必要である。
 - **過電流フィルタ**: ミドルウェア層に判定器を追加する。C 言語版と同時に変更し、`just parity` で両者の一致を確かめる。
 
@@ -667,3 +704,4 @@ embedded-inverter-blueprint-rs/
 | ADR-3 | `f64` を使う | プロンプト（仕様）の指定。M4F では倍精度の演算がソフトウェア処理になるため、実機では `f32` を再検討する | `f32`: C 言語版と同じ精度になる |
 | ADR-4 | `ControlConfig` を `inv_app` から再エクスポートする | `app_main` の依存を app と driver の 2 つだけにする | `app_main` が middleware にも依存する |
 | ADR-5 | 過電流判定は状態別処理より先、`Stop → Run` の周期にランプも実行 | C 言語版と同じ振る舞いにし、CSV を一致させる（SPEC-SIM-004） | — |
+| ADR-6 | ファームウェアの TIM1・ADC1・LPUART1 は、HAL クレートを使わずレジスタで設定する | `stm32g4xx-hal` 0.1.0 の PWM は初期化の途中で出力を許可し、遮断中の端子のレベル・AD 変換の開始・遮断信号のフィルタを必要な値にできない | HAL クレートで初期化してからレジスタを書き換える: 一瞬でも出力を許可する時間が残る |

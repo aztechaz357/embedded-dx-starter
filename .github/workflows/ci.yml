@@ -1,6 +1,6 @@
 # CI: C 版・Rust 版それぞれ フォーマット検査 → 静的解析 → テスト → カバレッジ → 波形 → 設計書（just all）
 #     + C 版・Rust 版の実機ドライバ（STM32G4）のクロスビルド
-#     + C 版のファームウェアを仮想評価ボード（Renode）で動かすテスト
+#     + C 版・Rust 版のファームウェアを仮想評価ボード（Renode）で動かすテスト
 #     + C 版の割り込み共有のデータ競合の検査（ThreadSanitizer）
 #     + C 版と Rust 版のシミュレーション CSV 完全一致チェック
 #     + Rust 版の分岐カバレッジ（nightly）
@@ -190,8 +190,33 @@ jobs:
       - name: no_std 層のベアメタル（Cortex-M4F）ビルド
         run: just nostd
 
-      - name: 実機ドライバ（STM32G474）のビルドとリンク
+      - name: 実機ドライバとファームウェア（STM32G474）のビルド
         run: just stm32
+
+      # C 版と同じ仮想評価ボードとテストで、Rust 版のファームウェアを動かす（stm32 ジョブを参照）
+      - name: Cache Renode
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/opt/renode-1.17.1
+          key: renode-${{ hashFiles('tools/virtual-board/install_renode.sh') }}
+
+      - name: Install Renode
+        working-directory: tools/virtual-board
+        run: just install
+
+      - name: 仮想評価ボードのテスト
+        working-directory: tools/virtual-board
+        run: just test-rs
+
+      - name: Upload virtual board results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-virtual-board-results
+          path: |
+            tools/virtual-board/build-rs/*.html
+            tools/virtual-board/build-rs/*.csv
+          if-no-files-found: ignore
 
       - name: C と Rust のシミュレーション CSV 完全一致チェック
         run: just parity
