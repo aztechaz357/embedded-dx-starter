@@ -34,8 +34,8 @@ flowchart LR
         A3["実機ドライバの<br/>クロスビルド"]
     end
     subgraph UT["単体テスト（GoogleTest）"]
-        U1["test_middleware_vf<br/>14 件"]
-        U2["test_app_state<br/>19 件（Fake HAL）"]
+        U1["test_middleware_vf<br/>15 件"]
+        U2["test_app_state<br/>20 件（Fake HAL）"]
         U6["test_control_task<br/>割り込みと共有 7 件"]
         U3["test_sim_options<br/>9 件"]
         U4["test_sim_command<br/>指令 7 件"]
@@ -147,7 +147,7 @@ sequenceDiagram
 
 | 対象 | 同値クラス | 代表値 / 境界値 | ケース |
 |---|---|---|---|
-| 過電流判定 `\|I\| > 15` | 負の過電流 / 正常 / 正の過電流 | −15.1、**−15.0**、−14.9、14.9、**15.0**、15.1（app 層は **15.0**、15.01） | UT-MW-12〜14、UT-APP-17 |
+| 過電流判定 `\|I\| > 15` | 負の過電流 / 正常 / 正の過電流 / 無効（NaN） | −15.1、**−15.0**、−14.9、14.9、**15.0**、15.1、NaN（app 層は **15.0**、15.01、NaN） | UT-MW-12〜15、UT-APP-17、UT-APP-20 |
 | 電圧クリップ | 負の周波数 / 比例領域 / 上限超え | −10 Hz → 0 V、25 Hz → 100 V、**50 Hz → 200 V**、80 Hz → 200 V | UT-MW-09〜11 |
 | ランプ（加速） | 残差 > 1 周期の幅 / 残差 < 1 周期の幅 | 目標 50 Hz（0.5 ずつ）/ 目標 0.3 Hz（0.3 で止まる） | UT-MW-02、03 |
 | ランプ（減速） | 残差 > 1 周期の幅 / 残差 < 1 周期の幅 | 10 → 9.5 Hz / 0.2 → 0 Hz | UT-MW-05、06 |
@@ -166,8 +166,8 @@ stateDiagram-v2
     STOP --> RUN : T1 run_cmd（UT-APP-03, 07, 12, 15）
     RUN --> RUN : T2 ランプ・V/f（UT-APP-04, 06, 13, 17）
     RUN --> STOP : T3 0 Hz 到達（UT-APP-06, 07）
-    STOP --> FAULT : T4 過電流・ハードウェア遮断（UT-APP-10, 11, 12, 18, 19）
-    RUN --> FAULT : T5 過電流・ハードウェア遮断（UT-APP-08, 09, 17, 18）
+    STOP --> FAULT : T4 過電流・ハードウェア遮断（UT-APP-10, 11, 12, 18, 19, 20）
+    RUN --> FAULT : T5 過電流・ハードウェア遮断（UT-APP-08, 09, 17, 18, 20）
     FAULT --> FAULT : T6 出力停止維持（UT-APP-11）
     FAULT --> STOP : T7 reset_fault（UT-APP-12, 19）
 ```
@@ -197,7 +197,7 @@ stateDiagram-v2
 
 単体テストの表（5.1〜）は、テストコードのコメント（`@test` / `@verifies` など）から `spec/tools/trace.py` で自動生成する。ケースを変更するときはテストコードのコメントを直す。
 
-### 5.1 ミドルウェア層 `test_middleware_vf`（14 件）
+### 5.1 ミドルウェア層 `test_middleware_vf`（15 件）
 
 <!-- usdm:test-cases:c:UT-MW:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -216,11 +216,12 @@ stateDiagram-v2
 | UT-MW-12 | `OvercurrentPositive`<br>正方向の過電流を検出する | 1. vf_is_overcurrent(cfg, 15.1 A) を呼ぶ | ・true | SPEC-PROT-002 |
 | UT-MW-13 | `OvercurrentNegative`<br>負方向の過電流も検出する | 1. vf_is_overcurrent(cfg, −15.1 A) を呼ぶ | ・true | SPEC-PROT-002 |
 | UT-MW-14 | `NoOvercurrentWithinThreshold`<br>しきい値以内（しきい値ちょうどを含む）は過電流ではない | 1. vf_is_overcurrent を 14.9、−14.9、15.0、−15.0 A で呼ぶ | ・すべて false | SPEC-PROT-002 |
+| UT-MW-15 | `NanCurrentIsOvercurrent`<br>電流が NaN のときは過電流と判定する | 1. vf_is_overcurrent(cfg, NaN) を呼ぶ | ・true | SPEC-PROT-010 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-MW:end -->
 
-### 5.2 アプリ層 `test_app_state`（19 件）
+### 5.2 アプリ層 `test_app_state`（20 件）
 
 <!-- usdm:test-cases:c:UT-APP:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -244,6 +245,7 @@ stateDiagram-v2
 | UT-APP-17 | `CurrentAtThresholdDoesNotTripInRun`<br>しきい値ちょうど（15.0 A）では運転を続け、少し超えるとトリップする | 前提: app_start(50 Hz) して 1 周期進めた RUN、電流 0 A<br>1. Fake の電流を 15.0 A にして 5 周期進める<br>2. Fake の電流を 15.01 A にして 1 周期進める | ・手順 1 の後: 状態 = RUN のまま、gate_shutdown の呼び出し 0 回、set_pwm_voltage は毎周期呼ばれる（計 6 回）<br>・手順 2 の後: 状態 = FAULT、gate_shutdown の呼び出し 1 回、set_pwm_voltage の呼び出しは増えない | SPEC-PROT-002 |
 | UT-APP-18 | `HardwareTripCausesFault`<br>ハードウェアが遮断したら、電流がしきい値以下でも FAULT になる | 前提: 電流 0 A<br>1. 運転して 10 周期進め、遮断の記録を付けて 1 周期進める<br>2. 初期化し直し、STOP のまま遮断の記録を付けて 1 周期進める | ・手順 1: 状態 = FAULT、0 Hz・0 V、gate_shutdown の呼び出し 1 回、set_pwm_voltage の呼び出しは増えない（10 回）<br>・手順 2: 状態 = FAULT | SPEC-PROT-009 |
 | UT-APP-19 | `HardwareTripPersistsUntilCauseIsRemoved`<br>遮断の原因が続く間は、リセットしても FAULT に戻る | 前提: 遮断の原因が続いている<br>1. 運転指令を出して 2 周期進める<br>2. 異常リセットと運転指令を出して 1 周期進める<br>3. 原因を取り除いて 1 周期進め、異常リセットと運転指令を出して 1 周期進める | ・手順 1・2: 状態 = FAULT、set_pwm_voltage の呼び出し 0 回<br>・手順 3: 状態 = RUN（FAULT 中の記録は残らない） | SPEC-PROT-009<br>SPEC-PROT-008 |
+| UT-APP-20 | `NanCurrentCausesFaultAndCanRecover`<br>電流が NaN になったら FAULT になり、測れるようになれば復帰できる | 前提: app_start(50 Hz) で 10 周期運転、電流 0 A<br>1. Fake の電流を NaN にして 1 周期進める<br>2. 異常リセットだけを出して 1 周期進める<br>3. 電流を 0 A に戻し、異常リセットと運転指令を出して 1 周期進める | ・手順 1: 状態 = FAULT、0 Hz・0 V、gate_shutdown の呼び出し 1 回、set_pwm_voltage の呼び出しは増えない（10 回）<br>・手順 2: 状態 = FAULT（STOP でも検出する）<br>・手順 3: 状態 = RUN、周波数 = 0.5 Hz | SPEC-PROT-010<br>SPEC-PROT-008 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-APP:end -->
@@ -404,8 +406,8 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | ctest 86 件（単体 73 ＋ 標準シナリオ 6 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 86/86 |
-| カバレッジ（app ＋ middleware、gcovr） | 行・関数・分岐すべて 100% | ✅ 行 186/186、関数 30/30、分岐 49/49 |
+| テスト結果 | ctest 88 件（単体 75 ＋ 標準シナリオ 6 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 88/88 |
+| カバレッジ（app ＋ middleware ＋ 実機ドライバ、gcovr） | 行・関数・分岐すべて 100%（行か分岐が届かなければ `just cov` が失敗） | ✅ 行 358/358、関数 47/47、分岐 143/143 |
 | 仮想評価ボードのテスト | 15 件がすべて成功 | ✅ 15/15 |
 | 実機テスト | 10 章の項目がすべて合格 | ❌ 未実施 |
 | データ競合 | ThreadSanitizer の報告 0（`just tsan`） | ✅ |
@@ -444,9 +446,10 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流を検出した制御周期には PWM 出力を指令しない | `app_tick` | UT-APP-08 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `app_tick`, `vf_reset` | ST-05, UT-APP-08, UT-MW-08 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-009 ハードウェアがゲートを遮断したかを制御周期ごとに確かめ、STOP・RUN のどちらでも、遮断していれば 電流の計測値によらず過電流と同じ処理で FAULT へ遷移する。原因が続いている間は、異常リセットをしても FAULT に戻る | `app_tick` | UT-APP-18, UT-APP-19, UT-STM-16 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-010 計測電流が数値でない（NaN）ときは、過電流と判定する | `vf_is_overcurrent` | UT-APP-20, UT-MW-15 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `app_start` | UT-APP-11 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `app_tick` | ST-06, UT-APP-11 | ✅ |
-| REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `app_reset_fault` | UT-APP-12, UT-APP-13, UT-APP-15, UT-APP-19 | ✅ |
+| REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `app_reset_fault` | UT-APP-12, UT-APP-13, UT-APP-15, UT-APP-19, UT-APP-20 | ✅ |
 | REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る | `HalInverter`, `sim_motor_as_hal` | テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-002 層の依存方向を app → middleware、app → hal、driver → hal に限り、違反はビルドエラーにする | `CMakeLists.txt` | レビュー・確認 | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-003 上位 3 層（app・middleware・hal）は OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std） | — | check_layer_includes.cmake | ✅ |
@@ -497,7 +500,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 ```mermaid
 flowchart LR
-    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 86 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"] --> G["just tsan"]
+    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 88 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"] --> G["just tsan"]
     C -.->|失敗| X["CI 失敗 → PR をマージ不可"]
     D -.->|未達| X
 ```
@@ -522,8 +525,8 @@ GoogleTest の `TEST_F` / `TEST` マクロは、Doxyfile の `PREDEFINED` 設定
 
 | 内容 | 対応案 |
 |---|---|
-| 実機ドライバのカバレッジを CI で計測していない（手元の計測では分岐 100%） | `just cov` の対象に `layers/04_driver/stm32` を加える |
 | 惰性で回っているモータを運転し直すと、過電流で FAULT になる | 回転中の再始動の仕様を決める |
+| 実機ではまだ確かめていない | 評価ボードを用意したら、10 章の手順を行う（[#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43)） |
 
 ## 10. 実機テスト（未実施）
 

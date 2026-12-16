@@ -1,6 +1,6 @@
 /**
  * @file test_app_state.cpp
- * @brief アプリ層（app_state）の単体テスト（UT-APP-01〜17）
+ * @brief アプリ層（app_state）の単体テスト（UT-APP-01〜20）
  *
  * @par テスト対象
  * app_state.h の状態遷移（STOP / RUN / FAULT）と制御周期処理 app_tick。
@@ -23,6 +23,8 @@
  * @see docs/design/test-design.md
  */
 #include <gtest/gtest.h>
+
+#include <limits>
 
 #include "app_state.h"
 
@@ -672,6 +674,52 @@ TEST_F(AppStateTest, HardwareTripPersistsUntilCauseIsRemoved)
     app_start(&app_, 50.0f);
     Tick(1);
     EXPECT_EQ(app_get_state(&app_), INV_STATE_RUN);
+}
+
+// ---- 電流が分からないとき ----
+
+/**
+ * @test UT-APP-20 電流が NaN になったら FAULT になり、測れるようになれば復帰できる
+ * @par 目的
+ * 電流が分からないまま運転を続けないことと、NaN が内部に残らず復帰できることを確認する。
+ * @verifies SPEC-PROT-010 SPEC-PROT-008
+ * @par 技法
+ * 状態遷移テスト（T5: RUN → FAULT、T7 → T4: STOP → FAULT、T7 → T1）
+ * @pre app_start(50 Hz) で 10 周期運転、電流 0 A
+ * @par 手順
+ * -# Fake の電流を NaN にして 1 周期進める
+ * -# 異常リセットだけを出して 1 周期進める
+ * -# 電流を 0 A に戻し、異常リセットと運転指令を出して 1 周期進める
+ * @par 期待値
+ * - 手順 1: 状態 = FAULT、0 Hz・0 V、gate_shutdown の呼び出し 1 回、set_pwm_voltage の呼び出しは増えない（10 回）
+ * - 手順 2: 状態 = FAULT（STOP でも検出する）
+ * - 手順 3: 状態 = RUN、周波数 = 0.5 Hz
+ */
+TEST_F(AppStateTest, NanCurrentCausesFaultAndCanRecover)
+{
+    app_start(&app_, 50.0f);
+    Tick(10);
+    ASSERT_EQ(app_get_state(&app_), INV_STATE_RUN);
+
+    fake_.current_a = std::numeric_limits<float>::quiet_NaN();
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+    EXPECT_FLOAT_EQ(app_get_freq_hz(&app_), 0.0f);
+    EXPECT_FLOAT_EQ(app_get_voltage_v(&app_), 0.0f);
+    EXPECT_EQ(fake_.shutdown_calls, 1);
+    EXPECT_EQ(fake_.pwm_calls, 10);
+
+    app_reset_fault(&app_);
+    ASSERT_EQ(app_get_state(&app_), INV_STATE_STOP);
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+
+    fake_.current_a = 0.0f;
+    app_reset_fault(&app_);
+    app_start(&app_, 50.0f);
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_RUN);
+    EXPECT_FLOAT_EQ(app_get_freq_hz(&app_), 0.5f);
 }
 
 }  // namespace
