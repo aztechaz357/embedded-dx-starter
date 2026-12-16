@@ -270,7 +270,7 @@ impl<H: HalInverter> InverterApp<H> {
 
 #[cfg(test)]
 mod tests {
-    //! アプリ層の単体テスト（UT-APP-01〜19）
+    //! アプリ層の単体テスト（UT-APP-01〜20）
     //!
     //! - テスト構成: 実ドライバの代わりに [`FakeHal`] を注入し、HAL の呼び出し回数と最後の引数まで検証する
     //! - 共通の前提: 標準パラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s、開始時は `Stop`・電流 0 A
@@ -815,5 +815,47 @@ mod tests {
         a.start(50.0);
         tick(&mut a, 1);
         assert_eq!(a.state(), InverterState::Run);
+    }
+
+    /// UT-APP-20 電流が NaN になったら Fault になり、測れるようになれば復帰できる
+    ///
+    /// - **目的**: 電流が分からないまま運転を続けないことと、NaN が内部に残らず復帰できることを確認する。
+    /// - **技法**: 状態遷移テスト（T5: Run → Fault、T7 → T4: Stop → Fault、T7 → T1）
+    /// - **前提**: `start(50.0)` で 10 周期運転、電流 0 A
+    /// - **手順**:
+    ///   1. Fake の電流を NaN にして 1 周期進める
+    ///   2. 異常リセットだけを出して 1 周期進める
+    ///   3. 電流を 0 A に戻し、異常リセットと運転指令を出して 1 周期進める
+    /// - **期待値**:
+    ///   - 手順 1: `Fault`、0 Hz・0 V、`gate_shutdown` の呼び出し 1 回、`set_pwm_voltage` の呼び出しは増えない（10 回）
+    ///   - 手順 2: `Fault`（Stop でも検出する）
+    ///   - 手順 3: `Run`、周波数 = 0.5 Hz
+    /// - **Verifies**: SPEC-PROT-010, SPEC-PROT-008
+    #[test]
+    fn nan_current_causes_fault_and_can_recover() {
+        let mut a = app();
+        a.start(50.0);
+        tick(&mut a, 10);
+        assert_eq!(a.state(), InverterState::Run);
+
+        a.hal_mut().current_a = f64::NAN;
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Fault);
+        assert_close(a.freq_hz(), 0.0);
+        assert_close(a.voltage_v(), 0.0);
+        assert_eq!(a.hal().shutdown_calls, 1);
+        assert_eq!(a.hal().pwm_calls, 10);
+
+        a.reset_fault();
+        assert_eq!(a.state(), InverterState::Stop);
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Fault);
+
+        a.hal_mut().current_a = 0.0;
+        a.reset_fault();
+        a.start(50.0);
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Run);
+        assert_close(a.freq_hz(), 0.5);
     }
 }

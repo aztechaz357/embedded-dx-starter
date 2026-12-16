@@ -7,7 +7,7 @@ project(embedded_inverter_blueprint_c
 # -----------------------------------------------------------------------------
 # Options
 # -----------------------------------------------------------------------------
-option(ENABLE_COVERAGE "Instrument layer_app / layer_middleware with gcov" OFF)
+option(ENABLE_COVERAGE "Instrument layer_app / layer_middleware / layer_driver_stm32 with gcov" OFF)
 option(ENABLE_TSAN     "Instrument everything with ThreadSanitizer"          OFF)
 option(BUILD_TESTING   "Build GoogleTest unit tests"                        ON)
 
@@ -127,6 +127,7 @@ if(BUILD_TESTING OR CMAKE_SYSTEM_NAME STREQUAL "Generic")
     if(NOT WIN32)
         target_link_libraries(layer_driver_stm32 PUBLIC m)  # sinf
     endif()
+    enable_coverage(layer_driver_stm32)
 endif()
 
 # クロスビルドでは、リンクの確認とファームウェアだけを作って終わる（PC 用の sim_inv とテストは作らない）

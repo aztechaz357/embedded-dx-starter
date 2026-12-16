@@ -114,9 +114,13 @@ pub fn calc_voltage(cfg: &ControlConfig, freq_hz: f64) -> f64 {
 
 /// 過電流判定（正負の絶対値判定）: `|current_a| > oc_threshold_a` なら `true`
 ///
-/// Trace: SPEC-PROT-002
+/// `current_a` が NaN（電流が分からない）のときも `true` を返す。
+///
+/// Trace: SPEC-PROT-002, SPEC-PROT-010
+// 「> しきい値」と書くと、比較が偽になる NaN を正常とみなしてしまう
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn is_overcurrent(cfg: &ControlConfig, current_a: f64) -> bool {
-    abs(current_a) > cfg.oc_threshold_a
+    !(abs(current_a) <= cfg.oc_threshold_a)
 }
 
 /// 絶対値（`no_std` 対応の自前実装）
@@ -406,5 +410,19 @@ mod tests {
         assert!(!is_overcurrent(&cfg(), -14.9));
         assert!(!is_overcurrent(&cfg(), 15.0)); // しきい値ちょうどは正常
         assert!(!is_overcurrent(&cfg(), -15.0));
+    }
+
+    /// UT-MW-15 電流が NaN のときは過電流と判定する
+    ///
+    /// - **目的**: 電流が分からないときに、正常とみなして運転を続けないこと（安全側に倒すこと）を確認する。
+    /// - **技法**: 同値分割（無効な入力クラス）
+    /// - **手順**:
+    ///   1. `is_overcurrent(&cfg(), f64::NAN)` を呼ぶ
+    /// - **期待値**:
+    ///   - `true`
+    /// - **Verifies**: SPEC-PROT-010
+    #[test]
+    fn nan_current_is_overcurrent() {
+        assert!(is_overcurrent(&cfg(), f64::NAN));
     }
 }

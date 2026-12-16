@@ -35,7 +35,7 @@
 | REQ-CMD-02 | インバータの運転状態を外部から把握できること | SPEC-CMD-007, SPEC-CMD-008, SPEC-CMD-009 | ✅ 実装済 0.1.0 |
 | REQ-VF-01 | モータに加える電圧を周波数に比例させること（V/f 一定） | SPEC-VF-001, SPEC-VF-002, SPEC-VF-003, SPEC-VF-004 | ✅ 実装済 0.1.0 |
 | REQ-VF-02 | 出力周波数を急変させず、なめらかに加減速すること | SPEC-VF-005, SPEC-VF-006, SPEC-VF-007, SPEC-VF-008 | ✅ 実装済 0.1.0 |
-| REQ-PROT-01 | 過電流からインバータとモータを保護すること | SPEC-PROT-001, SPEC-PROT-002, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-009 | ✅ 実装済 0.1.0 |
+| REQ-PROT-01 | 過電流からインバータとモータを保護すること | SPEC-PROT-001, SPEC-PROT-002, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-009, SPEC-PROT-010 | ✅ 実装済 0.1.0 |
 | REQ-PROT-02 | 異常停止の後、意図せず運転を再開しないこと | — | ✅ 実装済 0.1.0 |
 | 　REQ-PROT-02-01 | 異常停止の状態を維持すること | SPEC-PROT-006, SPEC-PROT-007 | ✅ 実装済 0.1.0 |
 | 　REQ-PROT-02-02 | 操作者が明示的に解除したときだけ復帰すること | SPEC-PROT-008 | ✅ 実装済 0.1.0 |
@@ -187,7 +187,7 @@ flowchart LR
 
 | 段 | 判定 | 遮断までの時間 | 役割 |
 |---|---|---|---|
-| ソフトウェア | 計測値が `oc_threshold_a`（15 A）を超えた | 制御周期ごと（仮想モータで約 18 ms） | 過負荷・加速しすぎ |
+| ソフトウェア | 計測値が `oc_threshold_a`（15 A）を超えた、または NaN だった | 制御周期ごと（仮想モータで約 18 ms） | 過負荷・加速しすぎ |
 | ハードウェア | 外部の回路が BKIN を Low にした | フィルタの約 50 ns ＋ デッドタイム ＋ 外部回路の遅れ | 短絡・ゲートドライバの異常 |
 
 - **外部の回路が必要**: マイコンの中では過電流を検出していない。検出の電流値は外部の回路で決め、ソフトウェアのしきい値より高く、パワー半導体とモータが耐えられる値より低くする。
@@ -366,8 +366,8 @@ stateDiagram-v2
     STOP --> RUN : tick [run_cmd]
     RUN --> RUN : tick / ランプ・V/f 出力
     RUN --> STOP : tick [!run_cmd かつ freq ≤ 0] / gate_shutdown
-    STOP --> FAULT : tick [|I| > 15 A またはハードウェア遮断] / gate_shutdown
-    RUN --> FAULT : tick [|I| > 15 A またはハードウェア遮断] / gate_shutdown
+    STOP --> FAULT : tick [|I| > 15 A・NaN・ハードウェア遮断のどれか] / gate_shutdown
+    RUN --> FAULT : tick [|I| > 15 A・NaN・ハードウェア遮断のどれか] / gate_shutdown
     FAULT --> FAULT : tick / 出力停止を維持
     FAULT --> STOP : app_reset_fault
 
@@ -396,7 +396,7 @@ stateDiagram-v2
 ```mermaid
 flowchart TD
     S((開始)) --> A["current_a = hal.read_current_a()<br/>hw_tripped = hal.poll_hw_trip()"]
-    A --> B{"state ≠ FAULT かつ<br/>（hw_tripped または |current_a| > oc_threshold_a）?"}
+    A --> B{"state ≠ FAULT かつ<br/>（hw_tripped または |current_a| > oc_threshold_a または NaN）?"}
     B -- Yes --> F1["state = FAULT<br/>run_cmd = false<br/>vf_reset()<br/>voltage_v = 0"]
     F1 --> F2["hal.gate_shutdown()"]
     F2 --> E((終了))

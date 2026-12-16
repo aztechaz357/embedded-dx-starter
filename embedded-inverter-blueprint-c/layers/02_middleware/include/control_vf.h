@@ -78,8 +78,8 @@ float vf_calc_voltage(const VfConfig *cfg, float freq_hz);
  * @brief 過電流を判定する（正負の絶対値判定）
  * @param cfg       制御パラメータ
  * @param current_a 計測電流 [A]
- * @return `|current_a| > oc_threshold_a` なら true
- * @trace SPEC-PROT-002
+ * @return `|current_a| > oc_threshold_a` なら true。current_a が NaN（電流が分からない）のときも true
+ * @trace SPEC-PROT-002 SPEC-PROT-010
  */
 bool vf_is_overcurrent(const VfConfig *cfg, float current_a);
 

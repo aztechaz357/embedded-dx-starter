@@ -42,13 +42,14 @@ tsan:
     cmake --build build-tsan -j --target test_control_task
     setarch -R ./build-tsan/bin/test_control_task
 
-# カバレッジ有効ビルド → テスト → gcovr で HTML と lcov.info を生成
+# カバレッジ有効ビルド → テスト → gcovr で HTML と lcov.info を生成（app・middleware・実機ドライバの行か分岐が 100% でなければ失敗）
 cov:
     cmake -S . -B build-cov -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
     cmake --build build-cov -j
+    cmake -DDIR=build-cov -P cmake/clean_coverage_data.cmake
     ctest --test-dir build-cov --output-on-failure
     cmake -E make_directory build-cov/html
-    uvx gcovr --root . --object-directory build-cov --filter layers/01_app/ --filter layers/02_middleware/ --exclude-unreachable-branches --txt-metric branch --html-details build-cov/html/index.html --html-title "embedded-inverter-blueprint-c coverage" --lcov build-cov/lcov.info --print-summary
+    uvx gcovr --root . --object-directory build-cov --filter layers/01_app/ --filter layers/02_middleware/ --filter layers/04_driver/stm32/ --exclude-unreachable-branches --txt-metric branch --html-details build-cov/html/index.html --html-title "embedded-inverter-blueprint-c coverage" --lcov build-cov/lcov.info --print-summary --fail-under-line 100 --fail-under-branch 100
 
 # layers/ と app_main/ の .c/.h を clang-format で整形
 fmt:

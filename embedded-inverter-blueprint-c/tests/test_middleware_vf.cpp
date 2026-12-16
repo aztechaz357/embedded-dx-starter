@@ -1,6 +1,6 @@
 /**
  * @file test_middleware_vf.cpp
- * @brief ミドルウェア層（control_vf）の単体テスト（UT-MW-01〜14）
+ * @brief ミドルウェア層（control_vf）の単体テスト（UT-MW-01〜15）
  *
  * @par テスト対象
  * control_vf.h の加減速ランプ（vf_ramp_step）・V/f 演算（vf_calc_voltage）・
@@ -19,6 +19,8 @@
  * @see docs/design/test-design.md
  */
 #include <gtest/gtest.h>
+
+#include <limits>
 
 #include "control_vf.h"
 
@@ -337,6 +339,23 @@ TEST_F(VfTest, NoOvercurrentWithinThreshold)
     EXPECT_FALSE(vf_is_overcurrent(&cfg_, -14.9f));
     EXPECT_FALSE(vf_is_overcurrent(&cfg_, 15.0f));  // しきい値ちょうどは正常
     EXPECT_FALSE(vf_is_overcurrent(&cfg_, -15.0f));
+}
+
+/**
+ * @test UT-MW-15 電流が NaN のときは過電流と判定する
+ * @par 目的
+ * 電流が分からないときに、正常とみなして運転を続けないこと（安全側に倒すこと）を確認する。
+ * @verifies SPEC-PROT-010
+ * @par 技法
+ * 同値分割（無効な入力クラス）
+ * @par 手順
+ * -# vf_is_overcurrent(cfg, NaN) を呼ぶ
+ * @par 期待値
+ * - true
+ */
+TEST_F(VfTest, NanCurrentIsOvercurrent)
+{
+    EXPECT_TRUE(vf_is_overcurrent(&cfg_, std::numeric_limits<float>::quiet_NaN()));
 }
 
 }  // namespace

@@ -41,8 +41,8 @@ struct State {
     gate_was_high: Cell<bool>,
     /// U・V 相の AD 変換値（`None` なら計測の失敗）
     counts: Cell<Option<[u16; 2]>>,
-    /// PWM の操作を失敗させる
-    pwm_broken: Cell<bool>,
+    /// 各相の PWM の操作を失敗させる
+    pwm_broken: [Cell<bool>; 3],
     /// ゲートを High にする操作を失敗させる
     gate_high_broken: Cell<bool>,
     /// ゲートを Low にする操作を失敗させる
@@ -76,7 +76,7 @@ impl SetDutyCycle for FakePwm {
         self.0.period.get()
     }
     fn set_duty_cycle(&mut self, duty: u16) -> Result<(), Broken> {
-        if self.0.pwm_broken.get() {
+        if self.0.pwm_broken[self.1].get() {
             return Err(Broken);
         }
         self.0.duty[self.1].set(duty);
@@ -406,7 +406,7 @@ fn init_failure_keeps_gate_off() {
     let faults: [(Break, InitError); 3] = [
         (|b| b.period.set(99), InitError::PwmResolution),
         (|b| b.counts.set(None), InitError::CurrentAdc),
-        (|b| b.pwm_broken.set(true), InitError::Output),
+        (|b| b.pwm_broken[0].set(true), InitError::Output),
     ];
     for (break_it, expected) in faults {
         let b = board();
@@ -422,7 +422,7 @@ fn init_failure_keeps_gate_off() {
 /// - **技法**: エラー推測（運転中の故障）
 /// - **前提**: app 層に注入し、50 Hz の運転中
 /// - **手順**:
-///   1. 電流計測・PWM・ゲートの遮断のどれか 1 つを故障させ、更新割り込みの処理と `tick` を行う
+///   1. 電流計測・PWM（U・V・W 相のそれぞれ）・ゲートの遮断のどれか 1 つを故障させ、更新割り込みの処理と `tick` を行う
 ///   2. PWM とゲートの故障では、故障が直ったことにして `reset_fault`・`start`・`tick` を行う
 /// - **期待値**:
 ///   - 手順 1: `Fault` になり、ドライバはゲートを遮断する（遮断の操作ができないときは、線間電圧を 0 V にする）
@@ -437,15 +437,17 @@ fn hardware_failure_trips_app() {
     assert_eq!(app.state(), InverterState::Fault);
     assert!(!b.gate.get());
 
-    // PWM の故障
-    let (b, mut app) = running_app();
-    b.pwm_broken.set(true);
-    app.hal_mut().on_pwm_update();
-    assert!(!b.gate.get()); // 制御周期を待たずに遮断する
-    app.tick(0.01);
-    assert_eq!(app.state(), InverterState::Fault);
-    b.pwm_broken.set(false);
-    assert_stays_stopped(&b, &mut app);
+    // PWM の故障（1 相だけでも止める）
+    for phase in 0..3 {
+        let (b, mut app) = running_app();
+        b.pwm_broken[phase].set(true);
+        app.hal_mut().on_pwm_update();
+        assert!(!b.gate.get(), "phase {phase}"); // 制御周期を待たずに遮断する
+        app.tick(0.01);
+        assert_eq!(app.state(), InverterState::Fault, "phase {phase}");
+        b.pwm_broken[phase].set(false);
+        assert_stays_stopped(&b, &mut app);
+    }
 
     // ゲートを遮断できない故障
     let (b, mut app) = running_app();

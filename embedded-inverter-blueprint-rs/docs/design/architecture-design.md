@@ -35,7 +35,7 @@
 | REQ-CMD-02 | インバータの運転状態を外部から把握できること | SPEC-CMD-007, SPEC-CMD-008, SPEC-CMD-009 | ✅ 実装済 0.1.0 |
 | REQ-VF-01 | モータに加える電圧を周波数に比例させること（V/f 一定） | SPEC-VF-001, SPEC-VF-002, SPEC-VF-003, SPEC-VF-004 | ✅ 実装済 0.1.0 |
 | REQ-VF-02 | 出力周波数を急変させず、なめらかに加減速すること | SPEC-VF-005, SPEC-VF-006, SPEC-VF-007, SPEC-VF-008 | ✅ 実装済 0.1.0 |
-| REQ-PROT-01 | 過電流からインバータとモータを保護すること | SPEC-PROT-001, SPEC-PROT-002, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-009 | ✅ 実装済 0.1.0 |
+| REQ-PROT-01 | 過電流からインバータとモータを保護すること | SPEC-PROT-001, SPEC-PROT-002, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-009, SPEC-PROT-010 | ✅ 実装済 0.1.0 |
 | REQ-PROT-02 | 異常停止の後、意図せず運転を再開しないこと | — | ✅ 実装済 0.1.0 |
 | 　REQ-PROT-02-01 | 異常停止の状態を維持すること | SPEC-PROT-006, SPEC-PROT-007 | ✅ 実装済 0.1.0 |
 | 　REQ-PROT-02-02 | 操作者が明示的に解除したときだけ復帰すること | SPEC-PROT-008 | ✅ 実装済 0.1.0 |
@@ -360,8 +360,8 @@ stateDiagram-v2
     Stop --> Run : tick [run_cmd]
     Run --> Run : tick / ランプ・V/f 出力
     Run --> Stop : tick [!run_cmd かつ freq ≤ 0] / gate_shutdown
-    Stop --> Fault : tick [|I| > 15 A またはハードウェア遮断] / gate_shutdown
-    Run --> Fault : tick [|I| > 15 A またはハードウェア遮断] / gate_shutdown
+    Stop --> Fault : tick [|I| > 15 A・NaN・ハードウェア遮断のどれか] / gate_shutdown
+    Run --> Fault : tick [|I| > 15 A・NaN・ハードウェア遮断のどれか] / gate_shutdown
     Fault --> Fault : tick / 出力停止を維持
     Fault --> Stop : reset_fault
 

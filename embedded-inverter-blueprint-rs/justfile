@@ -7,7 +7,7 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 # cargo doc で Mermaid を描画するためのヘッダ（絶対パスで渡す）
 export RUSTDOCFLAGS := "--html-in-header " + join(justfile_directory(), "docs", "mermaid-header.html")
 
-# カバレッジ対象外（App 層と Middleware 層だけを計測する）
+# カバレッジ対象外（App 層・Middleware 層・実機ドライバだけを計測する）
 cov_ignore := "(03_hal|04_driver_sim|app_main)"
 
 # 分岐カバレッジ（-Z coverage-options=branch）だけに使う nightly。結果が日によって変わらないよう日付で固定する
@@ -41,19 +41,19 @@ run:
 test:
     cargo test --workspace
 
-# cargo-llvm-cov で inv_app / inv_middleware のカバレッジ → target/llvm-cov/html, target/lcov.info
+# cargo-llvm-cov で inv_app / inv_middleware / inv_driver_stm32 のカバレッジ（行が 100% でなければ失敗）→ target/llvm-cov/html, target/lcov.info
 cov:
     cargo llvm-cov clean --workspace
-    cargo llvm-cov --no-report -p inv_app -p inv_middleware
+    cargo llvm-cov --no-report -p inv_app -p inv_middleware -p inv_driver_stm32
     cargo llvm-cov report --html --ignore-filename-regex "{{cov_ignore}}"
     cargo llvm-cov report --lcov --output-path target/lcov.info --ignore-filename-regex "{{cov_ignore}}"
-    cargo llvm-cov report --summary-only --ignore-filename-regex "{{cov_ignore}}"
+    cargo llvm-cov report --summary-only --fail-under-lines 100 --ignore-filename-regex "{{cov_ignore}}"
 
 # 分岐カバレッジを計測し、100% でなければ失敗 → target/llvm-cov-branch/html（CI の rust-branch-cov ジョブで実行）
 #   事前に: just setup-nightly
 cov-branch:
     cargo +{{nightly}} llvm-cov clean --workspace
-    cargo +{{nightly}} llvm-cov --no-report --branch -p inv_app -p inv_middleware
+    cargo +{{nightly}} llvm-cov --no-report --branch -p inv_app -p inv_middleware -p inv_driver_stm32
     cargo +{{nightly}} llvm-cov report --branch --html --output-dir target/llvm-cov-branch --ignore-filename-regex "{{cov_ignore}}"
     cargo +{{nightly}} llvm-cov report --branch --json --output-path target/branch.json --ignore-filename-regex "{{cov_ignore}}"
     uv run scripts/check_branch_coverage.py target/branch.json

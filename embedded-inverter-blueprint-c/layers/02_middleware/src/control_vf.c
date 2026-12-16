@@ -66,7 +66,8 @@ float vf_calc_voltage(const VfConfig *cfg, float freq_hz)
 
 bool vf_is_overcurrent(const VfConfig *cfg, float current_a)
 {
-    return vf_absf(current_a) > cfg->oc_threshold_a;
+    /* 「> しきい値」と書くと、比較が偽になる NaN を正常とみなしてしまう */
+    return !(vf_absf(current_a) <= cfg->oc_threshold_a);
 }
 
 float vf_get_freq_hz(const VfController *vf)
