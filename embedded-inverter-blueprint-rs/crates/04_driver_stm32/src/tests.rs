@@ -1,4 +1,4 @@
-//! 実機ドライバの単体テスト（UT-STM-04〜12）
+//! 実機ドライバの単体テスト（UT-STM-04〜14）
 //!
 //! - 周辺回路は、`embedded-hal` のトレイトを実装した模擬（`FakePwm`・`FakePin`・`adc`）に差し替える。
 //!   書き込んだ値はテストからも見えるよう、[`Board`] で共有する
@@ -47,6 +47,19 @@ struct State {
     gate_high_broken: Cell<bool>,
     /// ゲートを Low にする操作を失敗させる
     gate_low_broken: Cell<bool>,
+    /// 外部の遮断信号が続いているか
+    trip_input: Cell<bool>,
+    /// ハードウェアの遮断の記録
+    trip_latched: Cell<bool>,
+}
+
+impl State {
+    /// 外部の遮断信号を入れる（ハードウェアがその場でゲートを遮断し、記録を残す）
+    fn trip(&self) {
+        self.trip_input.set(true);
+        self.trip_latched.set(true);
+        self.gate.set(false);
+    }
 }
 
 type Board = Rc<State>;
@@ -96,6 +109,18 @@ impl OutputPin for FakePin {
     }
 }
 
+/// 模擬のハードウェアの遮断の記録
+struct FakeTrip(Board);
+
+impl HardwareTrip for FakeTrip {
+    fn is_tripped(&self) -> bool {
+        self.0.trip_latched.get()
+    }
+    fn clear(&mut self) {
+        self.0.trip_latched.set(self.0.trip_input.get());
+    }
+}
+
 const CFG: Config = Config {
     carrier_hz: 10_000,
     vdc_v: 320.0,
@@ -113,17 +138,18 @@ fn board() -> Board {
     b
 }
 
+/// 模擬の周辺回路につないだドライバ
+type FakeInverter<A> = Stm32Inverter<FakePwm, FakePwm, FakePwm, FakePin, A, FakeTrip>;
+
 /// 模擬の周辺回路でドライバを組み立てる
-fn build(
-    b: &Board,
-    cfg: Config,
-) -> Result<Stm32Inverter<FakePwm, FakePwm, FakePwm, FakePin, impl PhaseCurrentAdc>, InitError> {
+fn build(b: &Board, cfg: Config) -> Result<FakeInverter<impl PhaseCurrentAdc>, InitError> {
     let ch = |i| FakePwm(b.clone(), i);
     let adc = {
         let b = b.clone();
         move || b.counts.get().ok_or(Broken)
     };
-    Stm32Inverter::new((ch(0), ch(1), ch(2)), FakePin(b.clone()), adc, cfg)
+    let pwm = (ch(0), ch(1), ch(2));
+    Stm32Inverter::new(pwm, FakePin(b.clone()), adc, FakeTrip(b.clone()), cfg)
 }
 
 /// U-V 間の電圧 \[V\]
@@ -466,11 +492,75 @@ fn works_with_app_layer() {
     assert!(!b.gate.get() && is_zero_voltage(&b));
 }
 
+/// UT-STM-13 ハードウェアが遮断したら、電圧の指令ではゲートを有効に戻さない
+///
+/// - **目的**: 遮断の直後に来た電圧の指令が、ハードウェアの遮断を打ち消さないことを確認する。
+/// - **技法**: エラー推測（遮断と指令の競合）
+/// - **手順**:
+///   1. 運転中に遮断信号を入れ、電圧を指令する
+///   2. ゲートの遮断を指示してから、電圧を指令する
+///   3. 遮断信号が続いたまま記録を 2 回読み、電圧を指令する
+///   4. 遮断信号を戻して記録を 2 回読み、電圧を指令する
+/// - **期待値**:
+///   - 手順 1〜3: ゲートは遮断のまま。手順 3 で読んだ記録は 2 回とも遮断あり
+///   - 手順 4: 記録は 1 回目だけ遮断あり。指令でゲートが有効になる
+/// - **Verifies**: SPEC-HW-016
+#[test]
+fn command_does_not_override_hardware_trip() {
+    let b = board();
+    let mut inv = build(&b, CFG).unwrap();
+    inv.set_pwm_voltage(10.0);
+    b.trip();
+    inv.set_pwm_voltage(20.0);
+    assert!(!b.gate.get());
+
+    inv.gate_shutdown();
+    inv.set_pwm_voltage(20.0);
+    assert!(!b.gate.get() && !inv.gate_on());
+
+    assert!(inv.poll_hw_trip() && inv.poll_hw_trip());
+    inv.set_pwm_voltage(20.0);
+    assert!(!b.gate.get());
+
+    b.trip_input.set(false);
+    assert!(inv.poll_hw_trip());
+    assert!(!inv.poll_hw_trip());
+    inv.set_pwm_voltage(20.0);
+    assert!(b.gate.get() && inv.gate_on());
+}
+
+/// UT-STM-14 ハードウェアの遮断で app 層が Fault になり、原因がなくなれば復帰できる
+///
+/// - **目的**: 電流の計測値が正常でも、遮断が app 層に伝わって止まり、直れば運転し直せることを確認する。
+/// - **技法**: 結合テスト（app 層 ＋ 実機ドライバ ＋ 模擬の周辺回路）
+/// - **前提**: app 層に注入し、50 Hz に向けて運転中（電流 0 A）
+/// - **手順**:
+///   1. 遮断信号を入れて `tick` を 1 回行う
+///   2. 遮断信号が続いたまま、`reset_fault`・`start`・`tick` を行う
+///   3. 遮断信号を戻して `tick`・`reset_fault`・`start`・`tick` を行う
+/// - **期待値**:
+///   - 手順 1・2: `Fault`、ゲートは遮断のまま
+///   - 手順 3: `Run`、ゲートが有効
+/// - **Verifies**: SPEC-HW-016, SPEC-PROT-009
+#[test]
+fn hardware_trip_causes_fault_and_can_recover() {
+    let (b, mut app) = running_app();
+    b.trip();
+    app.tick(0.01);
+    assert_eq!(app.state(), InverterState::Fault);
+    assert_stays_stopped(&b, &mut app);
+
+    b.trip_input.set(false);
+    app.tick(0.01);
+    app.reset_fault();
+    app.start(50.0);
+    app.tick(0.01);
+    assert_eq!(app.state(), InverterState::Run);
+    assert!(b.gate.get());
+}
+
 /// app 層にドライバを注入し、50 Hz に向けて 10 周期だけ運転する
-fn running_app() -> (
-    Board,
-    InverterApp<Stm32Inverter<FakePwm, FakePwm, FakePwm, FakePin, impl PhaseCurrentAdc>>,
-) {
+fn running_app() -> (Board, InverterApp<FakeInverter<impl PhaseCurrentAdc>>) {
     let b = board();
     let cfg = ControlConfig {
         v_per_hz: 4.0,

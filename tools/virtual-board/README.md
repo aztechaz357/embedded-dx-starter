@@ -5,13 +5,15 @@
 
 ## 使い方（Linux / WSL2）
 
-必要なもの: [uv](https://docs.astral.sh/uv/)、[just](https://just.systems/)、ファームウェアのビルドに gcc-arm-none-eabi（[C 版の README](../../embedded-inverter-blueprint-c/README.md)）。
+必要なもの: [uv](https://docs.astral.sh/uv/)、[just](https://just.systems/)、ファームウェアのビルドに gcc-arm-none-eabi（[C 版の README](../../embedded-inverter-blueprint-c/README.md)）または Rust（[Rust 版の README](../../embedded-inverter-blueprint-rs/README.md)）。
 
 ```sh
-(cd ../../embedded-inverter-blueprint-c && just stm32)   # ファームウェアをビルド
+(cd ../../embedded-inverter-blueprint-c && just stm32)   # C 版のファームウェアをビルド
+(cd ../../embedded-inverter-blueprint-rs && just stm32)  # Rust 版のファームウェアをビルド
 just install   # Renode 1.17.1 を ~/.local/opt に入れる（約 70 MB。RENODE_HOME で場所を変えられる）
-just test      # 自動テスト 14 件（約 45 秒）。結果は build/report.html、UART の記録は build/VB-*.csv
-just run       # 実時間で動かす
+just test      # C 版の自動テスト 14 件（約 45 秒）。結果は build/report.html、UART の記録は build/VB-*.csv
+just test-rs   # Rust 版の自動テスト 15 件。結果は build-rs/ に出る
+just run       # C 版を実時間で動かす（Rust 版は just run-rs）
 ```
 
 ### 波形を見ながら動かす
@@ -46,7 +48,7 @@ uv run waveform-viewer --serial socket://localhost:3456
 | `peripherals/Stm32G4Adc.cs` | ADC1 の注入変換。起動の順序を守らないと応答しない |
 | `peripherals/Stm32G4Rcc.cs` | クロック。設定から 170 MHz を計算し、供給していない周辺回路は動かさない |
 | `peripherals/InductionMotor.cs` | インバータの主回路・電流センサ・過電流検出回路（25 A）と、誘導電動機（T 形等価回路、4 極、0.75 kW 程度を想定） |
-| `tests/` | Robot Framework のテスト。内容は [C 版のテスト設計書](../../embedded-inverter-blueprint-c/docs/design/test-design.md) 5.10 節 |
+| `tests/` | Robot Framework のテスト。内容は [C 版のテスト設計書](../../embedded-inverter-blueprint-c/docs/design/test-design.md) 5.10 節。Rust 版だけの VB-15 は [Rust 版のテスト設計書](../../embedded-inverter-blueprint-rs/docs/design/test-design.md) 5.11 節 |
 
 ## 仮想評価ボードで分からないこと
 

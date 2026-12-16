@@ -183,9 +183,10 @@ just all   # fmt-check → lint → test → cov → wave → docs
 
 同じインバータ模擬ソフトウェアの Rust 版です。シミュレーション CSV は C 言語版と完全一致します（CI で毎回確認）。
 
-- Cargo Workspace の 6 クレート。依存方向は各クレートの `Cargo.toml` で強制（違反すると `use` がコンパイルエラー）
+- Cargo Workspace の 8 クレート。依存方向は各クレートの `Cargo.toml` で強制（違反すると `use` がコンパイルエラー）
 - app / middleware / hal は `#![no_std]`。Cortex-M4F（`thumbv7em-none-eabihf`）向けにクロスビルドを確認
 - `trait HalInverter` ＋ ジェネリクスによる静的ディスパッチの DI、`FakeHal` によるテスト
+- NUCLEO-G474RE のファームウェア（仮想評価ボードで確認。実機では未確認）
 - rustfmt / clippy（`-D warnings`）、cargo-llvm-cov でカバレッジ 100%（分岐は nightly で計測）、cargo doc ＋ Mermaid の設計書
 - 公開サイト: [/rs/](https://aztechaz357.github.io/embedded-dx-starter/rs/)。C 言語版との比較表は [embedded-inverter-blueprint-rs/README.md](embedded-inverter-blueprint-rs/README.md#c-言語版との比較) にあります
 
@@ -215,13 +216,13 @@ uv run pytest --cov   # テスト（GUI 以外のカバレッジ 80 % 未満で�
 
 評価ボード（NUCLEO-G474RE）・インバータ・誘導電動機をソフトウェアで作り、実機に書き込むのと同じファームウェアを PC で動かします。
 
-- 運転・停止・過電流トリップ・異常リセット・短絡時のハードウェア遮断など 14 件のテストを CI で毎回実行
+- C 版・Rust 版のファームウェアを同じテストで確かめる（運転・停止・過電流トリップ・異常リセット・短絡時のハードウェア遮断など。C 版 14 件、Rust 版 15 件を CI で毎回実行）
 - 波形表示ツールを実機と同じようにつなげ、負荷トルクを変えながら波形を見られる
 - 実機での確認はまだ行っていません（[#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43)）
 
 ```bash
 cd embedded-inverter-blueprint-c && just stm32    # ファームウェアをビルド
-cd ../tools/virtual-board && just install && just test
+cd ../tools/virtual-board && just install && just test   # Rust 版は、Rust 版のフォルダで just stm32 → just test-rs
 ```
 
 ### [spec](spec/) — 要求仕様（USDM）とトレーサビリティ

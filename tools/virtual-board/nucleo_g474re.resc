@@ -1,6 +1,7 @@
 :name: NUCLEO-G474RE（仮想評価ボード）
 :description: ファームウェアを、仮想のインバータ主回路と誘導電動機につないで動かす
 
+# ファームウェア（Rust 版を使うときは、読み込む前に $bin を設定する）
 $bin?=$ORIGIN/../../embedded-inverter-blueprint-c/build-stm32/bin/nucleo_g474re.elf
 
 include $ORIGIN/peripherals/InductionMotor.cs $ORIGIN/peripherals/Stm32G4Rcc.cs $ORIGIN/peripherals/Stm32G4Adc.cs $ORIGIN/peripherals/Stm32G4Tim1.cs
@@ -9,8 +10,11 @@ using sysbus
 mach create "nucleo_g474re"
 machine LoadPlatformDescription $ORIGIN/nucleo_g474re.repl
 
+# 電源（PWR）の起動直後の値: CR1 は電圧レンジ 1、CR5 はブーストなし
 macro reset
 """
+    sysbus WriteDoubleWord 0x40007000 0x200
+    sysbus WriteDoubleWord 0x40007080 0x100
     sysbus LoadELF $bin
 """
 runMacro $reset

@@ -30,20 +30,20 @@ GitHub 上でも Mermaid の図がそのまま表示されます。Pages では 
 
 | 観点 | C 言語版 | Rust 版 |
 |---|---|---|
-| ビルド / パッケージ | CMake（4 つの静的ライブラリ）＋ FetchContent | Cargo Workspace（4 クレート＋ bin） |
+| ビルド / パッケージ | CMake（4 つの静的ライブラリ）＋ FetchContent | Cargo Workspace（クレート 6 つ＋ bin 2 つ） |
 | 依存ルールの強制 | `target_link_libraries` の include 伝播のみ（グローバル include なし）＋ ctest のヘッダ検査 | 各クレートの `[dependencies]` だけで決まる。宣言していないクレートを `use` すると `error[E0432]` |
 | HAL の抽象化 | 関数ポインタ構造体＋ `void *ctx` | `trait HalInverter` |
 | DI | 実行時（関数ポインタ経由の間接呼び出し） | ジェネリクス `InverterApp<H: HalInverter>` による静的ディスパッチ（インライン化され、間接呼び出しなし） |
 | 状態 | `enum` ＋ `switch`（網羅漏れは警告止まり） | `enum InverterState` ＋ `match`（網羅漏れはコンパイルエラー） |
 | 標準ライブラリ非依存 | ctest で上位層の `<stdio.h>` などを検査 | `#![no_std]`。CI で `thumbv7em-none-eabihf`（Cortex-M4F）向けにクロスビルド |
-| メモリ安全性 | MISRA-C や静的解析で補う | `unsafe_code = "forbid"`（ワークスペース全体で unsafe を禁止） |
+| メモリ安全性 | MISRA-C や静的解析で補う | `unsafe_code = "forbid"`（レジスタを操作するファームウェアだけ、理由を書いた unsafe を許す） |
 | 単体テスト | GoogleTest（C++）＋ Fake HAL | 標準の `#[test]` ＋ `FakeHal`（呼び出し回数を記録）、`proptest` による性質ベーステスト |
 | カバレッジ | gcovr（行・関数・分岐） | cargo-llvm-cov（リージョン・関数・行、分岐は nightly）→ HTML / lcov |
 | フォーマット | clang-format | rustfmt（`cargo fmt --all -- --check`） |
 | 静的解析 | cppcheck | clippy（`-D warnings`） |
 | 設計書 | Doxygen ＋ Graphviz ＋ Mermaid | cargo doc ＋ Mermaid v11（`docs/mermaid-header.html`） |
 | 波形描画 | `scripts/plot_waveform.py`（PEP 723、`uv run`） | 同じスクリプトを共用 |
-| テスト数 / カバレッジ | 81 テスト / 行・関数・分岐 100% | 87 テスト / リージョン・関数・行・分岐 100%（app・middleware） |
+| テスト数 / カバレッジ | 85 テスト / 行・関数・分岐 100% | 93 テスト / リージョン・関数・行・分岐 100%（app・middleware） |
 
 ## 構成
 
@@ -56,7 +56,9 @@ embedded-inverter-blueprint-rs/
 │   ├── 03_hal/        inv_hal        trait HalInverter（no_std）      → なし
 │   ├── 04_driver_sim/ inv_driver_sim RL 一次遅れ模擬モータ            → hal
 │   ├── 04_driver_stm32/ inv_driver_stm32 実機ドライバ（no_std、embedded-hal）→ hal
-│   └── app_main/      sim_inv (bin)  DI の組み立てとシナリオ実行     → app, driver_sim
+│   ├── command/       inv_command    指令の解析（no_std、PC と実機で共用）→ なし
+│   ├── firmware/      nucleo_g474re (bin) 評価ボードのファームウェア（no_std）→ app, driver_stm32, command
+│   └── app_main/      sim_inv (bin)  DI の組み立てとシナリオ実行     → app, driver_sim, command
 ├── docs/
 │   ├── mermaid-header.html    # cargo doc で Mermaid を描画するヘッダ
 │   ├── metrics/waveform.png
@@ -74,6 +76,8 @@ flowchart TB
     APP --> HAL["inv_hal<br/>trait HalInverter"]
     SIM -. "impl" .-> HAL
     STM["inv_driver_stm32<br/>Stm32Inverter（実機）"] -. "impl" .-> HAL
+    FW["firmware (nucleo_g474re)"] --> APP
+    FW --> STM
 ```
 
 ## 使い方
@@ -99,10 +103,22 @@ just setup-nightly   # 分岐カバレッジ（just cov-branch）を計測する
 | `just wave` | `docs/metrics/waveform.png` を生成 |
 | `just docs` | `target/doc/inv_app/index.html` を生成（Mermaid 図入り） |
 | `just nostd` | no_std 層を Cortex-M4F 向けにクロスビルド |
-| `just stm32` | 実機ドライバを STM32G474 向けにビルド・リンク（**実機では未確認**。使い方は [src/lib.rs](crates/04_driver_stm32/src/lib.rs)、設計と注意点はアーキテクチャ設計書 4.2 節） |
+| `just stm32` | NUCLEO-G474RE のファームウェアをビルド（下記） |
 | `just parity` | C 言語版と Rust 版の CSV が完全一致するか確認 |
 | `just all` | fmt-check → lint → test → cov → wave → docs |
 | `just clean` | `cargo clean` |
+
+### ファームウェアと仮想評価ボード（NUCLEO-G474RE）
+
+`crates/firmware` は、制御ロジックと実機ドライバを NUCLEO-G474RE で動くファームウェアに組み立てたものです（[#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43)）。
+端子・UART の指令・CSV の形式は C 言語版と同じで、[仮想評価ボード](../tools/virtual-board/) で同じテストを行います。
+
+```sh
+just stm32                                                  # target/thumbv7em-none-eabihf/release/nucleo_g474re
+cd ../tools/virtual-board && just install && just test-rs   # 仮想評価ボードで自動テスト（Linux / WSL2）
+```
+
+**実機では未確認**です。設計と注意点は [アーキテクチャ設計書](docs/design/architecture-design.md) の 4.2〜4.4 節にあります。
 
 ### 実時間モード（波形表示ツール向け）
 
@@ -127,7 +143,7 @@ cargo run -q --bin sim_inv -- --commands ../embedded-inverter-blueprint-c/scenar
 ```
 
 `just parity` は、標準シナリオに加えて C 言語版の `scenarios/overload-recovery.txt` でも、C 言語版と CSV が 1 バイト残らず一致することを確かめます（SPEC-SIM-008）。
-指令の解析と反映は [crates/app_main/src/command.rs](crates/app_main/src/command.rs) にあります。
+指令の解析は [crates/command](crates/command/src/lib.rs)、反映は [crates/app_main/src/command.rs](crates/app_main/src/command.rs) にあります。
 
 VS Code では [Coverage Gutters](https://marketplace.visualstudio.com/items?itemName=ryanluker.vscode-coverage-gutters) が `just cov` の結果をエディタのガターに表示します。
 

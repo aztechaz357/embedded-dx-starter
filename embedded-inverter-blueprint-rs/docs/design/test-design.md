@@ -25,30 +25,33 @@ flowchart LR
     subgraph AT["アーキテクチャテスト"]
         A1["no_std クロスビルド<br/>thumbv7em-none-eabihf"]
         A2["未宣言クレートの use<br/>→ E0432"]
-        A3["実機ドライバの<br/>STM32G474 向けリンク"]
+        A3["ファームウェアの<br/>STM32G474 向けリンク"]
     end
     subgraph UT["単体テスト（#[test]）"]
         U1["inv_middleware<br/>20 件"]
-        U2["inv_app<br/>17 件（FakeHal）"]
+        U2["inv_app<br/>19 件（FakeHal）"]
         U7["inv_app::control_task<br/>割り込みと共有 7 件"]
         U3["inv_driver_sim<br/>3 件"]
         U4["app_main::options<br/>9 件"]
-        U5["app_main::command<br/>指令 7 件"]
-        U6["inv_driver_stm32<br/>12 件（模擬の周辺回路）"]
+        U5["inv_command・app_main::command<br/>指令 8 件"]
+        U6["inv_driver_stm32<br/>15 件（模擬の周辺回路）"]
     end
     subgraph ST["シミュレーションテスト"]
         S1["tests/scenario.rs<br/>期待値 CSV との比較 6 件"]
         S2["C 言語版との<br/>CSV 一致（parity）"]
         S3["tests/realtime.rs<br/>実時間モード・指令 6 件"]
     end
-    SA --> AT --> UT --> ST
+    subgraph VB["ファームウェアテスト"]
+        V1["仮想評価ボード<br/>VB-01〜15"]
+    end
+    SA --> AT --> UT --> ST --> VB
 ```
 
 | レベル | 対象 | 手段 | 自動化 |
 |---|---|---|---|
-| 静的検査 | 全クレート | `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、workspace lint（`unsafe_code = "forbid"`、`missing_docs = "warn"`） | ✅ `just fmt-check` / `just lint` |
+| 静的検査 | 全クレート | `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、workspace lint（`unsafe_code = "forbid"`。`inv_firmware` だけは、理由を書いた unsafe を許す。`missing_docs = "warn"`） | ✅ `just fmt-check` / `just lint` |
 | アーキテクチャテスト | 依存方向と `no_std` | Cargo の依存解決、ベアメタル向けクロスビルド | ✅ `just nostd` / `just stm32`（CI） |
-| 単体テスト | middleware / app / 割り込みとの共有 / driver / 起動オプション / 指令 | 標準のテストハーネス（`#[cfg(test)] mod tests`）。app は `FakeHal` を注入する。実機ドライバは、`embedded-hal` のトレイトを実装した模擬の PWM・端子・ADC に差し替える | ✅ `just test` |
+| 単体テスト | middleware / app / 割り込みとの共有 / driver / 起動オプション / 指令 | 標準のテストハーネス（`#[cfg(test)] mod tests`）。app は `FakeHal` を注入する。実機ドライバは、`embedded-hal` のトレイトを実装した模擬の PWM・端子・ADC・遮断の記録に差し替える | ✅ `just test` |
 | シミュレーションテスト | 全クレートの結合 | 標準シナリオの CSV を期待値 CSV（`spec/expected/`）と比べ（結合テスト `tests/scenario.rs`）、C 言語版の CSV ともバイト単位で比べる。指令ファイル（C 言語版の `scenarios/`）でも比べる。実時間モードは `sim_inv` を起動して行の到着間隔と指令の反映を確かめる（結合テスト `tests/realtime.rs`） | ✅ `just test`（期待値との比較・実時間モード）、`just parity`（CI） |
 
 対象外とするもの:
@@ -69,6 +72,7 @@ classDiagram
         +set_pwm_voltage(&mut self, voltage_v: f64)
         +read_current_a(&self) f64
         +gate_shutdown(&mut self)
+        +poll_hw_trip(&mut self) bool
     }
     class FakeHal {
         <<test double / #[cfg(test)]>>
@@ -76,6 +80,8 @@ classDiagram
         +Option~f64~ last_voltage_v
         +usize pwm_calls
         +usize shutdown_calls
+        +bool hw_input
+        +bool hw_latched
     }
     class SimMotor {
         <<製品コード>>
@@ -99,7 +105,7 @@ sequenceDiagram
     T->>App: app()（FakeHal::default() を注入して生成）
     T->>App: hal_mut().current_a = 20.0（入力の設定）
     T->>App: tick(&mut a, n)（tick を n 回）
-    App->>Fake: read_current_a / set_pwm_voltage / gate_shutdown
+    App->>Fake: read_current_a / poll_hw_trip / set_pwm_voltage / gate_shutdown
     Fake-->>App: current_a
     T->>App: state() / freq_hz() など（状態の確認）
     T->>App: hal().pwm_calls / hal().shutdown_calls（呼び出しの確認）
@@ -138,8 +144,8 @@ stateDiagram-v2
     Stop --> Run : T1 run_cmd（UT-APP-03, 07, 13, 16）
     Run --> Run : T2 ランプ・V/f（UT-APP-04, 06, 14）
     Run --> Stop : T3 0 Hz 到達（UT-APP-06, 07）
-    Stop --> Fault : T4 過電流（UT-APP-10, 12, 13）
-    Run --> Fault : T5 過電流（UT-APP-08, 09）
+    Stop --> Fault : T4 過電流・ハードウェア遮断（UT-APP-10, 12, 13, 18, 19）
+    Run --> Fault : T5 過電流・ハードウェア遮断（UT-APP-08, 09, 18）
     Fault --> Fault : T6 出力停止維持（UT-APP-12）
     Fault --> Stop : T7 reset_fault（UT-APP-13）
 ```
@@ -158,13 +164,13 @@ stateDiagram-v2
 | 条件 / 動作 | R1 | R2 | R3 | R4 | R5 | R6 | R7 |
 |---|---|---|---|---|---|---|---|
 | 状態 | Stop/Run | Fault | Stop | Stop | Run | Run | Run |
-| `is_overcurrent` | true | — | false | false | false | false | false |
+| `is_overcurrent` またはハードウェアの遮断 | true | — | false | false | false | false | false |
 | `run_cmd` | — | — | false | true | true | false | false |
 | ランプ後 freq ≤ 0 | — | — | — | false | false | false | true |
 | **→ 遷移** | Fault | なし | なし | Run | なし | なし | Stop |
 | **→ `gate_shutdown`** | ✔ | | | | | | ✔ |
 | **→ `set_pwm_voltage`** | | | | ✔ | ✔ | ✔ | |
-| ケース | UT-APP-08〜10 | UT-APP-12 | UT-APP-02、11、16、17 | UT-APP-03、16 | UT-APP-04 | UT-APP-06（減速中） | UT-APP-06（停止） |
+| ケース | UT-APP-08〜10、18、19 | UT-APP-12 | UT-APP-02、11、16、17 | UT-APP-03、16 | UT-APP-04 | UT-APP-06（減速中） | UT-APP-06（停止） |
 
 ## 5. テストケース
 
@@ -213,7 +219,7 @@ stateDiagram-v2
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-PBT:end -->
 
-### 5.2 アプリ層 `inv_app::tests`（17 件）
+### 5.2 アプリ層 `inv_app::tests`（19 件）
 
 <!-- usdm:test-cases:rs:UT-APP:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -235,6 +241,8 @@ stateDiagram-v2
 | UT-APP-15 | `state_names_match_c_version`<br>状態名は C 言語版と同じ表記 | 1. `as_str()` を `Stop`、`Run`、`Fault` で呼ぶ | ・`"STOP"`、`"RUN"`、`"FAULT"` | SPEC-CMD-008 |
 | UT-APP-16 | `reset_fault_is_ignored_in_stop`<br>Stop 中の異常リセットは何もしない | 前提: Stop、電流 0 A、運転指令なし<br>1. `reset_fault()` して 5 周期進める<br>2. `start(50.0)` の直後（まだ Stop）に `reset_fault()` して 1 周期進める | ・手順 1 の後: `Stop` のまま、`freq_hz()` = 0.0 Hz、`voltage_v()` = 0.0 V、`pwm_calls` = 0、`shutdown_calls` = 0<br>・手順 2 の後: `Run`、0.5 Hz（運転指令が残っている） | SPEC-PROT-008 |
 | UT-APP-17 | `stop_is_ignored_in_stop`<br>Stop 中の停止指令は何もしない | 前提: Stop、電流 0 A、運転指令なし<br>1. `stop()`<br>2. 5 周期進める | ・`state()` = `Stop` のまま<br>・`freq_hz()` = 0.0 Hz、`voltage_v()` = 0.0 V<br>・`pwm_calls` = 0、`shutdown_calls` = 0 | SPEC-CMD-004 |
+| UT-APP-18 | `hardware_trip_causes_fault`<br>ハードウェアが遮断したら、電流によらず Fault になる | 前提: 電流 0 A。遮断信号はすぐに戻り、記録だけが残っている<br>1. Stop で遮断を記録し、1 周期進める<br>2. 別のインスタンスを `start(50.0)` で 10 周期運転してから遮断を記録し、1 周期進める | ・どちらも `Fault`、`shutdown_calls` = 1、`freq_hz()` = 0.0 Hz、`voltage_v()` = 0.0 V<br>・手順 2 の最後の周期に PWM を出さない | SPEC-PROT-009 |
+| UT-APP-19 | `hardware_trip_persists_until_cause_is_removed`<br>原因が続いている間は、異常リセットをしても Fault に戻る | 前提: 遮断信号が続いていて Fault<br>1. `reset_fault()`、`start(50.0)` の後、1 周期進める<br>2. 遮断信号を戻して 1 周期進めてから、`reset_fault()`、`start(50.0)`、1 周期進める | ・手順 1: `Fault`、`pwm_calls` = 0<br>・手順 2: `Run`（Fault 中に記録が消えている） | SPEC-PROT-009 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-APP:end -->
@@ -271,7 +279,7 @@ C 言語版にはドライバ層の単体テストがない。Rust 版では、�
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-OPT:end -->
 
-### 5.5 指令 `app_main::command::tests`（7 件）
+### 5.5 指令 `inv_command::tests`（4 件）・`app_main::command::tests`（4 件）
 
 指令（`run <Hz>` / `stop` / `reset` / `load <Ω>` / `quit`）の解析、App 層と模擬モータへの反映、時刻付きの指令ファイルを確かめる（C 言語版 UT-SCMD と同じケース）。
 
@@ -285,6 +293,7 @@ C 言語版にはドライバ層の単体テストがない。Rust 版では、�
 | UT-SCMD-05 | `script_yields_commands_by_step`<br>時刻付きの指令ファイルを周期の順に取り出す | 1. "# コメント"、空行、"0.10 run 50"、"1.5 load 5"、"1.50 stop"、" 2 quit" を読む<br>2. 周期 9・10・11・150（2 回）・150・200 で `next` を呼ぶ | ・読めて、指令は 4 つ<br>・周期 9 はなし、10 は run 50、11 はなし<br>・周期 150 は load 5、stop の順に返し、3 回目はなし<br>・周期 200 は quit | SPEC-SIM-008 |
 | UT-SCMD-06 | `script_rejects_invalid_lines`<br>誤った指令ファイルは行の番号を付けて拒否する | 1. 誤りを 1 つ含むファイルをそれぞれ読む | ・すべてエラー<br>・時刻が戻るファイル（2 行目）の理由は "2 行目" で始まる | SPEC-SIM-008 |
 | UT-SCMD-07 | `empty_script_has_no_commands`<br>空の指令ファイルは指令なしになる | 1. "# nothing\n" を読み、周期 0 で `next` を呼ぶ | ・読めて、指令は 0 個、取り出せる指令はない | SPEC-SIM-008 |
+| UT-SCMD-08 | `line_buffer_splits_lines`<br>届いた文字を 1 行ずつにまとめる | 1. "run 50\n"、"stop\r\n"、0xFF の行、128 byte の行、129 byte の行、300 byte の行、"reset\n" を続けて入れる | ・行は "run 50"、"stop"、""（CR と LF の間）、`NotText`、128 byte の行、`TooLong` が 2 回、"reset" の順になる | SPEC-FW-002 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-SCMD:end -->
@@ -310,10 +319,10 @@ C 言語版にはドライバ層の単体テストがない。Rust 版では、�
 
 | ID | 名前 | 手順 | 期待結果 | 仕様 |
 |---|---|---|---|---|
-| AT-01 | `just nostd`（CI） | `cargo build -p inv_app -p inv_middleware -p inv_hal --target thumbv7em-none-eabihf` | ビルドが成功する（`std` に依存していない） | SPEC-ARCH-003 |
+| AT-01 | `just nostd`（CI） | `cargo build -p inv_app -p inv_middleware -p inv_hal -p inv_command --target thumbv7em-none-eabihf` | ビルドが成功する（`std` に依存していない） | SPEC-ARCH-003 |
 | AT-02 | 禁止依存（手動の確認手順） | `inv_app` に `use inv_driver_sim::SimMotor;` を追加して `cargo check` | `error[E0432]: unresolved import` | SPEC-ARCH-002 |
-| AT-03 | unsafe の禁止 | workspace lint の `unsafe_code = "forbid"` | `unsafe` ブロックを書くとコンパイルエラーになる | SPEC-ARCH-002 |
-| AT-04 | `just stm32`（CI） | `inv_app` と実機ドライバを、`stm32g4xx-hal` の PWM・端子・ADC の型と組み合わせ（`examples/nucleo_g474.rs`）、`thumbv7em-none-eabihf` 向けにリンクする | clippy の警告 0 でリンクが成功する | SPEC-HW-001 |
+| AT-03 | unsafe の禁止 | workspace lint の `unsafe_code = "forbid"` | `unsafe` ブロックを書くとコンパイルエラーになる（`inv_firmware` を除く） | SPEC-ARCH-002 |
+| AT-04 | `just stm32`（CI） | `inv_app` と実機ドライバを、NUCLEO-G474RE のファームウェア（`crates/firmware`）に組み立て、`thumbv7em-none-eabihf` 向けにリンクする | clippy の警告 0 でリンクが成功する | SPEC-HW-001 |
 
 ### 5.8 シミュレーションテスト（標準シナリオ）
 
@@ -353,9 +362,9 @@ sequenceDiagram
     G-->>J: 差分 0 → "parity OK" / 差分あり → 失敗
 ```
 
-### 5.9 実機ドライバ `inv_driver_stm32`（12 件）
+### 5.9 実機ドライバ `inv_driver_stm32`（15 件）
 
-PWM・ゲートの端子・ADC を模擬に差し替え、書き込まれた値を確かめる。周辺回路の操作が失敗したときの動作も確かめる。
+PWM・ゲートの端子・ADC・遮断の記録を模擬に差し替え、書き込まれた値を確かめる。周辺回路の操作が失敗したときの動作も確かめる。
 
 <!-- usdm:test-cases:rs:UT-STM:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -372,6 +381,9 @@ PWM・ゲートの端子・ADC を模擬に差し替え、書き込まれた値�
 | UT-STM-10 | `init_failure_keeps_gate_off`<br>組み立てに失敗したら、ゲートは遮断のまま | 前提: 直前までゲートが有効だった状態から始める<br>1. 標準の設定から 1 項目だけを範囲外の値に変えて組み立てる<br>2. PWM の周期が 99 カウント、電流計測の失敗、PWM の故障のそれぞれで組み立てる | ・すべて対応する `InitError` を返し、ゲートは遮断のまま | SPEC-HW-013 |
 | UT-STM-11 | `hardware_failure_trips_app`<br>運転中に周辺回路が故障したら、app 層が FAULT で止まる | 前提: app 層に注入し、50 Hz の運転中<br>1. 電流計測・PWM・ゲートの遮断のどれか 1 つを故障させ、更新割り込みの処理と `tick` を行う<br>2. PWM とゲートの故障では、故障が直ったことにして `reset_fault`・`start`・`tick` を行う | ・手順 1: `Fault` になり、ドライバはゲートを遮断する（遮断の操作ができないときは、線間電圧を 0 V にする）<br>・手順 2: 再び `Fault` になり、運転を再開しない | SPEC-HW-014 |
 | UT-STM-12 | `works_with_app_layer`<br>app 層と組み合わせて、運転・過電流トリップ・遮断ができる | 1. `start(50.0)` の後、`tick` と `set_frequency` を 10 回行う<br>2. 電流を U = 16 A（しきい値 15 A）にして `tick` を 1 回行う | ・手順 1: `Run` になり、ゲートが有効で、線間電圧が出ている<br>・手順 2: `Fault` になり、ゲートが遮断され、線間電圧が 0 V になる | SPEC-HW-001<br>SPEC-HW-008 |
+| UT-STM-13 | `command_does_not_override_hardware_trip`<br>ハードウェアが遮断したら、電圧の指令ではゲートを有効に戻さない | 1. 運転中に遮断信号を入れ、電圧を指令する<br>2. ゲートの遮断を指示してから、電圧を指令する<br>3. 遮断信号が続いたまま記録を 2 回読み、電圧を指令する<br>4. 遮断信号を戻して記録を 2 回読み、電圧を指令する | ・手順 1〜3: ゲートは遮断のまま。手順 3 で読んだ記録は 2 回とも遮断あり<br>・手順 4: 記録は 1 回目だけ遮断あり。指令でゲートが有効になる | SPEC-HW-016 |
+| UT-STM-14 | `hardware_trip_causes_fault_and_can_recover`<br>ハードウェアの遮断で app 層が Fault になり、原因がなくなれば復帰できる | 前提: app 層に注入し、50 Hz に向けて運転中（電流 0 A）<br>1. 遮断信号を入れて `tick` を 1 回行う<br>2. 遮断信号が続いたまま、`reset_fault`・`start`・`tick` を行う<br>3. 遮断信号を戻して `tick`・`reset_fault`・`start`・`tick` を行う | ・手順 1・2: `Fault`、ゲートは遮断のまま<br>・手順 3: `Run`、ゲートが有効 | SPEC-HW-016<br>SPEC-PROT-009 |
+| UT-STM-15 | `dead_time_is_never_shorter_than_requested`<br>デッドタイムは指定より短くならない | 1. 1 GHz（1 カウント = 1 ns）で 1〜1008 ns を変換し、設定値をカウントに戻す<br>2. 0 ns と 1009 ns を変換する<br>3. 170 MHz で 1000 ns を変換する | ・手順 1: 指定以上で、指定より 16 カウント以上は長くならない<br>・手順 2: `None`<br>・手順 3: 0x95（170 カウント） | SPEC-HW-004 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-STM:end -->
@@ -394,13 +406,23 @@ PWM・ゲートの端子・ADC を模擬に差し替え、書き込まれた値�
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-TASK:end -->
 
+### 5.11 仮想評価ボード `tools/virtual-board`（15 件）
+
+実機に書き込むのと同じファームウェア（`nucleo_g474re`）を動かし、UART の指令で操作する（`just stm32` の後、`tools/virtual-board` で `just test-rs`）。
+VB-01〜VB-14 は C 言語版と同じテストで、内容は [C 言語版のテスト設計書](../../../embedded-inverter-blueprint-c/docs/design/test-design.md) 5.10 節にある。次の 1 件は Rust 版だけで行う。
+
+| ID | 目的 | 手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| VB-15 | 運転中に電流を測れなくなったら遮断する | 運転中に ADC を応答なしにする → 戻して軸を止め、`reset` → `run 30` | FAULT・ゲート遮断 → STOP → RUN・30 Hz | SPEC-HW-006・014 |
+
 ## 6. 合格基準
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | 87 件（単体: middleware 14 ＋ 性質ベース 6 ＋ app 17 ＋ 割り込みとの共有 7 ＋ driver 3 ＋ 実機ドライバ 12 ＋ 起動オプション 9 ＋ 指令 7、標準シナリオ 6、実時間モード・指令 6）がすべて成功 | ✅ 87/87 |
-| カバレッジ（inv_app ＋ inv_middleware、cargo-llvm-cov） | リージョン・関数・行すべて 100% | ✅ リージョン 881/881、関数 115/115、行 665/665 |
-| 分岐カバレッジ（inv_app ＋ inv_middleware、nightly の cargo-llvm-cov） | 100%（CI の `rust-branch-cov` ジョブで、届かなければ失敗） | ✅ 36/36 |
+| テスト結果 | 93 件（単体: middleware 14 ＋ 性質ベース 6 ＋ app 19 ＋ 割り込みとの共有 7 ＋ driver 3 ＋ 実機ドライバ 15 ＋ 起動オプション 9 ＋ 指令 8、標準シナリオ 6、実時間モード・指令 6）がすべて成功 | ✅ 93/93 |
+| ファームウェア | 仮想評価ボードのテスト 15 件がすべて成功（実機は未確認） | ✅ 15/15 |
+| カバレッジ（inv_app ＋ inv_middleware、cargo-llvm-cov） | リージョン・関数・行すべて 100% | ✅ リージョン 944/944、関数 119/119、行 707/707 |
+| 分岐カバレッジ（inv_app ＋ inv_middleware、nightly の cargo-llvm-cov） | 100%（CI の `rust-branch-cov` ジョブで、届かなければ失敗） | ✅ 42/42 |
 | 静的検査 | rustfmt の差分 0、clippy の警告 0 | ✅ |
 | no_std | Cortex-M4F 向けビルドが成功 | ✅ |
 | C 言語版との一致 | `just parity` で差分 0 | ✅ |
@@ -439,6 +461,7 @@ PWM・ゲートの端子・ADC を模擬に差し替え、書き込まれた値�
 | REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流を検出した制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `InverterApp::shutdown_output`, `InverterApp::tick` | ST-05, UT-APP-08, UT-APP-09, UT-APP-10 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流を検出した制御周期には PWM 出力を指令しない | `InverterApp::tick` | UT-APP-08 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `ControlVf::reset`, `InverterApp::tick` | ST-05, UT-APP-08, UT-MW-02 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-009 ハードウェアがゲートを遮断したかを制御周期ごとに確かめ、STOP・RUN のどちらでも、遮断していれば 電流の計測値によらず過電流と同じ処理で FAULT へ遷移する。原因が続いている間は、異常リセットをしても FAULT に戻る | `InverterApp::tick`, `poll_hw_trip` | UT-APP-18, UT-APP-19, UT-STM-14 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `InverterApp::start` | UT-APP-12 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `InverterApp::tick` | ST-06, UT-APP-12 | ✅ |
 | REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `InverterApp::reset_fault` | UT-APP-13, UT-APP-14, UT-APP-16 | ✅ |
@@ -453,21 +476,33 @@ PWM・ゲートの端子・ADC を模擬に差し替え、書き込まれた値�
 | REQ-SIM-03 | SPEC-SIM-006 実時間モードの実行時間を --duration で指定できる。既定は sim_duration_s とし、0 なら quit の指令まで動き続ける | `SimOptions::last_step`, `parse`, `run` | ST-RT-01, ST-RT-03, UT-OPT-01, UT-OPT-02, UT-OPT-03, UT-OPT-04, UT-OPT-06 | ✅ |
 | REQ-SIM-04 | SPEC-SIM-007 実時間モードでは標準入力から 1 行 1 指令を受け付ける（run <周波数 Hz> / stop / reset / load <抵抗 Ω> / quit）。指令は次の制御周期の始めに反映する。形式の違う指令は無視し、理由を標準エラーに出す | `Script::next`, `apply`, `apply_commands`, `parse`, `parse_command`, `run`, `spawn_stdin_reader` | ST-RT-04, ST-RT-06, UT-OPT-08, UT-OPT-09, UT-SCMD-01, UT-SCMD-02, UT-SCMD-03, UT-SCMD-04 | ✅ |
 | REQ-SIM-04 | SPEC-SIM-008 指令の形式と反映のタイミングは C 版と Rust 版で同じとし、同じ指令列に対して同じ CSV を出す | `Script::next`, `load_scenario`, `load_script`, `parse`, `parse_command` | ST-RT-05, ST-RT-06, UT-OPT-08, UT-SCMD-01, UT-SCMD-05, UT-SCMD-06, UT-SCMD-07, just parity | ✅ |
-| REQ-HW-01 | SPEC-HW-001 app・middleware・hal を変更せずに、実機ドライバと組み合わせて Cortex-M4F 向けにビルドできる | `Cargo.toml`, `impl HalInverter for Stm32Inverter` | UT-STM-12, just stm32, main, テスト | ✅ |
+| REQ-HW-01 | SPEC-HW-001 app・middleware・hal を変更せずに、実機ドライバと組み合わせて Cortex-M4F 向けにビルドできる | `Cargo.toml`, `impl HalInverter for Stm32Inverter` | UT-STM-12, just stm32, テスト | ✅ |
 | REQ-HW-01 | SPEC-HW-002 指令された線間電圧（実効値）と周波数の三相正弦波（U → V → W の順に 120° ずつ遅れる）を PWM で出力する | `duty`, `on_pwm_update`, `set_pwm_voltage`, `write_duty` | UT-STM-01, UT-STM-05 | ✅ |
+| REQ-HW-01 | SPEC-HW-003 中央揃えの相補 PWM とし、設定したキャリア周波数で動かして、デューティ比をキャリア 1 周期に 1 回更新する | `TIM1_UP_TIM16`, `start` | テスト | ✅ |
+| REQ-HW-01 | SPEC-HW-004 上下アームの切り替えにデッドタイムを入れる。設定できる値の刻みに合わないときは、指定より長い側に丸める | `dead_time_code`, `start` | UT-STM-15 | ✅ |
 | REQ-HW-01 | SPEC-HW-005 デューティ比は 1 − max_duty 以上、max_duty 以下に制限する | `duty` | UT-STM-02 | ✅ |
 | REQ-HW-01 | SPEC-HW-012 出力周波数の指令は、電圧の指令とは別に受け取る。周波数の指令が 0 Hz の間は、電圧の指令があっても出力を 0 V とする | `on_pwm_update`, `set_frequency` | UT-STM-06 | ✅ |
+| REQ-HW-02 | SPEC-HW-006 U・V 相の電流を、キャリア 1 周期に 1 回、PWM に同期して AD 変換する | `InjectedAdc::read_counts`, `start` | テスト | ✅ |
 | REQ-HW-02 | SPEC-HW-007 電流の計測値は、三相（W 相は U・V 相から計算）のうち絶対値が最大の相の電流 [A]（符号付き）とする | `peak_current`, `read_current_a` | UT-STM-03, UT-STM-08 | ✅ |
-| REQ-HW-03 | SPEC-HW-008 ゲート遮断の指示を受けたら、その呼び出しの中で全相の上下アームをオフにし、次の電圧指令まで保つ | `gate_shutdown`, `set_pwm_voltage` | UT-STM-07, UT-STM-12 | ✅ |
-| REQ-HW-03 | SPEC-HW-009 初期化が終わっても、最初の電圧指令を受けるまでは全相の上下アームをオフにしておく | `new` | UT-STM-04 | ✅ |
+| REQ-HW-03 | SPEC-HW-008 ゲート遮断の指示を受けたら、その呼び出しの中で全相の上下アームをオフにし、次の電圧指令まで保つ | `gate_shutdown`, `set_pwm_voltage`, `shutdown` | UT-STM-07, UT-STM-12 | ✅ |
+| REQ-HW-03 | SPEC-HW-009 初期化が終わっても、最初の電圧指令を受けるまでは全相の上下アームをオフにしておく | `new`, `start` | UT-STM-04 | ✅ |
 | REQ-HW-03 | SPEC-HW-011 電圧指令・周波数指令が負・無限大・NaN のとき、または周波数がキャリア周波数の半分を超えるときは、出力を 0 V とする | `set_frequency`, `set_pwm_voltage` | UT-STM-09 | ✅ |
-| REQ-HW-03 | SPEC-HW-013 設定が範囲外のとき、または周辺回路の操作か最初の電流計測に失敗したときは初期化を失敗とし、ゲートを遮断したままにする | `Config::is_valid`, `new` | UT-STM-10 | ✅ |
-| REQ-HW-03 | SPEC-HW-014 運転中に電流計測に失敗したときは、電流の計測値を無限大とし、過電流保護で停止させる。 PWM またはゲートの操作に失敗したときはゲートの遮断を指示し、以後は初期化し直すまでゲートを有効にせず、電流の計測値を無限大とする | `gate_shutdown`, `on_pwm_update`, `read_current_a`, `set_pwm_voltage` | UT-STM-11 | ✅ |
+| REQ-HW-03 | SPEC-HW-013 設定が範囲外のとき、または周辺回路の操作か最初の電流計測に失敗したときは初期化を失敗とし、ゲートを遮断したままにする | `Config::is_valid`, `new`, `start` | UT-STM-10 | ✅ |
+| REQ-HW-03 | SPEC-HW-014 運転中に電流計測に失敗したときは、電流の計測値を無限大とし、過電流保護で停止させる。 PWM またはゲートの操作に失敗したときはゲートの遮断を指示し、以後は初期化し直すまでゲートを有効にせず、電流の計測値を無限大とする | `InjectedAdc::read_counts`, `gate_shutdown`, `on_pwm_update`, `read_current_a`, `set_pwm_voltage` | UT-STM-11 | ✅ |
+| REQ-HW-03 | SPEC-HW-015 外部の遮断信号（過電流検出回路やゲートドライバの異常出力、Low で遮断）が約 50 ns 以上続いたら、 ソフトウェアを介さずに全相の上下アームをオフにする | `start` | テスト | ✅ |
+| REQ-HW-03 | SPEC-HW-016 遮断信号で遮断したら、信号が戻っても自動では復帰しない。遮断の記録を app 層に伝え、 記録が残っている間は電圧の指令を受けてもゲートを有効にしない | `BreakInput::is_tripped`, `poll_hw_trip`, `set_pwm_voltage` | UT-STM-13, UT-STM-14 | ✅ |
 | REQ-TASK-01 | SPEC-TASK-001 タイマ割り込みの処理 1 回につき、制御周期の処理を 1 回行う | `ControlTask::on_timer` | UT-TASK-01 | ✅ |
 | REQ-TASK-01 | SPEC-TASK-002 割り込みの間隔の最小・最大、設定した周期と間隔の差（絶対値）の最大（ジッタ）、割り込みの処理時間の最大を、 32 ビットのカウンタで計測する。カウンタが一周しても正しく計測し、計測は途中でやり直せる | `ControlTask::on_timer`, `ControlTask::reset_timing`, `ControlTask::timing`, `TimingMeter::enter`, `TimingMeter::result` | UT-TASK-03, UT-TASK-04, UT-TASK-05 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-003 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | `ControlTask::lock`, `ControlTask::on_timer`, `ControlTask::reset_timing`, `ControlTask::timing`, `ControlTask::with` | UT-TASK-07 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-004 割り込み禁止区間を出るときは、入る前の状態に戻す。入る前から禁止されていれば、禁止のままにする | `ControlTask::lock` | UT-TASK-06 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-005 アプリケーションを登録するまでは、割り込みが起きても何もしない | `ControlTask::install`, `ControlTask::on_timer`, `ControlTask::with` | UT-TASK-02 | ✅ |
+| REQ-FW-01 | SPEC-FW-001 電源を入れると、マイコンを 170 MHz で動かし、キャリア周波数 10 kHz の PWM と 0.01 s の制御周期を始め、STOP で待つ | `SysTick`, `init`, `main`, `start_interrupts` | テスト | ✅ |
+| REQ-FW-01 | SPEC-FW-002 UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | `LineBuffer::push`, `Uart::start`, `handle_line`, `main`, `parse_command`, `send_row` | UT-SCMD-08, テスト | ✅ |
+| REQ-FW-01 | SPEC-FW-003 UART の指令で、制御周期の間隔・ジッタ・処理時間（SPEC-TASK-002）を出力し、計測をやり直せる | `handle_line`, `send_timing` | テスト | ✅ |
+| REQ-FW-01 | SPEC-FW-004 実機ドライバの初期化に失敗したときと、CPU の異常（HardFault）が起きたときは、ゲートを遮断し、電源を入れ直すまで運転しない | `HardFault`, `main`, `panic`, `shutdown` | テスト | ✅ |
+| REQ-FW-01 | SPEC-FW-007 遮断信号（SPEC-HW-015）は PB12 で受ける。配線が外れているときは遮断する | `init` | テスト | ✅ |
+| REQ-FW-02 | SPEC-FW-005 仮想評価ボードは、実機に書き込むものと同じファームウェアを動かす。PWM のデューティ比・出力の許可・ピンの設定から モータに加わる電圧を決め、誘導電動機の電流と回転速度を計算して、電流を AD 変換値として返す | — | テスト | ✅ |
+| REQ-FW-02 | SPEC-FW-006 運転・停止・過電流トリップ・異常リセットを、仮想評価ボードで自動的に確かめる | — | テスト | ✅ |
 
 全実装の対応と XDDP 形式のマトリクスは [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` とソースのタグから自動生成している。
 <!-- usdm:spec-trace:rs:end -->
@@ -477,13 +512,13 @@ PWM・ゲートの端子・ADC を模擬に差し替え、書き込まれた値�
 | 項目 | 内容 |
 |---|---|
 | ローカル | WSL2 Ubuntu 24.04、rustup stable（分岐カバレッジだけ日付を固定した nightly）、cargo-llvm-cov 0.9 |
-| CI | GitHub Actions `ci.yml` の `rust` ジョブと `rust-branch-cov` ジョブ（ubuntu-24.04）。`main` への push と PR のたびに実行 |
+| CI | GitHub Actions `ci.yml` の `rust` ジョブ（仮想評価ボードのテストを含む）と `rust-branch-cov` ジョブ（ubuntu-24.04）。`main` への push と PR のたびに実行 |
 | テストフレームワーク | Rust 標準のテストハーネス。性質ベーステストだけ `proptest`（dev-dependencies。製品のビルドには入らない） |
 
 ```mermaid
 flowchart LR
-    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（87 件）"] --> D["just cov<br/>（llvm-cov 100%）"] --> E["just wave"] --> F["just docs"]
-    F --> G["just nostd"] --> I["just stm32"] --> H["just parity"]
+    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（93 件）"] --> D["just cov<br/>（llvm-cov 100%）"] --> E["just wave"] --> F["just docs"]
+    F --> G["just nostd"] --> I["just stm32"] --> K["仮想評価ボード<br/>just test-rs"] --> H["just parity"]
     C -.->|失敗| X["CI 失敗 → PR をマージ不可"]
     H -.->|差分あり| X
 ```
@@ -491,7 +526,7 @@ flowchart LR
 ```sh
 just all      # fmt-check → lint → test → cov → wave → docs
 just nostd    # ベアメタル向けビルド（事前に rustup target add thumbv7em-none-eabihf）
-just stm32    # 実機ドライバを STM32G474 向けにリンク（事前に rustup target add thumbv7em-none-eabihf）
+just stm32    # NUCLEO-G474RE のファームウェアをビルド（事前に rustup target add thumbv7em-none-eabihf）
 just parity   # C 言語版との CSV 一致を確認
 just cov-branch   # 分岐カバレッジ 100% を確認（事前に just setup-nightly）
 ```
@@ -508,3 +543,4 @@ just cov-branch   # 分岐カバレッジ 100% を確認（事前に just setup-
 |---|---|
 | app 層に渡る電流が NaN のときの動作を仕様で決めていない（いまの実装では過電流と判定しない）。実機ドライバは NaN を返さず、計測の失敗は無限大で知らせる（SPEC-HW-014） | ほかの HAL を作るときに備え、app 層で NaN を異常として扱う仕様を決め、テストを加える |
 | 実機ドライバのカバレッジを CI で計測していない（手元の計測では分岐 100%） | `just cov` と `just cov-branch` の対象に `inv_driver_stm32` を加える |
+| ファームウェアの TIM1・ADC・UART の設定は、仮想評価ボードのモデルでしか確かめていない。モデルにない機能（フィルタの時間、デッドタイム中の波形など）の誤りは見つけられない | 評価ボードを用意したら、C 言語版のテスト設計書 10 章の手順を Rust 版でも行う |

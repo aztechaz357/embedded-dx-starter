@@ -8,18 +8,24 @@
 //! | 三相の PWM | [`SetDutyCycle`] × 3 |
 //! | ゲートの許可・遮断 | [`OutputPin`]（ゲートドライバの EN 端子など。High で許可） |
 //! | 電流計測 | [`PhaseCurrentAdc`]（`embedded-hal` 1.0 には ADC のトレイトがないため、ここで定義する） |
+//! | ハードウェアの遮断の記録 | [`HardwareTrip`]（同じ理由で、ここで定義する） |
 //!
 //! ## 使い方
 //!
 //! 1. ボードの初期化（マイコンの HAL クレートで行う）: クロック、ピン、中央揃えの相補 PWM とデッドタイム、
-//!    PWM に同期した U・V 相の AD 変換
+//!    PWM に同期した U・V 相の AD 変換、外部の遮断信号でゲートを遮断する回路（タイマのブレーキ入力）
 //! 2. [`Stm32Inverter::new`] で組み立て、`InverterApp::new` に渡す
 //! 3. PWM の更新割り込み（キャリア周期ごと）で [`Stm32Inverter::on_pwm_update`] を呼ぶ
 //! 4. 制御周期ごとに `app.tick(dt)` を呼び、**続けて** `app.hal_mut().set_frequency(app.freq_hz())` を呼ぶ
 //!
 //! 手順 4 で周波数を別に渡すのは、`HalInverter::set_pwm_voltage` の引数が電圧だけのためである。
 //!
-//! **実機では未確認。** 過電流の遮断はソフトウェア（制御周期ごと）だけで行う。
+//! ## ハードウェアによる遮断
+//!
+//! 短絡のような速い過電流は、ソフトウェアの判定（制御周期ごと）では間に合わないので、ハードウェアで遮断する。
+//! このドライバは遮断の記録を読んで app 層に伝え、記録が残っている間はゲートを有効にしない。
+//!
+//! ボード側の実装の例は `crates/firmware` にある。**実機では未確認。**
 #![cfg_attr(not(test), no_std)]
 
 pub mod calc;
@@ -49,6 +55,17 @@ where
     fn read_counts(&self) -> Result<[u16; 2], E> {
         self()
     }
+}
+
+/// 外部の遮断信号（過電流検出回路など）で、ハードウェアがゲートを遮断した記録
+///
+/// 遮断そのものはハードウェアで行う。信号が戻っても、ゲートは自動で有効に戻らないこと。
+pub trait HardwareTrip {
+    /// 遮断の記録が残っているか
+    fn is_tripped(&self) -> bool;
+
+    /// 遮断の記録を消す（信号が続いている間は、消しても残る）
+    fn clear(&mut self);
 }
 
 /// ドライバの設定（ボードとパワー回路で決まる値）
@@ -105,14 +122,17 @@ const PERIOD_MIN_COUNT: u16 = 100;
 /// * `U`・`V`・`W` — 各相の PWM チャネル（相補出力とデッドタイムは設定済みのもの）
 /// * `G` — ゲートの許可端子
 /// * `A` — 電流計測
+/// * `T` — ハードウェアの遮断の記録
 #[derive(Debug)]
-pub struct Stm32Inverter<U, V, W, G, A> {
+pub struct Stm32Inverter<U, V, W, G, A, T> {
     /// 三相の PWM チャネル
     pwm: (U, V, W),
     /// ゲートの許可端子
     gate: G,
     /// 電流計測
     adc: A,
+    /// ハードウェアの遮断の記録
+    trip: T,
     /// 設定
     cfg: Config,
     /// 線間電圧の指令（実効値）\[V\]
@@ -127,13 +147,14 @@ pub struct Stm32Inverter<U, V, W, G, A> {
     failed: bool,
 }
 
-impl<U, V, W, G, A> Stm32Inverter<U, V, W, G, A>
+impl<U, V, W, G, A, T> Stm32Inverter<U, V, W, G, A, T>
 where
     U: SetDutyCycle,
     V: SetDutyCycle,
     W: SetDutyCycle,
     G: OutputPin,
     A: PhaseCurrentAdc,
+    T: HardwareTrip,
 {
     /// ゲートを遮断してから、設定と電流計測を確かめて組み立てる
     ///
@@ -142,11 +163,12 @@ where
     /// 設定が範囲外、PWM の分解能不足、周辺回路の操作や電流計測の失敗。どの場合もゲートは遮断したままにする。
     ///
     /// Trace: SPEC-HW-009, SPEC-HW-013
-    pub fn new(pwm: (U, V, W), gate: G, adc: A, cfg: Config) -> Result<Self, InitError> {
+    pub fn new(pwm: (U, V, W), gate: G, adc: A, trip: T, cfg: Config) -> Result<Self, InitError> {
         let mut inv = Self {
             pwm,
             gate,
             adc,
+            trip,
             cfg,
             voltage_v: 0.0,
             freq_hz: 0.0,
@@ -243,19 +265,21 @@ fn write_channel<P: SetDutyCycle>(channel: &mut P, duty: f32) -> Result<(), ()> 
 }
 
 /// Trace: SPEC-HW-001
-impl<U, V, W, G, A> HalInverter for Stm32Inverter<U, V, W, G, A>
+impl<U, V, W, G, A, T> HalInverter for Stm32Inverter<U, V, W, G, A, T>
 where
     U: SetDutyCycle,
     V: SetDutyCycle,
     W: SetDutyCycle,
     G: OutputPin,
     A: PhaseCurrentAdc,
+    T: HardwareTrip,
 {
     /// 線間電圧の実効値 \[V\] を指令し、遮断中ならゲートを有効にする
     ///
     /// 負・無限大・NaN は 0 V として扱う。周辺回路の操作に失敗した後は、ゲートを有効にしない。
+    /// ハードウェアの遮断の記録が残っている間も有効にしない。
     ///
-    /// Trace: SPEC-HW-002, SPEC-HW-008, SPEC-HW-011, SPEC-HW-014
+    /// Trace: SPEC-HW-002, SPEC-HW-008, SPEC-HW-011, SPEC-HW-014, SPEC-HW-016
     #[allow(clippy::cast_possible_truncation)]
     fn set_pwm_voltage(&mut self, voltage_v: f64) {
         let voltage_v = voltage_v as f32;
@@ -264,7 +288,8 @@ where
         } else {
             0.0
         };
-        if self.failed || self.gate_on {
+        // 運転中はゲートを操作し直さない（ハードウェアが遮断した直後に、有効に戻してしまわないため）
+        if self.failed || self.gate_on || self.trip.is_tripped() {
             return;
         }
         if self.gate.set_high().is_ok() {
@@ -306,6 +331,17 @@ where
         if gate.and(duty).is_err() {
             self.failed = true;
         }
+    }
+
+    /// ハードウェアの遮断の記録を読んで消す
+    ///
+    /// Trace: SPEC-HW-016
+    fn poll_hw_trip(&mut self) -> bool {
+        let tripped = self.trip.is_tripped();
+        if tripped {
+            self.trip.clear();
+        }
+        tripped
     }
 }
 

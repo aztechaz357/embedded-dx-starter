@@ -38,8 +38,8 @@
 //!     Stop --> Run : start() 運転指令
 //!     Run --> Run : ランプ加減速 / V/f 出力
 //!     Run --> Stop : 停止指令後 周波数 0 Hz 到達 / gate_shutdown()
-//!     Stop --> Fault : 過電流検出 / gate_shutdown()
-//!     Run --> Fault : 過電流検出（最優先）/ gate_shutdown()
+//!     Stop --> Fault : 過電流検出・ハードウェア遮断 / gate_shutdown()
+//!     Run --> Fault : 過電流検出・ハードウェア遮断（最優先）/ gate_shutdown()
 //!     Fault --> Stop : reset_fault()
 //! ```
 //!
@@ -155,8 +155,10 @@ impl<H: HalInverter> InverterApp<H> {
     ///     Main->>App: tick(dt_s)
     ///     App->>HAL: read_current_a()
     ///     HAL-->>App: current_a
+    ///     App->>HAL: poll_hw_trip()
+    ///     HAL-->>App: hw_tripped
     ///     App->>VF: is_overcurrent(current_a)
-    ///     alt 過電流 (最優先)
+    ///     alt 過電流またはハードウェア遮断 (最優先)
     ///         App->>HAL: gate_shutdown()
     ///         Note over App: state = Fault
     ///     else state == Run
@@ -173,12 +175,17 @@ impl<H: HalInverter> InverterApp<H> {
     ///     end
     /// ```
     ///
-    /// Trace: SPEC-CMD-002, SPEC-CMD-003, SPEC-CMD-004, SPEC-PROT-001, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-007
+    /// Trace: SPEC-CMD-002, SPEC-CMD-003, SPEC-CMD-004, SPEC-PROT-001, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-007, SPEC-PROT-009
     pub fn tick(&mut self, dt_s: f64) {
         self.current_a = self.hal.read_current_a();
 
+        // 記録を残さないよう、Fault 中も毎周期読む
+        let hw_tripped = self.hal.poll_hw_trip();
+
         // 過電流保護は全状態に優先する
-        if self.state != InverterState::Fault && is_overcurrent(self.vf.config(), self.current_a) {
+        if self.state != InverterState::Fault
+            && (hw_tripped || is_overcurrent(self.vf.config(), self.current_a))
+        {
             self.state = InverterState::Fault;
             self.run_cmd = false;
             self.vf.reset();
@@ -263,7 +270,7 @@ impl<H: HalInverter> InverterApp<H> {
 
 #[cfg(test)]
 mod tests {
-    //! アプリ層の単体テスト（UT-APP-01〜17）
+    //! アプリ層の単体テスト（UT-APP-01〜19）
     //!
     //! - テスト構成: 実ドライバの代わりに [`FakeHal`] を注入し、HAL の呼び出し回数と最後の引数まで検証する
     //! - 共通の前提: 標準パラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s、開始時は `Stop`・電流 0 A
@@ -288,6 +295,10 @@ mod tests {
         pwm_calls: usize,
         /// `gate_shutdown` の呼び出し回数
         shutdown_calls: usize,
+        /// ハードウェアの遮断信号が続いているか（テストで設定する入力）
+        hw_input: bool,
+        /// ハードウェアの遮断の記録
+        hw_latched: bool,
     }
 
     impl HalInverter for FakeHal {
@@ -300,6 +311,11 @@ mod tests {
         }
         fn gate_shutdown(&mut self) {
             self.shutdown_calls += 1;
+        }
+        fn poll_hw_trip(&mut self) -> bool {
+            let tripped = self.hw_latched || self.hw_input;
+            self.hw_latched = self.hw_input;
+            tripped
         }
     }
 
@@ -736,5 +752,68 @@ mod tests {
         assert_close(a.voltage_v(), 0.0);
         assert_eq!(a.hal().pwm_calls, 0);
         assert_eq!(a.hal().shutdown_calls, 0);
+    }
+
+    // ---- ハードウェアの遮断 ----
+    /// UT-APP-18 ハードウェアが遮断したら、電流によらず Fault になる
+    ///
+    /// - **目的**: 電流の計測値がしきい値より低くても、ハードウェアの遮断を見落とさず、運転を続けないことを確認する。
+    /// - **技法**: 状態遷移テスト（T4: Stop → Fault、T5: Run → Fault）・デシジョンテーブル R1
+    /// - **前提**: 電流 0 A。遮断信号はすぐに戻り、記録だけが残っている
+    /// - **手順**:
+    ///   1. Stop で遮断を記録し、1 周期進める
+    ///   2. 別のインスタンスを `start(50.0)` で 10 周期運転してから遮断を記録し、1 周期進める
+    /// - **期待値**:
+    ///   - どちらも `Fault`、`shutdown_calls` = 1、`freq_hz()` = 0.0 Hz、`voltage_v()` = 0.0 V
+    ///   - 手順 2 の最後の周期に PWM を出さない
+    /// - **Verifies**: SPEC-PROT-009
+    #[test]
+    fn hardware_trip_causes_fault() {
+        for run_ticks in [0, 10] {
+            let mut a = app();
+            if run_ticks > 0 {
+                a.start(50.0);
+            }
+            tick(&mut a, run_ticks);
+            let pwm_before = a.hal().pwm_calls;
+            a.hal_mut().hw_latched = true;
+            tick(&mut a, 1);
+            assert_eq!(a.state(), InverterState::Fault);
+            assert_eq!(a.hal().shutdown_calls, 1);
+            assert_eq!(a.hal().pwm_calls, pwm_before);
+            assert_close(a.freq_hz(), 0.0);
+            assert_close(a.voltage_v(), 0.0);
+        }
+    }
+
+    /// UT-APP-19 原因が続いている間は、異常リセットをしても Fault に戻る
+    ///
+    /// - **目的**: 短絡などが直っていないのに運転を再開しないことと、直れば復帰できることを確認する。
+    /// - **技法**: 状態遷移テスト（T4 → T7 の繰り返し）
+    /// - **前提**: 遮断信号が続いていて Fault
+    /// - **手順**:
+    ///   1. `reset_fault()`、`start(50.0)` の後、1 周期進める
+    ///   2. 遮断信号を戻して 1 周期進めてから、`reset_fault()`、`start(50.0)`、1 周期進める
+    /// - **期待値**:
+    ///   - 手順 1: `Fault`、`pwm_calls` = 0
+    ///   - 手順 2: `Run`（Fault 中に記録が消えている）
+    /// - **Verifies**: SPEC-PROT-009
+    #[test]
+    fn hardware_trip_persists_until_cause_is_removed() {
+        let mut a = app();
+        a.hal_mut().hw_input = true;
+        tick(&mut a, 1);
+        a.reset_fault();
+        a.start(50.0);
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Fault);
+        assert_eq!(a.hal().pwm_calls, 0);
+
+        a.hal_mut().hw_input = false;
+        tick(&mut a, 1);
+        a.reset_fault();
+        a.start(50.0);
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Run);
     }
 }
