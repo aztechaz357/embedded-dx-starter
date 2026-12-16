@@ -23,7 +23,7 @@
  */
 static SimCmdParseResult fail(char *err, size_t errlen, const char *msg, const char *arg)
 {
-    if (err != NULL && errlen > 0U) {
+    if ((err != NULL) && (errlen > 0U)) {
         (void)snprintf(err, errlen, "%s%s%s", msg, (arg != NULL) ? ": " : "",
                        (arg != NULL) ? arg : "");
     }
@@ -41,7 +41,7 @@ static bool parse_number(const char *text, double *value)
     char *end = NULL;
     double v = strtod(text, &end);
 
-    if (end == text || *end != '\0' || !isfinite(v)) {
+    if ((end == text) || (*end != '\0') || !isfinite(v)) {
         return false;
     }
     *value = v;
@@ -59,19 +59,21 @@ static int split_tokens(char *buf, char *tokens[SIM_CMD_TOKENS])
     int n = 0;
     char *p = buf;
 
-    while (*p != '\0' && n < SIM_CMD_TOKENS) {
-        while (*p != '\0' && isspace((unsigned char)*p)) {
+    while ((*p != '\0') && (n < SIM_CMD_TOKENS)) {
+        while ((*p != '\0') && isspace((unsigned char)*p)) {
             ++p;
         }
         if (*p == '\0') {
             break;
         }
-        tokens[n++] = p;
-        while (*p != '\0' && !isspace((unsigned char)*p)) {
+        tokens[n] = p;
+        ++n;
+        while ((*p != '\0') && !isspace((unsigned char)*p)) {
             ++p;
         }
         if (*p != '\0') {
-            *p++ = '\0';
+            *p = '\0';
+            ++p;
         }
     }
     return n;
@@ -84,32 +86,32 @@ SimCmdParseResult sim_command_parse(const char *line, SimCommand *out, char *err
     size_t len = strlen(line);
     int n;
 
-    if (err != NULL && errlen > 0U) {
+    if ((err != NULL) && (errlen > 0U)) {
         err[0] = '\0';
     }
     if (len >= sizeof buf) {
         return fail(err, errlen, "指令が長すぎます", NULL);
     }
-    memcpy(buf, line, len + 1U);
+    (void)memcpy(buf, line, len + 1U);
     n = split_tokens(buf, tok);
     if (n == 0) {
         return SIM_CMD_PARSE_EMPTY;
     }
 
     out->value = 0.0;
-    if (strcmp(tok[0], "run") == 0 || strcmp(tok[0], "load") == 0) {
+    if ((strcmp(tok[0], "run") == 0) || (strcmp(tok[0], "load") == 0)) {
         const bool is_run = (tok[0][0] == 'r');
         double v = 0.0;
-        if (n != 2 || !parse_number(tok[1], &v)) {
+        if ((n != 2) || !parse_number(tok[1], &v)) {
             return fail(err, errlen,
                         is_run ? "run には周波数 [Hz] を 1 つ指定してください"
                                : "load には抵抗 [Ω] を 1 つ指定してください",
                         (n >= 2) ? tok[1] : NULL);
         }
-        if (is_run && !(v > 0.0 && v <= SIM_CMD_MAX_FREQ_HZ)) {
+        if (is_run && !((v > 0.0) && (v <= SIM_CMD_MAX_FREQ_HZ))) {
             return fail(err, errlen, "run の周波数は 0 より大きく 400 Hz 以下です", tok[1]);
         }
-        if (!is_run && !(v >= SIM_CMD_MIN_LOAD_OHM && v <= SIM_CMD_MAX_LOAD_OHM)) {
+        if (!is_run && !((v >= SIM_CMD_MIN_LOAD_OHM) && (v <= SIM_CMD_MAX_LOAD_OHM))) {
             return fail(err, errlen, "load の抵抗は 0.1〜1000 Ω です", tok[1]);
         }
         out->kind = is_run ? SIM_CMD_RUN : SIM_CMD_LOAD;
@@ -171,14 +173,15 @@ static SimCmdParseResult parse_timed(const char *line, double dt_s, long *step, 
     double t;
     SimCmdParseResult r;
 
-    while (*p != '\0' && isspace((unsigned char)*p)) {
+    while ((*p != '\0') && isspace((unsigned char)*p)) {
         ++p;
     }
-    if (*p == '\0' || *p == '#') {
+    if ((*p == '\0') || (*p == '#')) {
         return SIM_CMD_PARSE_EMPTY;
     }
     t = strtod(p, &end);
-    if (end == p || !isfinite(t) || t < 0.0 || (*end != '\0' && !isspace((unsigned char)*end))) {
+    if ((end == p) || !isfinite(t) || (t < 0.0) ||
+        ((*end != '\0') && !isspace((unsigned char)*end))) {
         return fail(err, errlen, "行の始めに 0 以上の時刻 [s] を書いてください", NULL);
     }
     r = sim_command_parse(end, cmd, err, errlen);
@@ -202,7 +205,7 @@ bool sim_script_load(FILE *fp, double dt_s, SimScript *out, char *err, size_t er
         SimCmdParseResult r;
 
         ++lineno;
-        if (strchr(line, '\n') == NULL && !feof(fp)) {
+        if ((strchr(line, '\n') == NULL) && !feof(fp)) {
             r = fail(why, sizeof why, "行が長すぎます", NULL);
         } else {
             r = parse_timed(line, dt_s, &item.step, &item.cmd, why, sizeof why);
@@ -210,18 +213,18 @@ bool sim_script_load(FILE *fp, double dt_s, SimScript *out, char *err, size_t er
         if (r == SIM_CMD_PARSE_EMPTY) {
             continue;
         }
-        if (r == SIM_CMD_PARSE_OK && s.count > 0U && item.step < s.items[s.count - 1U].step) {
+        if ((r == SIM_CMD_PARSE_OK) && (s.count > 0U) && (item.step < s.items[s.count - 1U].step)) {
             r = fail(why, sizeof why, "時刻が前の行より前です", NULL);
         }
         if (r != SIM_CMD_PARSE_OK) {
-            if (err != NULL && errlen > 0U) {
+            if ((err != NULL) && (errlen > 0U)) {
                 (void)snprintf(err, errlen, "%ld 行目: %s", lineno, why);
             }
             sim_script_free(&s);
             return false;
         }
         if (s.count == cap) {
-            size_t ncap = (cap == 0U) ? 16U : cap * 2U;
+            size_t ncap = (cap == 0U) ? 16U : (cap * 2U);
             SimTimedCommand *grown = realloc(s.items, ncap * sizeof *grown);
             if (grown == NULL) {
                 (void)fail(err, errlen, "メモリが足りません", NULL);
@@ -231,7 +234,8 @@ bool sim_script_load(FILE *fp, double dt_s, SimScript *out, char *err, size_t er
             s.items = grown;
             cap = ncap;
         }
-        s.items[s.count++] = item;
+        s.items[s.count] = item;
+        s.count++;
     }
     *out = s;
     return true;
@@ -239,7 +243,7 @@ bool sim_script_load(FILE *fp, double dt_s, SimScript *out, char *err, size_t er
 
 const SimCommand *sim_script_next(SimScript *script, long step)
 {
-    if (script->next < script->count && script->items[script->next].step <= step) {
+    if ((script->next < script->count) && (script->items[script->next].step <= step)) {
         return &script->items[script->next++].cmd;
     }
     return NULL;

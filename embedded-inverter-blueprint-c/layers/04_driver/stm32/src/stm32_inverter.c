@@ -18,9 +18,29 @@
 /** @brief タイマの周期の下限 [カウント]（デューティ比の分解能 1% を確保する） */
 #define PERIOD_MIN_COUNT 100U
 /** @brief ADC のサンプリング時間の設定値（47.5 クロック） */
-#define ADC_SAMPLE_47_5 4U
+#define ADC_SAMPLE_47_5 ((uint32_t)4U)
 /** @brief ブレーキ入力のフィルタ（タイマのクロックで 8 回続けて同じ値なら受け付ける。170 MHz で約 50 ns） */
-#define BREAK_FILTER_8_CLOCKS 3U
+#define BREAK_FILTER_8_CLOCKS ((uint32_t)3U)
+
+/**
+ * @brief レジスタのビットを 0 にする（ほかのビットは変えない）
+ * @param reg  レジスタ
+ * @param mask 0 にするビット
+ */
+static void clear_bits(volatile uint32_t *reg, uint32_t mask)
+{
+    *reg &= ~mask;
+}
+
+/**
+ * @brief 0 を書いたビットだけが消えるステータスレジスタで、指定したビットだけを消す
+ * @param reg  ステータスレジスタ
+ * @param mask 消すビット
+ */
+static void clear_flags(volatile uint32_t *reg, uint32_t mask)
+{
+    *reg = ~mask;
+}
 
 /**
  * @brief レジスタのビットが目的の値になるまで待つ
@@ -53,7 +73,7 @@ static bool wait_bits(const Stm32Inverter *inv, const volatile uint32_t *reg, ui
  */
 static uint32_t calc_period(const Stm32InverterConfig *cfg)
 {
-    return (cfg->carrier_hz == 0U) ? 0U : cfg->timer_clock_hz / cfg->carrier_hz / 2U;
+    return (cfg->carrier_hz == 0U) ? 0U : (cfg->timer_clock_hz / cfg->carrier_hz / 2U);
 }
 
 /**
@@ -66,13 +86,28 @@ static bool is_valid_config(const Stm32InverterConfig *cfg)
 {
     const uint32_t period = calc_period(cfg);
 
-    return cfg->carrier_hz >= CARRIER_MIN_HZ && period >= PERIOD_MIN_COUNT && period <= 0xFFFFU &&
-           cfg->vdc_v > 0.0f && cfg->vdc_v <= FLT_MAX && cfg->max_duty > 0.5f &&
-           cfg->max_duty <= 1.0f && cfg->current_a_per_count != 0.0f &&
-           cfg->current_a_per_count >= -FLT_MAX && cfg->current_a_per_count <= FLT_MAX &&
-           cfg->current_offset_count >= 0.0f && cfg->current_offset_count <= 4095.0f &&
-           cfg->adc_channel_u >= 1U && cfg->adc_channel_u <= 18U && cfg->adc_channel_v >= 1U &&
-           cfg->adc_channel_v <= 18U && cfg->adc_channel_u != cfg->adc_channel_v;
+    return (cfg->carrier_hz >= CARRIER_MIN_HZ) && (period >= PERIOD_MIN_COUNT) &&
+           (period <= 0xFFFFU) && (cfg->vdc_v > 0.0f) && (cfg->vdc_v <= FLT_MAX) &&
+           (cfg->max_duty > 0.5f) && (cfg->max_duty <= 1.0f) &&
+           (cfg->current_a_per_count != 0.0f) && (cfg->current_a_per_count >= -FLT_MAX) &&
+           (cfg->current_a_per_count <= FLT_MAX) && (cfg->current_offset_count >= 0.0f) &&
+           (cfg->current_offset_count <= 4095.0f) && (cfg->adc_channel_u >= 1U) &&
+           (cfg->adc_channel_u <= 18U) && (cfg->adc_channel_v >= 1U) &&
+           (cfg->adc_channel_v <= 18U) && (cfg->adc_channel_u != cfg->adc_channel_v);
+}
+
+/**
+ * @brief デューティ比を、比較レジスタの値に変換する（四捨五入）
+ * @param duty   デューティ比（0 以上 1 以下）
+ * @param period タイマの周期 [カウント]
+ * @return 比較レジスタの値 [カウント]
+ * @trace SPEC-HW-002
+ */
+static uint32_t duty_to_count(float duty, uint32_t period)
+{
+    const float count = (duty * (float)period) + 0.5f;
+
+    return (uint32_t)count;
 }
 
 /**
@@ -134,7 +169,7 @@ static bool start_adc(const Stm32Inverter *inv)
     const uint32_t channels[2] = {inv->cfg.adc_channel_u, inv->cfg.adc_channel_v};
     uint32_t i;
 
-    inv->port.adc_common->CCR = 3U << ADC_CCR_CKMODE_Pos; /* HCLK / 4 */
+    inv->port.adc_common->CCR = (uint32_t)3U << ADC_CCR_CKMODE_Pos; /* HCLK / 4 */
 
     adc->CR = 0U; /* ディープパワーダウンを解除してから、電圧レギュレータを入れる */
     adc->CR = ADC_CR_ADVREGEN;
@@ -160,8 +195,8 @@ static bool start_adc(const Stm32Inverter *inv)
     }
     adc->CFGR |= ADC_CFGR_JQDIS;
     /* 変換 2 回（U → V）、TIM1_TRGO（JEXTSEL = 0）の立ち上がりで開始 */
-    adc->JSQR = (1U << ADC_JSQR_JL_Pos) | ADC_JSQR_JEXTEN_0 | (channels[0] << ADC_JSQR_JSQ1_Pos) |
-                (channels[1] << ADC_JSQR_JSQ2_Pos);
+    adc->JSQR = ((uint32_t)1U << ADC_JSQR_JL_Pos) | ADC_JSQR_JEXTEN_0 |
+                (channels[0] << ADC_JSQR_JSQ1_Pos) | (channels[1] << ADC_JSQR_JSQ2_Pos);
     adc->CR = ADC_CR_ADVREGEN | ADC_CR_JADSTART;
 
     /* 計測前の 0 カウントを大電流と読み違えないよう、最初の計測を待つ */
@@ -181,7 +216,8 @@ static void hal_set_pwm_voltage(void *ctx, float voltage_v, float freq_hz)
     const float freq_max_hz = (float)inv->cfg.carrier_hz / 2.0f;
 
     /* 比較が偽になる NaN も、範囲外として 0 V・0 Hz にする */
-    if (voltage_v >= 0.0f && voltage_v <= FLT_MAX && freq_hz >= 0.0f && freq_hz <= freq_max_hz) {
+    if ((voltage_v >= 0.0f) && (voltage_v <= FLT_MAX) && (freq_hz >= 0.0f) &&
+        (freq_hz <= freq_max_hz)) {
         inv->voltage_v = voltage_v;
         inv->freq_hz = freq_hz;
     } else {
@@ -190,7 +226,7 @@ static void hal_set_pwm_voltage(void *ctx, float voltage_v, float freq_hz)
     }
     /* 運転中は MOE を書き直さない（ハードウェアが遮断した直後に、有効に戻してしまわないため）。
      * 遮断の記録が残っている間も有効にしない */
-    if (!inv->gate_on && (inv->port.tim->SR & TIM_SR_BIF) == 0U) {
+    if (!inv->gate_on && ((inv->port.tim->SR & TIM_SR_BIF) == 0U)) {
         inv->gate_on = true;
         inv->port.tim->BDTR |= TIM_BDTR_MOE;
     }
@@ -234,7 +270,7 @@ static void hal_gate_shutdown(void *ctx)
 {
     Stm32Inverter *inv = (Stm32Inverter *)ctx;
 
-    inv->port.tim->BDTR &= ~(uint32_t)TIM_BDTR_MOE; /* 何よりも先に出力を止める */
+    clear_bits(&inv->port.tim->BDTR, TIM_BDTR_MOE); /* 何よりも先に出力を止める */
     inv->gate_on = false;
     inv->voltage_v = 0.0f;
     inv->freq_hz = 0.0f;
@@ -254,11 +290,12 @@ static void hal_gate_shutdown(void *ctx)
 static bool hal_poll_hw_trip(void *ctx)
 {
     const Stm32Inverter *inv = (const Stm32Inverter *)ctx;
+    TIM_TypeDef *tim = inv->port.tim;
 
-    if ((inv->port.tim->SR & TIM_SR_BIF) == 0U) {
+    if ((tim->SR & TIM_SR_BIF) == 0U) {
         return false;
     }
-    inv->port.tim->SR = ~(uint32_t)TIM_SR_BIF; /* 0 を書いたビットだけが消える */
+    clear_flags(&tim->SR, TIM_SR_BIF);
     return true;
 }
 
@@ -278,7 +315,7 @@ bool stm32_inverter_init(Stm32Inverter *inv, const Stm32InverterPort *port,
     }
     start_timer(inv, dtg);
     if (!start_adc(inv)) {
-        inv->port.tim->CR1 &= ~(uint32_t)TIM_CR1_CEN;
+        clear_bits(&inv->port.tim->CR1, TIM_CR1_CEN);
         return false;
     }
     return true;
@@ -289,7 +326,7 @@ void stm32_inverter_on_pwm_update(Stm32Inverter *inv)
     TIM_TypeDef *tim = inv->port.tim;
     float duty[STM32_PWM_PHASES];
 
-    tim->SR = ~(uint32_t)TIM_SR_UIF; /* 0 を書いたビットだけが消える */
+    clear_flags(&tim->SR, TIM_SR_UIF);
 
     if (!inv->gate_on) {
         inv->phase_turns = 0.0f;
@@ -298,9 +335,9 @@ void stm32_inverter_on_pwm_update(Stm32Inverter *inv)
     }
 
     stm32_pwm_calc_duty(inv->voltage_v, inv->cfg.vdc_v, inv->phase_turns, inv->cfg.max_duty, duty);
-    tim->CCR1 = (uint32_t)(duty[0] * (float)tim->ARR + 0.5f);
-    tim->CCR2 = (uint32_t)(duty[1] * (float)tim->ARR + 0.5f);
-    tim->CCR3 = (uint32_t)(duty[2] * (float)tim->ARR + 0.5f);
+    tim->CCR1 = duty_to_count(duty[0], tim->ARR);
+    tim->CCR2 = duty_to_count(duty[1], tim->ARR);
+    tim->CCR3 = duty_to_count(duty[2], tim->ARR);
 
     inv->phase_turns += inv->freq_hz / (float)inv->cfg.carrier_hz;
     if (inv->phase_turns >= 1.0f) {

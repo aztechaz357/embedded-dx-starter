@@ -23,7 +23,7 @@ void sim_motor_step(SimMotor *m, float dt_s)
 {
     const float v = m->gate_on ? m->voltage_v : 0.0f;
     /* L di/dt = V - R i  →  i[k+1] = i[k] + dt * (V - R i[k]) / L */
-    const float di_dt = (v - m->r_ohm * m->current_a) / m->l_h;
+    const float di_dt = (v - (m->r_ohm * m->current_a)) / m->l_h;
     m->current_a += di_dt * dt_s;
 }
 

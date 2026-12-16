@@ -16,6 +16,16 @@ static volatile uint32_t g_rx_head; /**< 書き込み位置（受信割り込み
 static volatile uint32_t g_rx_tail; /**< 読み出し位置（メイン処理だけが進める） */
 
 /**
+ * @brief レジスタのビットを 0 にする（ほかのビットは変えない）
+ * @param reg  レジスタ
+ * @param mask 0 にするビット
+ */
+static void board_clear_bits(volatile uint32_t *reg, uint32_t mask)
+{
+    *reg &= ~mask;
+}
+
+/**
  * @brief クロックを HSI16 → PLL で 170 MHz にする
  *
  * 150 MHz を超えるには、電圧レンジ 1 のブーストモードとフラッシュの 4 ウェイトが要る。
@@ -27,15 +37,15 @@ static void clock_init(void)
 
     RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
     (void)RCC->APB1ENR1; /* クロックが届くまで待つ */
-    PWR->CR5 &= ~(uint32_t)PWR_CR5_R1MODE;
+    board_clear_bits(&PWR->CR5, PWR_CR5_R1MODE);
 
     FLASH->ACR = FLASH_ACR_LATENCY_4WS | FLASH_ACR_PRFTEN | FLASH_ACR_ICEN | FLASH_ACR_DCEN;
     while ((FLASH->ACR & FLASH_ACR_LATENCY) != FLASH_ACR_LATENCY_4WS) {
     }
 
     /* 16 MHz ÷ 4 × 85 ÷ 2 = 170 MHz */
-    RCC->PLLCFGR = RCC_PLLCFGR_PLLSRC_HSI | (3U << RCC_PLLCFGR_PLLM_Pos) |
-                   (85U << RCC_PLLCFGR_PLLN_Pos) | RCC_PLLCFGR_PLLREN;
+    RCC->PLLCFGR = RCC_PLLCFGR_PLLSRC_HSI | ((uint32_t)3U << RCC_PLLCFGR_PLLM_Pos) |
+                   ((uint32_t)85U << RCC_PLLCFGR_PLLN_Pos) | RCC_PLLCFGR_PLLREN;
     RCC->CR |= RCC_CR_PLLON;
     while ((RCC->CR & RCC_CR_PLLRDY) == 0U) {
     }
@@ -45,7 +55,7 @@ static void clock_init(void)
     }
     for (wait = 0U; wait < 100U; wait++) { /* 85 MHz で 1 µs 以上 */
     }
-    RCC->CFGR &= ~(uint32_t)RCC_CFGR_HPRE;
+    board_clear_bits(&RCC->CFGR, RCC_CFGR_HPRE);
 }
 
 /**
@@ -57,10 +67,11 @@ static void clock_init(void)
  */
 static void pin_init(GPIO_TypeDef *port, uint32_t pin, uint32_t mode, uint32_t af)
 {
-    const uint32_t shift = 4U * (pin % 8U);
+    const uint32_t af_shift = 4U * (pin % 8U);
+    const uint32_t mode_shift = 2U * pin;
 
-    port->AFR[pin / 8U] = (port->AFR[pin / 8U] & ~(0xFUL << shift)) | (af << shift);
-    port->MODER = (port->MODER & ~(3UL << (2U * pin))) | (mode << (2U * pin));
+    port->AFR[pin / 8U] = (port->AFR[pin / 8U] & ~(0xFUL << af_shift)) | (af << af_shift);
+    port->MODER = (port->MODER & ~(3UL << mode_shift)) | (mode << mode_shift);
 }
 
 /** @brief LPUART1 を 115200 bps・8N1 にし、受信割り込みを許可する */
@@ -80,7 +91,7 @@ void LPUART1_IRQHandler(void)
         const uint8_t byte = (uint8_t)LPUART1->RDR;
         const uint32_t head = g_rx_head;
 
-        if (head - g_rx_tail < RX_BUFFER_SIZE) {
+        if ((head - g_rx_tail) < RX_BUFFER_SIZE) {
             g_rx[head % RX_BUFFER_SIZE] = byte;
             g_rx_head = head + 1U;
         }
@@ -145,7 +156,7 @@ void board_delay_us(uint32_t us)
     const uint32_t start = DWT->CYCCNT;
     const uint32_t cycles = us * (BOARD_CLOCK_HZ / 1000000U);
 
-    while (DWT->CYCCNT - start < cycles) {
+    while ((DWT->CYCCNT - start) < cycles) {
     }
 }
 
@@ -156,10 +167,12 @@ void board_led_set(bool on)
 
 void board_uart_write(const char *text)
 {
-    for (; *text != '\0'; text++) {
+    const char *p;
+
+    for (p = text; *p != '\0'; p++) {
         while ((LPUART1->ISR & USART_ISR_TXE) == 0U) {
         }
-        LPUART1->TDR = (uint8_t)*text;
+        LPUART1->TDR = (uint8_t)*p;
     }
 }
 
@@ -172,7 +185,7 @@ bool board_uart_read_line(char *line, size_t size)
         const char c = (char)g_rx[g_rx_tail % RX_BUFFER_SIZE];
 
         g_rx_tail++;
-        if (c == '\r' || c == '\n') {
+        if ((c == '\r') || (c == '\n')) {
             if (too_long) {
                 line[0] = '?';
                 length = 1U;
@@ -182,8 +195,9 @@ bool board_uart_read_line(char *line, size_t size)
             too_long = false;
             return true;
         }
-        if (length + 1U < size) {
-            line[length++] = c;
+        if ((length + 1U) < size) {
+            line[length] = c;
+            length++;
         } else {
             too_long = true;
         }

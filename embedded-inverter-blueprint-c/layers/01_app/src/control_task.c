@@ -34,8 +34,8 @@ static void update_interval(ControlTask *task, unsigned int now)
         /* 符号なしの引き算なので、カウンタが一周しても正しい */
         const unsigned int interval = now - task->last_count;
         const unsigned int deviation = (interval > task->period_count)
-                                           ? interval - task->period_count
-                                           : task->period_count - interval;
+                                           ? (interval - task->period_count)
+                                           : (task->period_count - interval);
 
         if (interval < timing->interval_min) {
             timing->interval_min = interval;

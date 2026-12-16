@@ -33,7 +33,7 @@ static void app_handle_run(AppContext *app, float dt_s)
 
     freq_hz = vf_ramp_step(&app->vf, dt_s);
 
-    if (!app->run_cmd && freq_hz <= 0.0f) {
+    if (!app->run_cmd && (freq_hz <= 0.0f)) {
         app->state = INV_STATE_STOP;
         app_shutdown_output(app);
         return;
@@ -89,7 +89,7 @@ void app_tick(AppContext *app, float dt_s)
     hw_tripped = app->hal->poll_hw_trip(app->hal->ctx);
 
     /* 過電流保護は全状態に優先する */
-    if (app->state != INV_STATE_FAULT &&
+    if ((app->state != INV_STATE_FAULT) &&
         (hw_tripped || vf_is_overcurrent(&app->vf.cfg, app->current_a))) {
         app->state = INV_STATE_FAULT;
         app->run_cmd = false;
