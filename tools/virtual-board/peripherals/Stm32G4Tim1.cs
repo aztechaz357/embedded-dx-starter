@@ -1,7 +1,8 @@
 // STM32G4 の TIM1 のうち、三相インバータの PWM に使う範囲
 //
 // 更新イベントごとに、(1) 終わった周期のデューティ比でモータを進め、(2) 書き込まれたデューティ比を次の周期に反映し、
-// (3) ADC に変換開始を伝え（TRGO）、(4) 更新割り込みを要求する。1 パルスごとの波形とデッドタイム中の電圧は扱わない。
+// (3) ADC に変換開始を伝え（TRGO）、(4) 更新割り込みを要求する。
+// ブレーキ入力（PB12）が Low になったら、その場で MOE を 0 にして BIF を立てる。1 パルスごとの波形とデッドタイム中の電圧は扱わない。
 using System;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure;
@@ -55,6 +56,7 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
             {
             case SR:
                 registers[SR / 4] &= value; // 0 を書いたビットを消す
+                UpdateBreak();              // 入力が Low の間は BIF が消えない
                 break;
             case EGR:
                 if((value & 1) != 0)
@@ -73,6 +75,7 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
                 break;
             case BDTR:
                 registers[BDTR / 4] = value;
+                UpdateBreak(); // 入力が Low の間は MOE を 1 にできない
                 break;
             default:
                 registers[offset / 4] = value;
@@ -107,6 +110,7 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
 
         private void OnPeriodEnd()
         {
+            UpdateBreak();
             var gateOn = MainOutputEnabled;
             if(gateOn)
             {
@@ -118,7 +122,7 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
                 problem = reason;
                 gateOn = reason == null;
             }
-            RegisteredPeripheral?.Step(1.0 / CarrierHz, activeDuty[0], activeDuty[1], activeDuty[2], gateOn);
+            RegisteredPeripheral?.Step(1.0 / CarrierHz, activeDuty[0], activeDuty[1], activeDuty[2], gateOn, UpdateBreak);
             Update();
             UpdateIrq();
         }
@@ -136,6 +140,41 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
             {
                 adc.Trigger();
             }
+        }
+
+        // ブレーキ入力を調べ、Low なら遮断する。遮断していれば true を返す
+        private bool UpdateBreak()
+        {
+            var bdtr = registers[BDTR / 4];
+            if((bdtr & BKE) == 0 || (registers[AF1 / 4] & 1) == 0)
+            {
+                return false; // ブレーキ入力を使わない設定
+            }
+            var activeHigh = (bdtr & BKP) != 0;
+            if(ReadBreakPin() == activeHigh)
+            {
+                registers[BDTR / 4] &= ~MOE;
+                registers[SR / 4] |= BIF;
+                return true;
+            }
+            return false;
+        }
+
+        // PB12 の電圧（true: High）。基板の過電流検出回路は、正常なら High、過電流なら Low を出す
+        private bool ReadBreakPin()
+        {
+            var mode = (machine.SystemBus.ReadDoubleWord(GpioB + 0x00) >> 24) & 0x3;
+            var function = (machine.SystemBus.ReadDoubleWord(GpioB + 0x24) >> 16) & 0xF;
+            if(mode != 2 || function != 6)
+            {
+                return true; // ピンがタイマにつながっていない: 遮断信号が届かない
+            }
+            if(RegisteredPeripheral != null && RegisteredPeripheral.TripWireConnected)
+            {
+                return !RegisteredPeripheral.TripSignalLow;
+            }
+            var pull = (machine.SystemBus.ReadDoubleWord(GpioB + 0x0C) >> 24) & 0x3;
+            return pull != 2; // 配線が外れている: プルダウンなら Low、そうでなければ遮断されない側とみなす
         }
 
         private string FindProblem()
@@ -213,7 +252,11 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
         private const long RCR = 0x30;
         private const long CCR1 = 0x34;
         private const long BDTR = 0x44;
+        private const long AF1 = 0x60;
         private const uint UIF = 1;
+        private const uint BIF = 1u << 7;
+        private const uint BKE = 1u << 12;
+        private const uint BKP = 1u << 13;
         private const uint MOE = 1u << 15;
         private const ulong GpioA = 0x48000000;
         private const ulong GpioB = 0x48000400;

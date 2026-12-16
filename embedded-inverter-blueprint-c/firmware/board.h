@@ -6,6 +6,7 @@
  * |---|---|
  * | PA8 / PA9 / PA10 | TIM1 の上アーム（U・V・W 相） |
  * | PB13 / PB14 / PB15 | TIM1 の下アーム（U・V・W 相） |
+ * | PB12 | TIM1 のブレーキ入力（Low で PWM を遮断。過電流検出回路の出力をつなぐ） |
  * | PA0 / PA1 | U・V 相の電流（ADC1 のチャネル 1・2） |
  * | PA2 / PA3 | LPUART1（ST-LINK の仮想 COM ポート、115200 bps） |
  * | PA5 | 緑の LED（LD2） |
@@ -22,7 +23,7 @@
 #define BOARD_CLOCK_HZ 170000000U /**< CPU・TIM1・ADC のバスのクロック [Hz] */
 #define BOARD_UART_BPS 115200U    /**< UART の通信速度 [bps] */
 
-/** @brief クロックを 170 MHz にし、ピン・UART・カウンタを使えるようにする @trace SPEC-FW-001 */
+/** @brief クロックを 170 MHz にし、ピン・UART・カウンタを使えるようにする @trace SPEC-FW-001 SPEC-FW-007 */
 void board_init(void);
 
 /** @brief 割り込みを禁止する @return 禁止する前の PRIMASK */

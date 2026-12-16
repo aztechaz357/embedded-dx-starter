@@ -55,6 +55,10 @@ void FakeDelay(uint32_t us)
     }
 }
 
+/// 初期化の後の BDTR（1 µs のデッドタイム、ブレーキ入力は Low で遮断）
+constexpr uint32_t kBdtrGateOff =
+    TIM_BDTR_OSSI | TIM_BDTR_OSSR | TIM_BDTR_BKE | (3U << TIM_BDTR_BKF_Pos) | 0x95U;
+
 /** @brief 実機ドライバのテストフィクスチャ（レジスタをリセット値に戻してから始める） */
 class Stm32Test : public ::testing::Test {
 protected:
@@ -97,6 +101,21 @@ protected:
     static bool GateOn()
     {
         return (g_tim.BDTR & TIM_BDTR_MOE) != 0U;
+    }
+    /**
+     * @brief 更新割り込みの処理を行う。実機の SR は 0 だけを書けるので、1 を書いたビットは元の値に戻す
+     */
+    void PwmUpdate()
+    {
+        const uint32_t before = g_tim.SR;
+        stm32_inverter_on_pwm_update(&inv_);
+        g_tim.SR = g_tim.SR & before;
+    }
+    /** @brief ブレーキ入力が Low になったときに、ハードウェアが行うこと（MOE = 0、BIF = 1）を起こす */
+    static void HardwareBreak()
+    {
+        g_tim.BDTR = g_tim.BDTR & ~TIM_BDTR_MOE;
+        g_tim.SR = g_tim.SR | TIM_SR_BIF;
     }
     Stm32InverterPort port_{};  ///< 模擬の周辺回路
     Stm32InverterConfig cfg_{}; ///< 標準の設定
@@ -247,7 +266,7 @@ TEST(Stm32PwmCalc, PeakCurrentCoversAllPhases)
  * @test UT-STM-05 初期化でタイマが中央揃えの相補 PWM になる
  * @par 目的
  * キャリア周波数・デッドタイム・相補出力・更新の間隔が、設定どおりのレジスタ値になることを確認する。
- * @verifies SPEC-HW-003 SPEC-HW-004
+ * @verifies SPEC-HW-003 SPEC-HW-004 SPEC-HW-015
  * @par 技法
  * レジスタ値の確認
  * @par 期待値
@@ -255,6 +274,7 @@ TEST(Stm32PwmCalc, PeakCurrentCoversAllPhases)
  * - RCR = 1（山と谷のうち 1 回おき = キャリア 1 周期に 1 回更新）、更新割り込みが有効
  * - CH1〜3 と CH1N〜3N の 6 出力が有効で、PWM モード 1・プリロードあり
  * - DTG = 0x95（1 µs）、OSSI・OSSR = 1（停止中も端子をオフのレベルに保つ）
+ * - ブレーキ入力（BKIN 端子）が有効で、Low で遮断し、自動では復帰しない（BKP = 0、AOE = 0）
  */
 TEST_F(Stm32Test, InitConfiguresComplementaryPwm)
 {
@@ -268,7 +288,8 @@ TEST_F(Stm32Test, InitConfiguresComplementaryPwm)
     EXPECT_EQ(g_tim.CCER, 0x555U);
     EXPECT_EQ(g_tim.CCMR1, 0x6868U);
     EXPECT_EQ(g_tim.CCMR2, 0x0068U);
-    EXPECT_EQ(g_tim.BDTR, TIM_BDTR_OSSI | TIM_BDTR_OSSR | 0x95U);
+    EXPECT_EQ(g_tim.AF1, TIM1_AF1_BKINE);
+    EXPECT_EQ(g_tim.BDTR, kBdtrGateOff);
 }
 
 /**
@@ -317,7 +338,7 @@ TEST_F(Stm32Test, InitStartsSynchronizedCurrentSampling)
 TEST_F(Stm32Test, GateStaysOffUntilFirstCommand)
 {
     Init();
-    stm32_inverter_on_pwm_update(&inv_);
+    PwmUpdate();
     EXPECT_FALSE(g_gate_was_on);
     EXPECT_FALSE(GateOn());
     EXPECT_EQ(g_tim.CCR1, g_tim.ARR / 2U);
@@ -350,7 +371,7 @@ TEST_F(Stm32Test, PwmUpdateAdvancesPhase)
     double highest = 0.0;
     for (int i = 0; i < 1000; i++) {
         g_tim.SR = TIM_SR_UIF;
-        stm32_inverter_on_pwm_update(&inv_);
+        PwmUpdate();
         EXPECT_EQ(g_tim.SR & TIM_SR_UIF, 0U);
         const double uv =
             320.0 * (static_cast<double>(g_tim.CCR1) - static_cast<double>(g_tim.CCR2)) / 8500.0;
@@ -382,25 +403,25 @@ TEST_F(Stm32Test, GateShutdownIsImmediateAndHeld)
 {
     Init();
     hal_.set_pwm_voltage(hal_.ctx, 200.0f, 50.0f);
-    stm32_inverter_on_pwm_update(&inv_);
+    PwmUpdate();
     const uint32_t ccr1_at_zero = g_tim.CCR1;
     const uint32_t ccr2_at_zero = g_tim.CCR2;
     for (int i = 0; i < 100; i++) {
-        stm32_inverter_on_pwm_update(&inv_);
+        PwmUpdate();
     }
     ASSERT_NE(g_tim.CCR2, ccr2_at_zero);
 
     hal_.gate_shutdown(hal_.ctx);
     EXPECT_FALSE(GateOn());
-    EXPECT_EQ(g_tim.BDTR, TIM_BDTR_OSSI | TIM_BDTR_OSSR | 0x95U);
+    EXPECT_EQ(g_tim.BDTR, kBdtrGateOff);
 
-    stm32_inverter_on_pwm_update(&inv_);
+    PwmUpdate();
     EXPECT_FALSE(GateOn());
     EXPECT_EQ(g_tim.CCR1, g_tim.CCR2);
     EXPECT_EQ(g_tim.CCR1, g_tim.CCR3);
 
     hal_.set_pwm_voltage(hal_.ctx, 200.0f, 50.0f);
-    stm32_inverter_on_pwm_update(&inv_);
+    PwmUpdate();
     EXPECT_TRUE(GateOn());
     EXPECT_EQ(g_tim.CCR1, ccr1_at_zero);
     EXPECT_EQ(g_tim.CCR2, ccr2_at_zero);
@@ -530,16 +551,16 @@ TEST_F(Stm32Test, InvalidCommandOutputsZeroVoltage)
     for (const auto &b : bad) {
         hal_.set_pwm_voltage(hal_.ctx, 200.0f, 50.0f);
         for (int i = 0; i < 30; i++) {
-            stm32_inverter_on_pwm_update(&inv_);
+            PwmUpdate();
         }
         ASSERT_NE(g_tim.CCR1, g_tim.CCR2);
         hal_.set_pwm_voltage(hal_.ctx, b[0], b[1]);
-        stm32_inverter_on_pwm_update(&inv_);
+        PwmUpdate();
         EXPECT_EQ(g_tim.CCR1, g_tim.CCR2) << b[0] << " V, " << b[1] << " Hz";
         EXPECT_EQ(g_tim.CCR1, g_tim.CCR3) << b[0] << " V, " << b[1] << " Hz";
     }
     hal_.set_pwm_voltage(hal_.ctx, 200.0f, 5000.0f);
-    stm32_inverter_on_pwm_update(&inv_);
+    PwmUpdate();
     EXPECT_NE(g_tim.CCR1, g_tim.CCR2);
 }
 
@@ -573,6 +594,82 @@ TEST_F(Stm32Test, WorksWithAppLayer)
     app_tick(&app, 0.01f);
     EXPECT_EQ(app_get_state(&app), INV_STATE_FAULT);
     EXPECT_FALSE(GateOn());
+}
+
+/**
+ * @test UT-STM-15 ハードウェアが遮断した後は、電圧を指令してもゲートを有効にしない
+ * @par 目的
+ * 運転中の電圧指令が、ハードウェアの遮断を打ち消してしまわないことを確認する。
+ * @verifies SPEC-HW-016
+ * @par 技法
+ * 状態遷移テスト（ブレーキ入力によるビットの変化は模擬する）
+ * @par 手順
+ * -# 200 V・50 Hz で運転中に、ハードウェアの遮断を起こす
+ * -# 電圧指令を続けて 2 回出す
+ * -# ゲート遮断を指示し、記録が残ったまま電圧を指令する
+ * -# 記録を 2 回読んでから、ゲート遮断の指示と電圧指令を出す
+ * @par 期待値
+ * - 手順 2・3: ゲートは遮断のまま
+ * - 手順 4: 記録は 1 回目が true、2 回目が false で、電圧指令でゲートが有効になる
+ */
+TEST_F(Stm32Test, CommandDoesNotOverrideHardwareBreak)
+{
+    Init();
+    EXPECT_FALSE(hal_.poll_hw_trip(hal_.ctx));
+    hal_.set_pwm_voltage(hal_.ctx, 200.0f, 50.0f);
+    ASSERT_TRUE(GateOn());
+    HardwareBreak();
+    hal_.set_pwm_voltage(hal_.ctx, 200.0f, 50.0f);
+    hal_.set_pwm_voltage(hal_.ctx, 200.0f, 50.0f);
+    EXPECT_FALSE(GateOn());
+
+    hal_.gate_shutdown(hal_.ctx);
+    hal_.set_pwm_voltage(hal_.ctx, 200.0f, 50.0f);
+    EXPECT_FALSE(GateOn());
+
+    EXPECT_TRUE(hal_.poll_hw_trip(hal_.ctx));
+    EXPECT_EQ(g_tim.SR, ~static_cast<uint32_t>(TIM_SR_BIF)); /* BIF のほかは 1 を書く（UIF を消さない） */
+    EXPECT_FALSE(hal_.poll_hw_trip(hal_.ctx));
+    hal_.gate_shutdown(hal_.ctx);
+    hal_.set_pwm_voltage(hal_.ctx, 200.0f, 50.0f);
+    EXPECT_TRUE(GateOn());
+}
+
+/**
+ * @test UT-STM-16 app 層と組み合わせて、ハードウェアの遮断から FAULT・復帰までできる
+ * @par 目的
+ * 電流の計測値が正常でも、ハードウェアの遮断を次の制御周期で FAULT にし、リセットすれば運転できることを確認する。
+ * @verifies SPEC-HW-016 SPEC-PROT-009
+ * @par 技法
+ * 結合テスト（app 層 ＋ 実機ドライバ ＋ 模擬レジスタ）
+ * @par 手順
+ * -# 50 Hz の運転中（電流 0 A）に、ハードウェアの遮断を起こして app_tick を 1 回行う
+ * -# 異常リセットと運転指令を出して app_tick を 1 回行う
+ * @par 期待値
+ * - 手順 1: FAULT になり、ゲートが遮断
+ * - 手順 2: RUN になり、ゲートが有効
+ */
+TEST_F(Stm32Test, HardwareBreakCausesFaultAndCanRecover)
+{
+    Init();
+    const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f};
+    AppContext app;
+    app_init(&app, &hal_, &vf);
+    app_start(&app, 50.0f);
+    for (int i = 0; i < 10; i++) {
+        app_tick(&app, 0.01f);
+    }
+    ASSERT_TRUE(GateOn());
+    HardwareBreak();
+    app_tick(&app, 0.01f);
+    EXPECT_EQ(app_get_state(&app), INV_STATE_FAULT);
+    EXPECT_FALSE(GateOn());
+
+    app_reset_fault(&app);
+    app_start(&app, 50.0f);
+    app_tick(&app, 0.01f);
+    EXPECT_EQ(app_get_state(&app), INV_STATE_RUN);
+    EXPECT_TRUE(GateOn());
 }
 
 } // namespace

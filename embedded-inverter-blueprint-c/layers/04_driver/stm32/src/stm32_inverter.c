@@ -18,6 +18,8 @@
 #define PERIOD_MIN_COUNT 100U
 /** @brief ADC のサンプリング時間の設定値（47.5 クロック） */
 #define ADC_SAMPLE_47_5 4U
+/** @brief ブレーキ入力のフィルタ（タイマのクロックで 8 回続けて同じ値なら受け付ける。170 MHz で約 50 ns） */
+#define BREAK_FILTER_8_CLOCKS 3U
 
 /**
  * @brief レジスタのビットが目的の値になるまで待つ
@@ -90,14 +92,17 @@ static void write_zero_voltage(const Stm32Inverter *inv)
  * @brief タイマを中央揃えの相補 PWM に設定して動かす（出力は遮断のまま）
  * @param inv ドライバ
  * @param dtg デッドタイムの設定値
- * @trace SPEC-HW-003 SPEC-HW-004 SPEC-HW-006 SPEC-HW-009
+ * @trace SPEC-HW-003 SPEC-HW-004 SPEC-HW-006 SPEC-HW-009 SPEC-HW-015
  */
 static void start_timer(const Stm32Inverter *inv, uint8_t dtg)
 {
     TIM_TypeDef *tim = inv->port.tim;
 
+    /* ブレーキ入力（BKIN 端子）が Low の間、ハードウェアが MOE を 0 にする（BKP = 0、AOE = 0） */
+    tim->AF1 = TIM1_AF1_BKINE;
     /* OSSI / OSSR: 出力停止中も端子をオフのレベルに保ち、ハイインピーダンスにしない */
-    tim->BDTR = TIM_BDTR_OSSI | TIM_BDTR_OSSR | ((uint32_t)dtg << TIM_BDTR_DTG_Pos);
+    tim->BDTR = TIM_BDTR_OSSI | TIM_BDTR_OSSR | TIM_BDTR_BKE |
+                (BREAK_FILTER_8_CLOCKS << TIM_BDTR_BKF_Pos) | ((uint32_t)dtg << TIM_BDTR_DTG_Pos);
     tim->CR1 = TIM_CR1_ARPE | TIM_CR1_CMS_0;
     tim->CR2 = TIM_CR2_MMS_1; /* 更新イベントを TRGO に出す → ADC の変換開始 */
     tim->PSC = 0U;
@@ -167,7 +172,7 @@ static bool start_adc(const Stm32Inverter *inv)
  * @param ctx       ドライバ（Stm32Inverter）
  * @param voltage_v 線間電圧の指令（実効値）[V]
  * @param freq_hz   出力周波数の指令 [Hz]
- * @trace SPEC-HW-002 SPEC-HW-008 SPEC-HW-011
+ * @trace SPEC-HW-002 SPEC-HW-008 SPEC-HW-011 SPEC-HW-016
  */
 static void hal_set_pwm_voltage(void *ctx, float voltage_v, float freq_hz)
 {
@@ -182,8 +187,12 @@ static void hal_set_pwm_voltage(void *ctx, float voltage_v, float freq_hz)
         inv->voltage_v = 0.0f;
         inv->freq_hz = 0.0f;
     }
-    inv->gate_on = true;
-    inv->port.tim->BDTR |= TIM_BDTR_MOE;
+    /* 運転中は MOE を書き直さない（ハードウェアが遮断した直後に、有効に戻してしまわないため）。
+     * 遮断の記録が残っている間も有効にしない */
+    if (!inv->gate_on && (inv->port.tim->SR & TIM_SR_BIF) == 0U) {
+        inv->gate_on = true;
+        inv->port.tim->BDTR |= TIM_BDTR_MOE;
+    }
 }
 
 /**
@@ -218,6 +227,28 @@ static void hal_gate_shutdown(void *ctx)
     inv->gate_on = false;
     inv->voltage_v = 0.0f;
     inv->freq_hz = 0.0f;
+}
+
+/**
+ * @brief HalInverter::poll_hw_trip の実装（ブレーキ入力の記録 BIF を読んで消す）
+ *
+ * ブレーキ入力が Low の間は、書いても BIF は消えない。
+ *
+ * @param ctx ドライバ（Stm32Inverter）
+ * @return ブレーキ入力による遮断があれば true
+ * @trace SPEC-HW-016
+ */
+/* 引数の型は HalInverter で決まっているため const にできない */
+/* cppcheck-suppress constParameterCallback */
+static bool hal_poll_hw_trip(void *ctx)
+{
+    const Stm32Inverter *inv = (const Stm32Inverter *)ctx;
+
+    if ((inv->port.tim->SR & TIM_SR_BIF) == 0U) {
+        return false;
+    }
+    inv->port.tim->SR = ~(uint32_t)TIM_SR_BIF; /* 0 を書いたビットだけが消える */
+    return true;
 }
 
 bool stm32_inverter_init(Stm32Inverter *inv, const Stm32InverterPort *port,
@@ -273,6 +304,7 @@ HalInverter stm32_inverter_as_hal(Stm32Inverter *inv)
     hal.set_pwm_voltage = hal_set_pwm_voltage;
     hal.read_current_a = hal_read_current_a;
     hal.gate_shutdown = hal_gate_shutdown;
+    hal.poll_hw_trip = hal_poll_hw_trip;
     hal.ctx = inv;
     return hal;
 }

@@ -35,7 +35,7 @@
 | REQ-CMD-02 | インバータの運転状態を外部から把握できること | SPEC-CMD-007, SPEC-CMD-008, SPEC-CMD-009 | ✅ 実装済 0.1.0 |
 | REQ-VF-01 | モータに加える電圧を周波数に比例させること（V/f 一定） | SPEC-VF-001, SPEC-VF-002, SPEC-VF-003, SPEC-VF-004 | ✅ 実装済 0.1.0 |
 | REQ-VF-02 | 出力周波数を急変させず、なめらかに加減速すること | SPEC-VF-005, SPEC-VF-006, SPEC-VF-007, SPEC-VF-008 | ✅ 実装済 0.1.0 |
-| REQ-PROT-01 | 過電流からインバータとモータを保護すること | SPEC-PROT-001, SPEC-PROT-002, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005 | ✅ 実装済 0.1.0 |
+| REQ-PROT-01 | 過電流からインバータとモータを保護すること | SPEC-PROT-001, SPEC-PROT-002, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-009 | ✅ 実装済 0.1.0 |
 | REQ-PROT-02 | 異常停止の後、意図せず運転を再開しないこと | — | ✅ 実装済 0.1.0 |
 | 　REQ-PROT-02-01 | 異常停止の状態を維持すること | SPEC-PROT-006, SPEC-PROT-007 | ✅ 実装済 0.1.0 |
 | 　REQ-PROT-02-02 | 操作者が明示的に解除したときだけ復帰すること | SPEC-PROT-008 | ✅ 実装済 0.1.0 |
@@ -55,10 +55,10 @@
 | REQ-TOOL-05 | 開発者が手元ですぐに使え、品質を保ったまま改良できること | SPEC-TOOL-013, SPEC-TOOL-014 | ✅ 実装済 0.5.0 |
 | REQ-HW-01 | PC で確かめた制御ロジックで、三相モータを駆動できること | SPEC-HW-001, SPEC-HW-002, SPEC-HW-003, SPEC-HW-004, SPEC-HW-005, SPEC-HW-012 | ✅ 実装済 0.6.0 |
 | REQ-HW-02 | モータの電流を計測できること | SPEC-HW-006, SPEC-HW-007 | ✅ 実装済 0.6.0 |
-| REQ-HW-03 | 異常のときや準備ができていないときに、モータへ電圧を出さないこと | SPEC-HW-008, SPEC-HW-009, SPEC-HW-010, SPEC-HW-011, SPEC-HW-013, SPEC-HW-014 | ✅ 実装済 0.6.0 |
+| REQ-HW-03 | 異常のときや準備ができていないときに、モータへ電圧を出さないこと | SPEC-HW-008, SPEC-HW-009, SPEC-HW-010, SPEC-HW-011, SPEC-HW-013, SPEC-HW-014, SPEC-HW-015, SPEC-HW-016 | ✅ 実装済 0.6.0 |
 | REQ-TASK-01 | 制御周期を一定の間隔で動かし、間隔のずれを確かめられること | SPEC-TASK-001, SPEC-TASK-002 | ✅ 実装済 0.7.0 |
 | REQ-TASK-02 | 割り込みとメイン処理が同時にデータを使っても、誤った値で制御しないこと | SPEC-TASK-003, SPEC-TASK-004, SPEC-TASK-005 | ✅ 実装済 0.7.0 |
-| REQ-FW-01 | 評価ボードで、運転・停止・保護の動作を確かめられること | SPEC-FW-001, SPEC-FW-002, SPEC-FW-003, SPEC-FW-004 | ✅ 実装済 0.8.0 |
+| REQ-FW-01 | 評価ボードで、運転・停止・保護の動作を確かめられること | SPEC-FW-001, SPEC-FW-002, SPEC-FW-003, SPEC-FW-004, SPEC-FW-007 | ✅ 実装済 0.8.0 |
 | REQ-FW-02 | 実機とモータがなくても、ファームウェアの動作を確かめられること | SPEC-FW-005, SPEC-FW-006 | ✅ 実装済 0.8.0 |
 
 要求・理由・説明・仕様の全文は [要求仕様書（USDM）](../../../spec/generated/requirements-spec.md)、仕様ごとの実装・検証の対応は [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` から自動生成している。
@@ -143,7 +143,7 @@ flowchart TB
 
 ### 4.2 実機ドライバ `stm32_inverter`
 
-対象は STM32G474（Cortex-M4F、170 MHz）。HAL の 3 つの操作を、次のように周辺回路で実現する（SPEC-HW-001〜011）。
+対象は STM32G474（Cortex-M4F、170 MHz）。HAL の操作を、次のように周辺回路で実現する（SPEC-HW-001〜011）。
 
 ```mermaid
 flowchart LR
@@ -151,6 +151,7 @@ flowchart LR
         SET["set_pwm_voltage"]
         READ["read_current_a"]
         OFF["gate_shutdown"]
+        POLL["poll_hw_trip"]
     end
     subgraph ISR["TIM1 更新割り込み（キャリア周期ごと）"]
         UPD["stm32_inverter_on_pwm_update<br/>位相を進め、三相のデューティ比を計算"]
@@ -159,6 +160,9 @@ flowchart LR
         TIM["TIM1<br/>相補 PWM・デッドタイム"]
         ADC["ADC<br/>U・V 相の電流"]
     end
+    OC["外部の過電流検出回路・<br/>ゲートドライバの異常出力"]
+    OC -->|"BKIN 端子（Low で、その場で MOE = 0）"| TIM
+    TIM -->|"遮断の記録（BIF）"| POLL
     SET -->|"電圧・周波数の指令"| UPD
     SET -->|"MOE = 1（遮断中のとき）"| TIM
     OFF -->|"MOE = 0（その場で遮断）"| TIM
@@ -178,7 +182,15 @@ flowchart LR
 使う前に知っておくこと:
 
 - **出せる電圧の上限**: 線間電圧の実効値は、直流電圧 × (2 × `max_duty` − 1) ÷ √2 までになる。`max_duty` = 0.95 で 200 V を出すには、直流 315 V 以上が必要である。
-- **過電流保護の速さ**: 遮断の判定はソフトウェア（制御周期ごと）だけで行う。短絡のような速い過電流には間に合わないので、実機では TIM1 のブレーキ入力などハードウェアの遮断も必要である（未実装）。
+- **過電流保護は 2 段にする**: ソフトウェアの判定（制御周期ごと、15 A）は遮断まで 10 ms 以上掛かることがあり、短絡のような速い過電流には間に合わない。速い過電流は、外部の過電流検出回路の信号を TIM1 のブレーキ入力で受け、ソフトウェアを介さずに遮断する（SPEC-HW-015・016）。
+
+| 段 | 判定 | 遮断までの時間 | 役割 |
+|---|---|---|---|
+| ソフトウェア | 計測値が `oc_threshold_a`（15 A）を超えた | 制御周期ごと（仮想モータで約 18 ms） | 過負荷・加速しすぎ |
+| ハードウェア | 外部の回路が BKIN を Low にした | フィルタの約 50 ns ＋ デッドタイム ＋ 外部回路の遅れ | 短絡・ゲートドライバの異常 |
+
+- **外部の回路が必要**: マイコンの中では過電流を検出していない。検出の電流値は外部の回路で決め、ソフトウェアのしきい値より高く、パワー半導体とモータが耐えられる値より低くする。
+- **遮断した後**: 信号が戻っても自動では復帰しない。app 層が次の制御周期で FAULT にし、異常リセットを待つ。運転中の電圧指令は MOE を書き直さないので、遮断を打ち消さない。
 - **指令の受け渡し**: 電圧と周波数の指令は、制御周期の処理が書き、更新割り込みが読む。割り込みの処理を割り込み禁止区間で囲み、2 つの値を同じ周期の組で読む（4.3 節）。
 - **実機では未確認**: レジスタに書く値は PC のテストで確かめたが、波形と電流の計測は [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で確認する。
 
@@ -252,9 +264,12 @@ flowchart LR
 | 割り込みの優先度 | PWM の更新（1）→ UART の受信（14）→ 制御周期の SysTick（15、最低） | 制御周期の計算中も、割り込み禁止区間のほかは PWM の更新を待たせない |
 | UART | LPUART1（PA2 / PA3）。送信はメイン処理、受信は割り込みでバッファにためる | ST-LINK の仮想 COM ポートにつながるので、USB ケーブル 1 本で使える |
 | CPU の異常 | HardFault で MOE だけを 0 にして止まる | 端子をオフのレベルに保つ設定（OSSI・OSSR）を残したまま遮断する |
+| 遮断信号 | PB12（TIM1 の BKIN）。Low で遮断し、内部プルダウンを使う | 配線が外れたら遮断側になる。外部の回路は 4.7 kΩ 程度で 3.3 V にプルアップする |
 | デバッガで止めたとき | TIM1 も止める（DBGMCU） | 電圧を出したまま制御だけが止まることを防ぐ |
 
-仮想モータで動かして分かったこと: 負荷 20 N·m を急に掛けると、相電流が 15 A を超えてからゲートを遮断するまで約 18 ms 掛かった。計測が 10 ms ごとで、計測値が振幅の 86.6〜100% の間で変わるため、しきい値の近くでは 1 制御周期では検出できないことがある。計測値がしきい値を超えた周期のうちには遮断しており、仕様（SPEC-PROT-003）は満たす。実機でパワー半導体を守るには、4.2 節に書いたハードウェアの遮断が要る。
+仮想モータで動かして分かったこと: 負荷 20 N·m を急に掛けると、相電流が 15 A を超えてからゲートを遮断するまで約 18 ms 掛かった。計測が 10 ms ごとで、計測値が振幅の 86.6〜100% の間で変わるため、しきい値の近くでは 1 制御周期では検出できないことがある。計測値がしきい値を超えた周期のうちには遮断しており、仕様（SPEC-PROT-003）は満たす。そのため、4.2 節のハードウェアの遮断を加えた。U-V 間の短絡では、15 A を超えてから 0.02 ms 以内に遮断し、電流は 50 A を超えない（平均電圧による目安）。
+
+残っている制限: モータが惰性で回っている間に運転し直すと、過電流で FAULT になる（仮想モータでは約 1480 rpm で確認）。止まるのを待ってから運転する。回転中の再始動（速度を探してから電圧を掛ける処理）は実装していない。
 
 ## 5. クラス図
 
@@ -312,6 +327,7 @@ classDiagram
         +set_pwm_voltage(ctx, voltage_v, freq_hz) void
         +read_current_a(ctx) float
         +gate_shutdown(ctx) void
+        +poll_hw_trip(ctx) bool
         +void* ctx
     }
     class SimMotor {
@@ -349,8 +365,8 @@ stateDiagram-v2
     STOP --> RUN : tick [run_cmd]
     RUN --> RUN : tick / ランプ・V/f 出力
     RUN --> STOP : tick [!run_cmd かつ freq ≤ 0] / gate_shutdown
-    STOP --> FAULT : tick [|I| > 15 A] / gate_shutdown
-    RUN --> FAULT : tick [|I| > 15 A] / gate_shutdown
+    STOP --> FAULT : tick [|I| > 15 A またはハードウェア遮断] / gate_shutdown
+    RUN --> FAULT : tick [|I| > 15 A またはハードウェア遮断] / gate_shutdown
     FAULT --> FAULT : tick / 出力停止を維持
     FAULT --> STOP : app_reset_fault
 
@@ -366,7 +382,7 @@ stateDiagram-v2
 
 **状態遷移表**（`—` は遷移しないことを表す。イベントは各周期の `app_tick` の評価順に並べている）
 
-| 現在の状態 ＼ イベント | 過電流（\|I\| > 15 A） | `run_cmd` = true | `run_cmd` = false かつ 0 Hz 到達 | `app_reset_fault` |
+| 現在の状態 ＼ イベント | 過電流（\|I\| > 15 A）またはハードウェア遮断 | `run_cmd` = true | `run_cmd` = false かつ 0 Hz 到達 | `app_reset_fault` |
 |---|---|---|---|---|
 | **STOP** | → FAULT（ゲート遮断） | → RUN（同じ周期でランプ開始） | — | —（無視） |
 | **RUN** | → FAULT（ゲート遮断） | RUN（ランプ・V/f 出力） | → STOP（ゲート遮断） | —（無視） |
@@ -378,8 +394,8 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TD
-    S((開始)) --> A["current_a = hal.read_current_a()"]
-    A --> B{"state ≠ FAULT かつ<br/>|current_a| > oc_threshold_a ?"}
+    S((開始)) --> A["current_a = hal.read_current_a()<br/>hw_tripped = hal.poll_hw_trip()"]
+    A --> B{"state ≠ FAULT かつ<br/>（hw_tripped または |current_a| > oc_threshold_a）?"}
     B -- Yes --> F1["state = FAULT<br/>run_cmd = false<br/>vf_reset()<br/>voltage_v = 0"]
     F1 --> F2["hal.gate_shutdown()"]
     F2 --> E((終了))
@@ -693,3 +709,4 @@ embedded-inverter-blueprint-c/
 | ADR-4 | `float` を使う | FPU を持つ MCU（Cortex-M4F など）で効率よく動く | `double`: Rust 版では仕様に従い `f64` を採用。出力 CSV は一致する |
 | ADR-5 | 割り込みとの共有は、`app_state` を変えずに `control_task` で包む | 制御ロジックは PC と実機で同じものを使い続けられる | `app_state` の各関数で排他する: PC でも割り込み禁止の関数が必要になる |
 | ADR-6 | 仮想評価ボードは Renode に TIM1・ADC・モータのモデルを足して作る | 実機と同じファイルを動かせ、レジスタの設定やピンの誤りまで見つけられる | QEMU: STM32G4 がなく、QEMU 本体の改造が要る。PC 用にビルドし直す方法: 起動処理と割り込みを確かめられない |
+| ADR-7 | ハードウェアの遮断は、外部の検出回路 ＋ TIM1 のブレーキ入力にする | ゲートドライバの異常出力もそのままつなげる。正負どちらの過電流も外部回路で検出できる | マイコン内蔵のコンパレータ: 部品は減るが、1 本で片側の極性しか見られず、短絡電流が流れる全経路を U・V 相だけでは覆えない |

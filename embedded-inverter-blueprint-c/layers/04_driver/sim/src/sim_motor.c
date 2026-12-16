@@ -74,12 +74,24 @@ static void sim_gate_shutdown(void *ctx)
     m->voltage_v = 0.0f;
 }
 
+/**
+ * @brief HAL の poll_hw_trip：模擬モータにはハードウェアの遮断がないので、常に false を返す
+ * @param ctx 使わない
+ * @return false
+ */
+static bool sim_poll_hw_trip(void *ctx)
+{
+    (void)ctx;
+    return false;
+}
+
 HalInverter sim_motor_as_hal(SimMotor *m)
 {
     HalInverter hal;
     hal.set_pwm_voltage = sim_set_pwm_voltage;
     hal.read_current_a = sim_read_current_a;
     hal.gate_shutdown = sim_gate_shutdown;
+    hal.poll_hw_trip = sim_poll_hw_trip;
     hal.ctx = m;
     return hal;
 }

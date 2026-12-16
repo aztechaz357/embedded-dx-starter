@@ -45,6 +45,17 @@ typedef struct HalInverter {
      */
     void (*gate_shutdown)(void *ctx);
 
+    /**
+     * @brief ハードウェアが（ソフトウェアを介さずに）ゲートを遮断したか確かめ、記録を消す
+     *
+     * 遮断の原因が続いている間は、記録は消えず、何度呼んでも true を返す。
+     * ハードウェアの遮断がないドライバは、常に false を返す。
+     *
+     * @param ctx ドライバ固有コンテキスト
+     * @return 前に呼んでから遮断が働いていれば true
+     */
+    bool (*poll_hw_trip)(void *ctx);
+
     /** @brief ドライバ固有コンテキスト（各関数に渡される） */
     void *ctx;
 } HalInverter;

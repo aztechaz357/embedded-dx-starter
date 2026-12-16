@@ -82,10 +82,15 @@ void app_reset_fault(AppContext *app)
 /* 制御周期処理（Doxygen コメントとシーケンス図は app_state.h の宣言に書く） */
 void app_tick(AppContext *app, float dt_s)
 {
+    bool hw_tripped;
+
     app->current_a = app->hal->read_current_a(app->hal->ctx);
+    /* FAULT 中も毎周期確かめ、古い記録がリセット後に残らないようにする */
+    hw_tripped = app->hal->poll_hw_trip(app->hal->ctx);
 
     /* 過電流保護は全状態に優先する */
-    if (app->state != INV_STATE_FAULT && vf_is_overcurrent(&app->vf.cfg, app->current_a)) {
+    if (app->state != INV_STATE_FAULT &&
+        (hw_tripped || vf_is_overcurrent(&app->vf.cfg, app->current_a))) {
         app->state = INV_STATE_FAULT;
         app->run_cmd = false;
         vf_reset(&app->vf);
