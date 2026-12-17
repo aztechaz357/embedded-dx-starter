@@ -84,7 +84,6 @@ void app_reset_fault(AppContext *app)
 void app_tick(AppContext *app, float dt_s)
 {
     bool hw_tripped;
-    bool oc_tripped;
 
     app->current_a = app->hal->read_current_a(app->hal->ctx);
     /* FAULT 中も毎周期確かめ、古い記録がリセット後に残らないようにする */
@@ -93,7 +92,7 @@ void app_tick(AppContext *app, float dt_s)
     /* 過電流保護は全状態に優先する（FAULT 中は判定を繰り返さない） */
     if (app->state != INV_STATE_FAULT) {
         /* 過電流が OC_TRIP_COUNT 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ */
-        oc_tripped =
+        const bool oc_tripped =
             oc_filter_update(&app->oc_filter, vf_is_overcurrent(&app->vf.cfg, app->current_a));
         if (hw_tripped || oc_tripped) {
             app->state = INV_STATE_FAULT;

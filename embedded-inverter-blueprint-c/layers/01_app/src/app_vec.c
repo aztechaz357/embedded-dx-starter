@@ -98,7 +98,6 @@ void vec_app_tick(VecAppContext *app, float dt_s)
     float mech_angle;
     bool hw_tripped;
     bool overcurrent;
-    bool oc_tripped;
 
     app->hal->read_phase_currents(app->hal->ctx, &i_abc.u, &i_abc.v, &i_abc.w);
     mech_angle = app->hal->read_rotor_angle_rad(app->hal->ctx);
@@ -119,7 +118,7 @@ void vec_app_tick(VecAppContext *app, float dt_s)
     /* 過電流保護は全状態に優先する（FAULT 中は判定を繰り返さない） */
     if (app->state != INV_STATE_FAULT) {
         /* 過電流が OC_TRIP_COUNT 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ */
-        oc_tripped = oc_filter_update(&app->oc_filter, overcurrent);
+        const bool oc_tripped = oc_filter_update(&app->oc_filter, overcurrent);
         if (hw_tripped || oc_tripped) {
             app->state = INV_STATE_FAULT;
             app->run_cmd = false;
