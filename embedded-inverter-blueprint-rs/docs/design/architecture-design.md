@@ -16,7 +16,7 @@
 - `inv_app`（制御周期の割り込みを扱う `control_task` を含む。4.3 節）
 - `inv_middleware`（ベクトル制御 `vector` を含む。作成中）
 - `inv_hal`
-- `inv_driver_sim`（PC 用の模擬モータ）
+- `inv_driver_sim`（PC 用の模擬モータと、ベクトル制御用の仮想 PMSM `pmsm`。作成中）
 - `inv_driver_stm32`（実機ドライバ。4.2 節）
 - `app_main`（実行ファイル `sim_inv`）
 
@@ -38,8 +38,8 @@
 | REQ-VEC-01 | 三相の電流と電圧を、回転子に固定した d 軸・q 軸の量に変換し、元に戻せること | SPEC-VEC-001, SPEC-VEC-002, SPEC-VEC-003, SPEC-VEC-004 | ✅ 実装済 0.9.0 |
 | REQ-VEC-02 | d 軸・q 軸の電流を、それぞれの目標に追従させること | SPEC-VEC-005, SPEC-VEC-006, SPEC-VEC-007, SPEC-VEC-008 | ✅ 実装済 0.9.0 |
 | REQ-VEC-03 | 回転速度を運転指令の周波数に追従させること | SPEC-VEC-011, SPEC-VEC-013 | ✅ 実装済 0.9.0 |
-| REQ-VEC-04 | 制御方式を V/f 制御とベクトル制御から選べ、保護と状態遷移は同じものを使うこと | SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-012, SPEC-VEC-014, SPEC-VEC-015, SPEC-VEC-016, SPEC-VEC-017 | 📝 計画 0.9.0 |
-| REQ-VEC-05 | ベクトル制御を、PC 上の仮想モータと組み合わせて閉ループで確かめられること | SPEC-VEC-018, SPEC-VEC-019, SPEC-VEC-020, SPEC-VEC-021, SPEC-VEC-022 | 📝 計画 0.9.0 |
+| REQ-VEC-04 | 制御方式を V/f 制御とベクトル制御から選べ、保護と状態遷移は同じものを使うこと | SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-012, SPEC-VEC-014, SPEC-VEC-015, SPEC-VEC-016, SPEC-VEC-017, SPEC-VEC-023, SPEC-VEC-022 | 📝 計画 0.9.0 |
+| REQ-VEC-05 | ベクトル制御を、PC 上の仮想モータと組み合わせて閉ループで確かめられること | SPEC-VEC-018, SPEC-VEC-019, SPEC-VEC-020, SPEC-VEC-021 | ✅ 実装済 0.9.0 |
 | REQ-PROT-01 | 過電流からインバータとモータを保護すること | SPEC-PROT-001, SPEC-PROT-002, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-009, SPEC-PROT-010 | ✅ 実装済 0.1.0 |
 | REQ-PROT-02 | 異常停止の後、意図せず運転を再開しないこと | — | ✅ 実装済 0.1.0 |
 | 　REQ-PROT-02-01 | 異常停止の状態を維持すること | SPEC-PROT-006, SPEC-PROT-007 | ✅ 実装済 0.1.0 |
@@ -124,7 +124,7 @@ flowchart TB
 | `inv_app` | `inv_middleware`, `inv_hal` | ✅ | 状態遷移と制御周期処理の統括。`ControlConfig` を再エクスポートする |
 | `inv_middleware` | なし | ✅ | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御（`vector`。座標変換・電流制御・速度制御） |
 | `inv_hal` | なし | ✅ | `trait HalInverter` の定義 |
-| `inv_driver_sim` | `inv_hal` | — | RL 模擬モータ（`impl HalInverter`） |
+| `inv_driver_sim` | `inv_hal` | — | RL 模擬モータ（`impl HalInverter`）、仮想 PMSM（`impl HalVectorInverter`） |
 | `inv_driver_stm32` | `inv_hal`, `embedded-hal`, `libm` | ✅ | 実機の三相 PWM・電流計測・ゲート遮断（`impl HalInverter`） |
 | `inv_command` | なし | ✅ | 指令（`run 50` など）の解析。PC と実機で共用する |
 | `app_main` | `inv_app`, `inv_driver_sim`, `inv_command` | — | DI とシナリオの実行 |
@@ -145,7 +145,7 @@ Rust 版では、抽象をトレイト `HalInverter`（`inv_hal`）で表す。
 |---|---|---|
 | `inv_app`（`InverterApp<H: HalInverter>`） | 上位：状態遷移と制御周期の方針 | トレイト `HalInverter` だけを知る。`inv_driver_sim` は `[dependencies]` に無い |
 | `inv_hal`（`trait HalInverter`） | 抽象：ハードウェアに求める操作 | なし |
-| `inv_driver_sim`（`SimMotor`） | 詳細：PC 用の模擬モータ | `impl HalInverter for SimMotor` でトレイトを実装する |
+| `inv_driver_sim`（`SimMotor`・`SimPmsm`） | 詳細：PC 用の模擬モータと仮想 PMSM | `impl HalInverter for SimMotor`・`impl HalVectorInverter for SimPmsm` でトレイトを実装する |
 | `inv_driver_stm32`（`Stm32Inverter`） | 詳細：実機の PWM と ADC | `impl HalInverter for Stm32Inverter` でトレイトを実装する |
 | `app_main`・`inv_firmware`（`main`） | 組み立て：どの実装を使うかを決める | `inv_app` と、`inv_driver_sim` または `inv_driver_stm32` |
 

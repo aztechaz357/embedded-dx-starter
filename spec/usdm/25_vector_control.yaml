@@ -149,11 +149,20 @@ requirements:
           ベクトル制御では vec_control_period_s の周期で計算し、CSV は 0.01 s ごとに 1 行出す。
           列は SPEC-SIM-003 の 5 列に speed_hz,id_a,iq_a を加え、voltage_v と current_a には電圧・電流ベクトルの大きさを出す
         params: [vec_control_period_s]
+      - id: SPEC-VEC-023
+        text: シミュレータの指令 torque <N·m> で、仮想 PMSM の負荷トルクを変える（SPEC-VEC-020）
+      - id: SPEC-VEC-022
+        text: ベクトル制御の標準シナリオでも、C 版と Rust 版の CSV がバイト単位で一致する（SPEC-SIM-004）
+        kind: constraint
+        verification:
+          - method: test
+            by: just parity（ベクトル制御のシナリオを加える）
+            targets: [c]
 
   - id: REQ-VEC-05
     text: ベクトル制御を、PC 上の仮想モータと組み合わせて閉ループで確かめられること
     reason: 実機のモータを用意する前に、電流・速度の応答と保護を確かめるため
-    status: planned
+    status: implemented
     since: 0.9.0
     specs:
       - id: SPEC-VEC-018
@@ -164,13 +173,7 @@ requirements:
       - id: SPEC-VEC-019
         text: ゲート遮断中は電流を 0 A とし、モータは摩擦と負荷で減速する（還流ダイオードを通る電流は扱わない）
       - id: SPEC-VEC-020
-        text: シミュレータの指令 torque <N·m> で負荷トルクを変える。負荷トルクは正の向きに回っている間だけ働く
+        text: 仮想 PMSM の負荷トルクは、正の向きに回っている間だけ回転を妨げる向きに働く（止まっているモータを逆向きに回さない）
       - id: SPEC-VEC-021
         text: 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる
-      - id: SPEC-VEC-022
-        text: ベクトル制御の標準シナリオでも、C 版と Rust 版の CSV がバイト単位で一致する（SPEC-SIM-004）
         kind: constraint
-        verification:
-          - method: test
-            by: just parity（ベクトル制御のシナリオを加える）
-            targets: [c]

@@ -32,3 +32,31 @@ pub trait HalInverter {
     /// Trace: SPEC-PROT-009
     fn poll_hw_trip(&mut self) -> bool;
 }
+
+/// ベクトル制御用のインバータのハードウェア抽象化インタフェース
+///
+/// 三相の電圧を相ごとに指令し、三相の電流と回転子の角度（位置センサ）を読む。
+/// ゲートの遮断とハードウェア遮断の確認は [`HalInverter`] と同じ意味とする。
+/// C 言語版の `HalVectorInverter` に相当し、値はベクトル制御の計算と同じ単精度（`f32`）で渡す。
+///
+/// Trace: SPEC-ARCH-001
+pub trait HalVectorInverter {
+    /// 三相の電圧指令を PWM に反映する（ゲートが遮断中なら再有効化する）
+    ///
+    /// * `vu_v`・`vv_v`・`vw_v` — U・V・W 相の電圧指令 \[V\]（中性点から見た相電圧）
+    fn set_phase_voltages(&mut self, vu_v: f32, vv_v: f32, vw_v: f32);
+
+    /// 三相の電流 \[A\] を `[U, V, W]` の順に計測する（モータに流れ込む向きを正とする）
+    fn read_phase_currents(&self) -> [f32; 3];
+
+    /// 回転子の機械角 \[rad\] を位置センサで計測する
+    ///
+    /// 0〜2π。U 相の巻線の向きと磁石の N 極の向きが一致したとき 0。
+    fn read_rotor_angle_rad(&self) -> f32;
+
+    /// ゲートを遮断し、出力を即座に停止する（[`HalInverter::gate_shutdown`] と同じ）
+    fn gate_shutdown(&mut self);
+
+    /// 前回の呼び出しの後に、ハードウェアがゲートを遮断したかを返し、その記録を消す（[`HalInverter::poll_hw_trip`] と同じ）
+    fn poll_hw_trip(&mut self) -> bool;
+}

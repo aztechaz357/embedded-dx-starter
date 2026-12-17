@@ -18,7 +18,7 @@
 - ミドルウェア層 `control_vf`
 - ミドルウェア層 `control_vec`（ベクトル制御の座標変換・電流制御・速度制御。作成中）
 - HAL 層 `hal_inverter`
-- ドライバ層 `sim_motor`（PC 用の模擬モータ）
+- ドライバ層 `sim_motor`（PC 用の模擬モータ）、`sim_pmsm`（ベクトル制御用の仮想 PMSM。作成中）
 - ドライバ層 `stm32_inverter`（実機 STM32G4。4.2 節）
 - エントリポイント `app_main/main.c`（PC 用）
 - ファームウェア `firmware/`（NUCLEO-G474RE 用のエントリポイントとボードの初期化。4.4 節）
@@ -39,8 +39,8 @@
 | REQ-VEC-01 | 三相の電流と電圧を、回転子に固定した d 軸・q 軸の量に変換し、元に戻せること | SPEC-VEC-001, SPEC-VEC-002, SPEC-VEC-003, SPEC-VEC-004 | ✅ 実装済 0.9.0 |
 | REQ-VEC-02 | d 軸・q 軸の電流を、それぞれの目標に追従させること | SPEC-VEC-005, SPEC-VEC-006, SPEC-VEC-007, SPEC-VEC-008 | ✅ 実装済 0.9.0 |
 | REQ-VEC-03 | 回転速度を運転指令の周波数に追従させること | SPEC-VEC-011, SPEC-VEC-013 | ✅ 実装済 0.9.0 |
-| REQ-VEC-04 | 制御方式を V/f 制御とベクトル制御から選べ、保護と状態遷移は同じものを使うこと | SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-012, SPEC-VEC-014, SPEC-VEC-015, SPEC-VEC-016, SPEC-VEC-017 | 📝 計画 0.9.0 |
-| REQ-VEC-05 | ベクトル制御を、PC 上の仮想モータと組み合わせて閉ループで確かめられること | SPEC-VEC-018, SPEC-VEC-019, SPEC-VEC-020, SPEC-VEC-021, SPEC-VEC-022 | 📝 計画 0.9.0 |
+| REQ-VEC-04 | 制御方式を V/f 制御とベクトル制御から選べ、保護と状態遷移は同じものを使うこと | SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-012, SPEC-VEC-014, SPEC-VEC-015, SPEC-VEC-016, SPEC-VEC-017, SPEC-VEC-023, SPEC-VEC-022 | 📝 計画 0.9.0 |
+| REQ-VEC-05 | ベクトル制御を、PC 上の仮想モータと組み合わせて閉ループで確かめられること | SPEC-VEC-018, SPEC-VEC-019, SPEC-VEC-020, SPEC-VEC-021 | ✅ 実装済 0.9.0 |
 | REQ-PROT-01 | 過電流からインバータとモータを保護すること | SPEC-PROT-001, SPEC-PROT-002, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-009, SPEC-PROT-010 | ✅ 実装済 0.1.0 |
 | REQ-PROT-02 | 異常停止の後、意図せず運転を再開しないこと | — | ✅ 実装済 0.1.0 |
 | 　REQ-PROT-02-01 | 異常停止の状態を維持すること | SPEC-PROT-006, SPEC-PROT-007 | ✅ 実装済 0.1.0 |
@@ -133,8 +133,8 @@ flowchart TB
 | 要素 | 役割 | 依存先 |
 |---|---|---|
 | `01_app`（`app_state`） | 上位：状態遷移と制御周期の方針 | 抽象 `HalInverter` だけを知る。ドライバのヘッダは include パスに無い |
-| `03_hal`（`HalInverter`） | 抽象：ハードウェアに求める操作（PWM 出力・電流読み出し・ゲート遮断） | なし |
-| `04_driver/sim`（`sim_motor`） | 詳細：PC 用の模擬モータ | 抽象 `HalInverter` を実装する（`sim_motor_as_hal`） |
+| `03_hal`（`HalInverter`） | 抽象：ハードウェアに求める操作（PWM 出力・電流読み出し・ゲート遮断）。ベクトル制御用には、三相の電圧と電流・回転子の角度を扱う `HalVectorInverter` を持つ | なし |
+| `04_driver/sim`（`sim_motor`・`sim_pmsm`） | 詳細：PC 用の模擬モータと仮想 PMSM | 抽象 `HalInverter` を実装する（`sim_motor_as_hal`）。仮想 PMSM は `HalVectorInverter` を実装する（`sim_pmsm_as_hal`） |
 | `04_driver/stm32`（`stm32_inverter`） | 詳細：実機の PWM と ADC | 抽象 `HalInverter` を実装する（`stm32_inverter_as_hal`） |
 | `app_main`（`main`） | 組み立て：どの実装を使うかを決める | アプリ層とドライバ層の両方 |
 

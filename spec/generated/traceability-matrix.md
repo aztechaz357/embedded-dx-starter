@@ -12,11 +12,11 @@
 
 | 実装 | 対象の仕様（実装済） | 実装へのトレースあり | 検証ありの仕様 | 未トレース |
 |---|---:|---:|---:|---:|
-| C 言語版 | 73 | 66 / 66 | 73 / 73 | ✅ 0 |
-| Rust 版 | 75 | 68 / 68 | 75 / 75 | ✅ 0 |
+| C 言語版 | 77 | 69 / 69 | 77 / 77 | ✅ 0 |
+| Rust 版 | 79 | 71 / 71 | 79 / 79 | ✅ 0 |
 | 波形表示ツール（Python） | 14 | 12 / 12 | 14 / 14 | ✅ 0 |
 
-計画中（未実装）の仕様: 12 件。
+計画中（未実装）の仕様: 9 件。
 
 ## 2. 縦のトレース（要求 → 仕様 → 実装 → 検証）
 
@@ -71,11 +71,12 @@
 | REQ-VEC-04 | **SPEC-VEC-015** シミュレータの起動オプション --control vf\|vector で制御方式を選ぶ。既定は vf とし、vf の出力は今までと同じにする | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
 | REQ-VEC-04 | **SPEC-VEC-016** ベクトル制御では、三相の電流のうち絶対値が最大のものを過電流の判定（SPEC-PROT-002・SPEC-PROT-010）に使う | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
 | REQ-VEC-04 | **SPEC-VEC-017** ベクトル制御では vec_control_period_s の周期で計算し、CSV は 0.01 s ごとに 1 行出す。 列は SPEC-SIM-003 の 5 列に speed_hz,id_a,iq_a を加え、voltage_v と current_a には電圧・電流ベクトルの大きさを出す | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-05 | **SPEC-VEC-018** 仮想 PMSM は dq 軸の電圧方程式と運動方程式を前進オイラー法で vec_control_period_s ごとに積分する。 三相の電圧指令を受け取り、三相の電流と機械角を返す | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-05 | **SPEC-VEC-019** ゲート遮断中は電流を 0 A とし、モータは摩擦と負荷で減速する（還流ダイオードを通る電流は扱わない） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-05 | **SPEC-VEC-020** シミュレータの指令 torque <N·m> で負荷トルクを変える。負荷トルクは正の向きに回っている間だけ働く | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-05 | **SPEC-VEC-021** 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-05 | **SPEC-VEC-022** ベクトル制御の標準シナリオでも、C 版と Rust 版の CSV がバイト単位で一致する（SPEC-SIM-004） | — | テスト | — | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-04 | **SPEC-VEC-023** シミュレータの指令 torque <N·m> で、仮想 PMSM の負荷トルクを変える（SPEC-VEC-020） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-04 | **SPEC-VEC-022** ベクトル制御の標準シナリオでも、C 版と Rust 版の CSV がバイト単位で一致する（SPEC-SIM-004） | — | テスト | — | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-05 | **SPEC-VEC-018** 仮想 PMSM は dq 軸の電圧方程式と運動方程式を前進オイラー法で vec_control_period_s ごとに積分する。 三相の電圧指令を受け取り、三相の電流と機械角を返す | [sim_pmsm_init](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_pmsm.h)<br>[sim_pmsm_step](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_pmsm.h)<br>[sim_pmsm_torque_nm](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_pmsm.h)<br>[sim_pmsm_as_hal](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_pmsm.h)<br>[pmsm_set_phase_voltages](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_pmsm.c)<br>[pmsm_read_phase_currents](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_pmsm.c)<br>[pmsm_read_rotor_angle_rad](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_pmsm.c) | [UT-PMSM-01](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp)<br>[UT-PMSM-02](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp)<br>[UT-PMSM-03](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp)<br>[UT-PMSM-04](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp) | [SimPmsm::new](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs)<br>[SimPmsm::torque_nm](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs)<br>[SimPmsm::step](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs)<br>[impl HalVectorInverter for SimPmsm](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | [UT-PMSM-01](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs)<br>[UT-PMSM-02](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs)<br>[UT-PMSM-03](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs)<br>[UT-PMSM-04](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | 対象外 | 対象外 | ✅ |
+| REQ-VEC-05 | **SPEC-VEC-019** ゲート遮断中は電流を 0 A とし、モータは摩擦と負荷で減速する（還流ダイオードを通る電流は扱わない） | [sim_pmsm_step](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_pmsm.h)<br>[pmsm_gate_shutdown](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_pmsm.c) | [UT-PMSM-06](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp) | [SimPmsm::step](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs)<br>[SimPmsm::gate_shutdown](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | [UT-PMSM-06](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | 対象外 | 対象外 | ✅ |
+| REQ-VEC-05 | **SPEC-VEC-020** 仮想 PMSM の負荷トルクは、正の向きに回っている間だけ回転を妨げる向きに働く（止まっているモータを逆向きに回さない） | [sim_pmsm_set_load_torque](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_pmsm.h)<br>[sim_pmsm_step](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_pmsm.h) | [UT-PMSM-06](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp)<br>[UT-PMSM-07](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp) | [SimPmsm::set_load_torque](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs)<br>[SimPmsm::step](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | [UT-PMSM-06](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs)<br>[UT-PMSM-07](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | 対象外 | 対象外 | ✅ |
+| REQ-VEC-05 | **SPEC-VEC-021** 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる | — | [UT-PMSM-05](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp) | — | [UT-PMSM-05](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | 対象外 | 対象外 | ✅ |
 
 ### PROT — 保護
 
@@ -96,7 +97,7 @@
 
 | 要求 | 仕様 | C 言語版 実装 | C 言語版 検証 | Rust 版 実装 | Rust 版 検証 | 波形表示ツール（Python） 実装 | 波形表示ツール（Python） 検証 | 判定 |
 |---|---|---|---|---|---|---|---|---|
-| REQ-ARCH-01 | **SPEC-ARCH-001** ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る | [HalInverter](../../embedded-inverter-blueprint-c/layers/03_hal/include/hal_inverter.h)<br>[sim_motor_as_hal](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | テスト | [HalInverter](../../embedded-inverter-blueprint-rs/crates/03_hal/src/lib.rs)<br>[impl HalInverter for SimMotor](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | テスト | 対象外 | 対象外 | ✅ |
+| REQ-ARCH-01 | **SPEC-ARCH-001** ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る | [HalInverter](../../embedded-inverter-blueprint-c/layers/03_hal/include/hal_inverter.h)<br>[HalVectorInverter](../../embedded-inverter-blueprint-c/layers/03_hal/include/hal_inverter.h)<br>[sim_motor_as_hal](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h)<br>[sim_pmsm_as_hal](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_pmsm.h) | テスト | [HalInverter](../../embedded-inverter-blueprint-rs/crates/03_hal/src/lib.rs)<br>[HalVectorInverter](../../embedded-inverter-blueprint-rs/crates/03_hal/src/lib.rs)<br>[impl HalInverter for SimMotor](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs)<br>[impl HalVectorInverter for SimPmsm](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | テスト | 対象外 | 対象外 | ✅ |
 | REQ-ARCH-02 | **SPEC-ARCH-002** 層の依存方向を app → middleware、app → hal、driver → hal に限り、違反はビルドエラーにする | [CMakeLists.txt](../../embedded-inverter-blueprint-c/CMakeLists.txt) | レビュー・確認 | [Cargo.toml](../../embedded-inverter-blueprint-rs/Cargo.toml) | レビュー・確認 | 対象外 | 対象外 | ✅ |
 | REQ-ARCH-02 | **SPEC-ARCH-003** 上位 3 層（app・middleware・hal）は OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std） | — | [check_layer_includes.cmake](../../embedded-inverter-blueprint-c/cmake/check_layer_includes.cmake) | [01_app (crate)](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[02_middleware (crate)](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[03_hal (crate)](../../embedded-inverter-blueprint-rs/crates/03_hal/src/lib.rs) | [just nostd](../../embedded-inverter-blueprint-rs/justfile) | 対象外 | 対象外 | ✅ |
 
@@ -222,11 +223,12 @@
 | SPEC-VEC-015 |  |  |  |  |  |  |  |  |
 | SPEC-VEC-016 |  |  |  |  |  |  |  |  |
 | SPEC-VEC-017 |  |  |  |  |  |  |  |  |
-| SPEC-VEC-018 |  |  |  |  |  |  |  |  |
-| SPEC-VEC-019 |  |  |  |  |  |  |  |  |
-| SPEC-VEC-020 |  |  |  |  |  |  |  |  |
-| SPEC-VEC-021 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-023 |  |  |  |  |  |  |  |  |
 | SPEC-VEC-022 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-018 |  |  |  | ●7 |  |  |  | ○4 |
+| SPEC-VEC-019 |  |  |  | ●2 |  |  |  | ○1 |
+| SPEC-VEC-020 |  |  |  | ●2 |  |  |  | ○2 |
+| SPEC-VEC-021 |  |  |  |  |  |  |  | ○1 |
 | SPEC-PROT-001 | ●1 |  |  |  |  |  |  | ○1 |
 | SPEC-PROT-002 |  | ●1 |  |  |  |  |  | ○7 |
 | SPEC-PROT-003 | ●2 |  |  |  |  |  |  | ○4 |
@@ -237,7 +239,7 @@
 | SPEC-PROT-006 | ●1 |  |  |  |  |  |  | ○1 |
 | SPEC-PROT-007 | ●1 |  |  |  |  |  |  | ○2 |
 | SPEC-PROT-008 | ●1 |  |  |  |  |  |  | ○5 |
-| SPEC-ARCH-001 |  |  | ●1 | ●1 |  |  |  |  |
+| SPEC-ARCH-001 |  |  | ●2 | ●2 |  |  |  |  |
 | SPEC-ARCH-002 |  |  |  |  |  | ●1 |  |  |
 | SPEC-ARCH-003 |  |  |  |  |  | ○1 |  |  |
 | SPEC-SIM-001 |  |  |  | ●3 |  |  |  | ○4 |
@@ -311,11 +313,12 @@
 | SPEC-VEC-015 |  |  |  |  |  |  |  |  |  |
 | SPEC-VEC-016 |  |  |  |  |  |  |  |  |  |
 | SPEC-VEC-017 |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-018 |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-019 |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-020 |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-021 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-023 |  |  |  |  |  |  |  |  |  |
 | SPEC-VEC-022 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-018 |  |  |  | ●4 ○4 |  |  |  |  |  |
+| SPEC-VEC-019 |  |  |  | ●2 ○1 |  |  |  |  |  |
+| SPEC-VEC-020 |  |  |  | ●2 ○2 |  |  |  |  |  |
+| SPEC-VEC-021 |  |  |  | ○1 |  |  |  |  |  |
 | SPEC-PROT-001 | ●1 ○1 |  |  |  |  |  |  |  |  |
 | SPEC-PROT-002 | ○2 | ●1 ○4 |  |  |  | ○2 |  |  |  |
 | SPEC-PROT-003 | ●2 ○3 |  |  |  |  | ○1 |  |  |  |
@@ -326,7 +329,7 @@
 | SPEC-PROT-006 | ●1 ○1 |  |  |  |  |  |  |  |  |
 | SPEC-PROT-007 | ●1 ○1 |  |  |  |  | ○1 |  |  |  |
 | SPEC-PROT-008 | ●1 ○4 |  |  |  |  |  |  |  |  |
-| SPEC-ARCH-001 |  |  | ●1 | ●1 |  |  |  |  |  |
+| SPEC-ARCH-001 |  |  | ●2 | ●2 |  |  |  |  |  |
 | SPEC-ARCH-002 | ●1 |  |  |  |  |  | ●1 |  |  |
 | SPEC-ARCH-003 | ●1 | ●1 | ●1 |  |  |  | ○1 |  |  |
 | SPEC-SIM-001 |  |  |  | ●2 ○2 |  | ○4 |  |  |  |
@@ -435,11 +438,21 @@
 | 02_middleware | [layers/02_middleware/include/control_vf.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | vf_is_overcurrent | 実装 | SPEC-PROT-002, SPEC-PROT-010 |
 | 02_middleware | [layers/02_middleware/include/control_vf.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | vf_get_freq_hz | 実装 | SPEC-CMD-007 |
 | 03_hal | [layers/03_hal/include/hal_inverter.h](../../embedded-inverter-blueprint-c/layers/03_hal/include/hal_inverter.h) | HalInverter | 実装 | SPEC-ARCH-001 |
+| 03_hal | [layers/03_hal/include/hal_inverter.h](../../embedded-inverter-blueprint-c/layers/03_hal/include/hal_inverter.h) | HalVectorInverter | 実装 | SPEC-ARCH-001 |
 | 04_driver | [layers/04_driver/sim/include/sim_motor.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | sim_motor_set_resistance | 実装 | SPEC-SIM-002 |
 | 04_driver | [layers/04_driver/sim/include/sim_motor.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | sim_motor_step | 実装 | SPEC-SIM-001 |
 | 04_driver | [layers/04_driver/sim/include/sim_motor.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_motor.h) | sim_motor_as_hal | 実装 | SPEC-ARCH-001 |
+| 04_driver | [layers/04_driver/sim/include/sim_pmsm.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_pmsm.h) | sim_pmsm_init | 実装 | SPEC-VEC-018 |
+| 04_driver | [layers/04_driver/sim/include/sim_pmsm.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_pmsm.h) | sim_pmsm_set_load_torque | 実装 | SPEC-VEC-020 |
+| 04_driver | [layers/04_driver/sim/include/sim_pmsm.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_pmsm.h) | sim_pmsm_step | 実装 | SPEC-VEC-018, SPEC-VEC-019, SPEC-VEC-020 |
+| 04_driver | [layers/04_driver/sim/include/sim_pmsm.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_pmsm.h) | sim_pmsm_torque_nm | 実装 | SPEC-VEC-018 |
+| 04_driver | [layers/04_driver/sim/include/sim_pmsm.h](../../embedded-inverter-blueprint-c/layers/04_driver/sim/include/sim_pmsm.h) | sim_pmsm_as_hal | 実装 | SPEC-ARCH-001, SPEC-VEC-018 |
 | 04_driver | [layers/04_driver/sim/src/sim_motor.c](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_motor.c) | sim_set_pwm_voltage | 実装 | SPEC-SIM-001 |
 | 04_driver | [layers/04_driver/sim/src/sim_motor.c](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_motor.c) | sim_gate_shutdown | 実装 | SPEC-SIM-001 |
+| 04_driver | [layers/04_driver/sim/src/sim_pmsm.c](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_pmsm.c) | pmsm_set_phase_voltages | 実装 | SPEC-VEC-018 |
+| 04_driver | [layers/04_driver/sim/src/sim_pmsm.c](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_pmsm.c) | pmsm_read_phase_currents | 実装 | SPEC-VEC-018 |
+| 04_driver | [layers/04_driver/sim/src/sim_pmsm.c](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_pmsm.c) | pmsm_read_rotor_angle_rad | 実装 | SPEC-VEC-018 |
+| 04_driver | [layers/04_driver/sim/src/sim_pmsm.c](../../embedded-inverter-blueprint-c/layers/04_driver/sim/src/sim_pmsm.c) | pmsm_gate_shutdown | 実装 | SPEC-VEC-019 |
 | 04_driver | [layers/04_driver/stm32/include/stm32_inverter.h](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_inverter.h) | stm32_inverter_init | 実装 | SPEC-HW-003, SPEC-HW-006, SPEC-HW-009, SPEC-HW-010 |
 | 04_driver | [layers/04_driver/stm32/include/stm32_inverter.h](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_inverter.h) | stm32_inverter_on_pwm_update | 実装 | SPEC-HW-002, SPEC-HW-003 |
 | 04_driver | [layers/04_driver/stm32/include/stm32_inverter.h](../../embedded-inverter-blueprint-c/layers/04_driver/stm32/include/stm32_inverter.h) | stm32_inverter_as_hal | 実装 | SPEC-HW-001 |
@@ -497,6 +510,13 @@
 | tests | [tests/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | UT-TASK-05 | 検証 | SPEC-TASK-002 |
 | tests | [tests/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | UT-TASK-06 | 検証 | SPEC-TASK-003, SPEC-TASK-004 |
 | tests | [tests/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/test_control_task.cpp) | UT-TASK-07 | 検証 | SPEC-TASK-003 |
+| tests | [tests/test_driver_sim_pmsm.cpp](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp) | UT-PMSM-01 | 検証 | SPEC-VEC-018 |
+| tests | [tests/test_driver_sim_pmsm.cpp](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp) | UT-PMSM-02 | 検証 | SPEC-VEC-018 |
+| tests | [tests/test_driver_sim_pmsm.cpp](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp) | UT-PMSM-03 | 検証 | SPEC-VEC-018 |
+| tests | [tests/test_driver_sim_pmsm.cpp](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp) | UT-PMSM-04 | 検証 | SPEC-VEC-018 |
+| tests | [tests/test_driver_sim_pmsm.cpp](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp) | UT-PMSM-05 | 検証 | SPEC-VEC-021 |
+| tests | [tests/test_driver_sim_pmsm.cpp](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp) | UT-PMSM-06 | 検証 | SPEC-VEC-019, SPEC-VEC-020 |
+| tests | [tests/test_driver_sim_pmsm.cpp](../../embedded-inverter-blueprint-c/tests/test_driver_sim_pmsm.cpp) | UT-PMSM-07 | 検証 | SPEC-VEC-020 |
 | tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-01 | 検証 | SPEC-VEC-004 |
 | tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-02 | 検証 | SPEC-VEC-004 |
 | tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-03 | 検証 | SPEC-VEC-004 |
@@ -686,6 +706,7 @@
 | 03_hal | [crates/03_hal/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/03_hal/src/lib.rs) | 03_hal (crate) | 実装 | SPEC-ARCH-003 |
 | 03_hal | [crates/03_hal/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/03_hal/src/lib.rs) | HalInverter | 実装 | SPEC-ARCH-001 |
 | 03_hal | [crates/03_hal/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/03_hal/src/lib.rs) | poll_hw_trip | 実装 | SPEC-PROT-009 |
+| 03_hal | [crates/03_hal/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/03_hal/src/lib.rs) | HalVectorInverter | 実装 | SPEC-ARCH-001 |
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | SimMotor::set_resistance | 実装 | SPEC-SIM-002 |
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | SimMotor::step | 実装 | SPEC-SIM-001 |
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | impl HalInverter for SimMotor | 実装 | SPEC-ARCH-001 |
@@ -693,6 +714,19 @@
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | UT-DRV-01 | 検証 | SPEC-SIM-001 |
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | UT-DRV-02 | 検証 | SPEC-SIM-001 |
 | 04_driver_sim | [crates/04_driver_sim/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/lib.rs) | UT-DRV-03 | 検証 | SPEC-SIM-002 |
+| 04_driver_sim | [crates/04_driver_sim/src/pmsm.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | SimPmsm::new | 実装 | SPEC-VEC-018 |
+| 04_driver_sim | [crates/04_driver_sim/src/pmsm.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | SimPmsm::set_load_torque | 実装 | SPEC-VEC-020 |
+| 04_driver_sim | [crates/04_driver_sim/src/pmsm.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | SimPmsm::torque_nm | 実装 | SPEC-VEC-018 |
+| 04_driver_sim | [crates/04_driver_sim/src/pmsm.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | SimPmsm::step | 実装 | SPEC-VEC-018, SPEC-VEC-019, SPEC-VEC-020 |
+| 04_driver_sim | [crates/04_driver_sim/src/pmsm.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | impl HalVectorInverter for SimPmsm | 実装 | SPEC-ARCH-001, SPEC-VEC-018 |
+| 04_driver_sim | [crates/04_driver_sim/src/pmsm.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | SimPmsm::gate_shutdown | 実装 | SPEC-VEC-019 |
+| 04_driver_sim | [crates/04_driver_sim/src/pmsm.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | UT-PMSM-01 | 検証 | SPEC-VEC-018 |
+| 04_driver_sim | [crates/04_driver_sim/src/pmsm.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | UT-PMSM-02 | 検証 | SPEC-VEC-018 |
+| 04_driver_sim | [crates/04_driver_sim/src/pmsm.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | UT-PMSM-03 | 検証 | SPEC-VEC-018 |
+| 04_driver_sim | [crates/04_driver_sim/src/pmsm.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | UT-PMSM-04 | 検証 | SPEC-VEC-018 |
+| 04_driver_sim | [crates/04_driver_sim/src/pmsm.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | UT-PMSM-05 | 検証 | SPEC-VEC-021 |
+| 04_driver_sim | [crates/04_driver_sim/src/pmsm.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | UT-PMSM-06 | 検証 | SPEC-VEC-019, SPEC-VEC-020 |
+| 04_driver_sim | [crates/04_driver_sim/src/pmsm.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_sim/src/pmsm.rs) | UT-PMSM-07 | 検証 | SPEC-VEC-020 |
 | 04_driver_stm32 | [crates/04_driver_stm32/Cargo.toml](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/Cargo.toml) | Cargo.toml | 実装 | SPEC-HW-001 |
 | 04_driver_stm32 | [crates/04_driver_stm32/src/calc.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/calc.rs) | duty | 実装 | SPEC-HW-002, SPEC-HW-005 |
 | 04_driver_stm32 | [crates/04_driver_stm32/src/calc.rs](../../embedded-inverter-blueprint-rs/crates/04_driver_stm32/src/calc.rs) | peak_current | 実装 | SPEC-HW-007 |
