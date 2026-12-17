@@ -30,6 +30,7 @@ flowchart LR
     subgraph UT["単体テスト（#[test]）"]
         U1["inv_middleware<br/>20 件"]
         U8["inv_middleware::vector<br/>ベクトル制御 16 件"]
+        U9["inv_driver_sim::pmsm<br/>仮想 PMSM 7 件"]
         U2["inv_app<br/>20 件（FakeHal）"]
         U7["inv_app::control_task<br/>割り込みと共有 7 件"]
         U3["inv_driver_sim<br/>3 件"]
@@ -441,11 +442,29 @@ C 言語版の `test_middleware_vec` と同じケースである。期待値は 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-VEC:end -->
 
+### 5.13 ドライバ層 仮想 PMSM `inv_driver_sim::pmsm::tests`（7 件）
+
+C 言語版の `test_driver_sim_pmsm` と同じケースで、仮想 PMSM の式を確かめる（C 言語版の 5.12 節を参照）。
+
+<!-- usdm:test-cases:rs:UT-PMSM:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| UT-PMSM-01 | `init_starts_at_rest`<br>初期化すると停止・電流 0 A・機械角 0 rad・ゲート遮断になる | 1. `SimPmsm::new` の直後に、HAL で三相の電流と機械角を読む | ・三相の電流 0 A、機械角 0 rad、発生トルク 0 N·m、ゲート遮断<br>・ハードウェアの遮断はない（`poll_hw_trip` = `false`） | SPEC-VEC-018 |
+| UT-PMSM-02 | `voltage_input_uses_rotor_frame`<br>三相の電圧を、回転子の角度に合わせて dq 軸の電圧として受け取る | 前提: 停止中（ω = 0）、電流 0 A、機械角 π/4 rad<br>1. U 相 0 V・V 相 5√3 V・W 相 −5√3 V（d 軸 10 V・q 軸 0 V に当たる）を与え、1 ステップ進める | ・d 軸電流 = 10 V × 100 µs ÷ 5 mH = 0.2 A、q 軸電流 = 0 A（誤差 1e-5 A 以内） | SPEC-VEC-018 |
+| UT-PMSM-03 | `phase_currents_follow_rotor_angle`<br>dq 軸の電流を、回転子の角度に合わせて三相の電流として返す | 前提: d 軸電流 0 A、q 軸電流 2 A、機械角 π/4 rad<br>1. HAL で三相の電流と機械角を読む | ・U 相 −2 A、V 相 1 A、W 相 1 A（誤差 1e-5 A 以内。q 軸は d 軸より電気角で π/2 進む）<br>・機械角 π/4 rad | SPEC-VEC-018 |
+| UT-PMSM-04 | `angle_wraps_and_tracks_speed`<br>機械角は速度で進み、0〜2π に収まる | 前提: ゲート遮断（電流 0 A）、負荷 0 N·m<br>1. 機械角 6.275 rad・速度 100 rad/s で 1 ステップ進める<br>2. 機械角 0.005 rad・速度 −100 rad/s で 1 ステップ進める | ・手順 1: 機械角 = 6.275 + 0.01 − 2π ≒ 0.0018 rad。速度は摩擦の分だけ小さくなる（100 − 100 µs × 0.1 ÷ 0.005 = 99.998 rad/s）<br>・手順 2: 機械角 = 0.005 − 0.01 + 2π ≒ 6.2782 rad | SPEC-VEC-018 |
+| UT-PMSM-05 | `steady_state_matches_theory`<br>定常状態の電流・トルク・速度が、モータの式から計算した値と一致する | 前提: 停止中から始める<br>1. 負荷を 1 N·m にし、毎ステップ、今の機械角で上の dq 軸の電圧を三相に直して与え、2 s 進める | ・速度 = 50π rad/s（誤差 0.1% 以内）<br>・q 軸電流 = 1.9285 A（誤差 2e-3 A 以内）、d 軸電流 = 0 A（誤差 5e-3 A 以内）<br>・発生トルク = 負荷 ＋ 摩擦 = 1 + B ω（誤差 1e-3 N·m 以内）<br>・三相の電流から求めた振幅 √(2/3 × (iu² + iv² + iw²)) = q 軸電流（誤差 2e-3 A 以内）単精度の速度（約 157 rad/s）は、1 ステップの増分が 1.5e-5 rad/s（最小の刻みの半分）より小さいと変わらなくなる。このため速度は理論値の 0.01% 手前で止まり、q 軸の電圧方程式を通して d 軸電流に約 0.002 A の差が残る。 | SPEC-VEC-021 |
+| UT-PMSM-06 | `gate_off_zero_current_and_coasts`<br>ゲートを遮断すると電流は 0 A になり、摩擦と負荷で減速して止まる | 前提: 速度 100 rad/s、d 軸電流 1 A、q 軸電流 2 A、負荷 1 N·m、ゲート有効<br>1. HAL で `gate_shutdown` を呼び、1 ステップ進める<br>2. 続けて 1 s 進める | ・手順 1: d 軸・q 軸電流 0 A、三相の電流 0 A、発生トルク 0 N·m、ゲート遮断<br>・手順 1: 速度 = 100 − 100 µs × (B × 100 + 1) ÷ J = 99.978 rad/s（誤差 1e-4 以内）<br>・手順 2: 途中の速度は −0.022 rad/s（負荷が 1 ステップだけ逆向きに効いた分）を下回らず、最後は 0.022 rad/s 以下 | SPEC-VEC-019<br>SPEC-VEC-020 |
+| UT-PMSM-07 | `load_acts_only_while_forward`<br>負荷トルクは正の向きに回っている間だけ働く | 前提: ゲート遮断（電流 0 A）<br>1. 停止中に負荷を 1 N·m にして、1000 ステップ進める<br>2. 速度 10 rad/s で負荷 0 N·m と 2 N·m のときに 1 ステップずつ進め、速度の減り方を比べる | ・手順 1: 速度 0 rad/s、機械角 0 rad のまま<br>・手順 2: 負荷 2 N·m のほうが 100 µs × 2 ÷ J = 0.04 rad/s だけ多く減る（誤差 1e-5 以内） | SPEC-VEC-020 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:rs:UT-PMSM:end -->
+
 ## 6. 合格基準
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | 111 件（単体: middleware 15 ＋ ベクトル制御 16 ＋ 性質ベース 6 ＋ app 20 ＋ 割り込みとの共有 7 ＋ driver 3 ＋ 実機ドライバ 15 ＋ 起動オプション 9 ＋ 指令 8、標準シナリオ 6、実時間モード・指令 6）がすべて成功 | ✅ 111/111 |
+| テスト結果 | 118 件（単体: middleware 15 ＋ ベクトル制御 16 ＋ 性質ベース 6 ＋ app 20 ＋ 割り込みとの共有 7 ＋ driver 3 ＋ 仮想 PMSM 7 ＋ 実機ドライバ 15 ＋ 起動オプション 9 ＋ 指令 8、標準シナリオ 6、実時間モード・指令 6）がすべて成功 | ✅ 118/118 |
 | ファームウェア | 仮想評価ボードのテスト 15 件がすべて成功（実機は未確認） | ✅ 15/15 |
 | カバレッジ（inv_app ＋ inv_middleware ＋ inv_driver_stm32、cargo-llvm-cov） | リージョン・関数・行すべて 100%（行が届かなければ `just cov` が失敗） | ✅ リージョン 1955/1955、関数 188/188、行 1384/1384 |
 | 分岐カバレッジ（inv_app ＋ inv_middleware ＋ inv_driver_stm32、nightly の cargo-llvm-cov） | 100%（CI の `rust-branch-cov` ジョブで、届かなければ失敗） | ✅ 136/136 |
@@ -499,11 +518,12 @@ C 言語版の `test_middleware_vec` と同じケースである。期待値は 
 | REQ-VEC-04 | SPEC-VEC-015 シミュレータの起動オプション --control vf\|vector で制御方式を選ぶ。既定は vf とし、vf の出力は今までと同じにする | ❌ | ❌ | 📝 |
 | REQ-VEC-04 | SPEC-VEC-016 ベクトル制御では、三相の電流のうち絶対値が最大のものを過電流の判定（SPEC-PROT-002・SPEC-PROT-010）に使う | ❌ | ❌ | 📝 |
 | REQ-VEC-04 | SPEC-VEC-017 ベクトル制御では vec_control_period_s の周期で計算し、CSV は 0.01 s ごとに 1 行出す。 列は SPEC-SIM-003 の 5 列に speed_hz,id_a,iq_a を加え、voltage_v と current_a には電圧・電流ベクトルの大きさを出す | ❌ | ❌ | 📝 |
-| REQ-VEC-05 | SPEC-VEC-018 仮想 PMSM は dq 軸の電圧方程式と運動方程式を前進オイラー法で vec_control_period_s ごとに積分する。 三相の電圧指令を受け取り、三相の電流と機械角を返す | ❌ | ❌ | 📝 |
-| REQ-VEC-05 | SPEC-VEC-019 ゲート遮断中は電流を 0 A とし、モータは摩擦と負荷で減速する（還流ダイオードを通る電流は扱わない） | ❌ | ❌ | 📝 |
-| REQ-VEC-05 | SPEC-VEC-020 シミュレータの指令 torque <N·m> で負荷トルクを変える。負荷トルクは正の向きに回っている間だけ働く | ❌ | ❌ | 📝 |
-| REQ-VEC-05 | SPEC-VEC-021 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる | ❌ | ❌ | 📝 |
-| REQ-VEC-05 | SPEC-VEC-022 ベクトル制御の標準シナリオでも、C 版と Rust 版の CSV がバイト単位で一致する（SPEC-SIM-004） | — | ❌ | 📝 |
+| REQ-VEC-04 | SPEC-VEC-023 シミュレータの指令 torque <N·m> で、仮想 PMSM の負荷トルクを変える（SPEC-VEC-020） | ❌ | ❌ | 📝 |
+| REQ-VEC-04 | SPEC-VEC-022 ベクトル制御の標準シナリオでも、C 版と Rust 版の CSV がバイト単位で一致する（SPEC-SIM-004） | — | ❌ | 📝 |
+| REQ-VEC-05 | SPEC-VEC-018 仮想 PMSM は dq 軸の電圧方程式と運動方程式を前進オイラー法で vec_control_period_s ごとに積分する。 三相の電圧指令を受け取り、三相の電流と機械角を返す | `SimPmsm::new`, `SimPmsm::step`, `SimPmsm::torque_nm`, `impl HalVectorInverter for SimPmsm` | UT-PMSM-01, UT-PMSM-02, UT-PMSM-03, UT-PMSM-04 | ✅ |
+| REQ-VEC-05 | SPEC-VEC-019 ゲート遮断中は電流を 0 A とし、モータは摩擦と負荷で減速する（還流ダイオードを通る電流は扱わない） | `SimPmsm::gate_shutdown`, `SimPmsm::step` | UT-PMSM-06 | ✅ |
+| REQ-VEC-05 | SPEC-VEC-020 仮想 PMSM の負荷トルクは、正の向きに回っている間だけ回転を妨げる向きに働く（止まっているモータを逆向きに回さない） | `SimPmsm::set_load_torque`, `SimPmsm::step` | UT-PMSM-06, UT-PMSM-07 | ✅ |
+| REQ-VEC-05 | SPEC-VEC-021 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる | — | UT-PMSM-05 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-001 出力電流を制御周期ごとに（状態によらず）計測する | `InverterApp::tick` | UT-APP-05 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-002 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | `is_overcurrent` | ST-04, ST-05, UT-APP-09, UT-APP-11, UT-MW-12, UT-MW-13, UT-MW-14, UT-PBT-06 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流を検出した制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `InverterApp::shutdown_output`, `InverterApp::tick` | ST-05, UT-APP-08, UT-APP-09, UT-APP-10 | ✅ |
@@ -514,7 +534,7 @@ C 言語版の `test_middleware_vec` と同じケースである。期待値は 
 | REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `InverterApp::start` | UT-APP-12 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `InverterApp::tick` | ST-06, UT-APP-12 | ✅ |
 | REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `InverterApp::reset_fault` | UT-APP-13, UT-APP-14, UT-APP-16, UT-APP-20 | ✅ |
-| REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る | `HalInverter`, `impl HalInverter for SimMotor` | テスト | ✅ |
+| REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る | `HalInverter`, `HalVectorInverter`, `impl HalInverter for SimMotor`, `impl HalVectorInverter for SimPmsm` | テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-002 層の依存方向を app → middleware、app → hal、driver → hal に限り、違反はビルドエラーにする | `Cargo.toml` | レビュー・確認 | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-003 上位 3 層（app・middleware・hal）は OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std） | `01_app (crate)`, `02_middleware (crate)`, `03_hal (crate)` | just nostd | ✅ |
 | REQ-SIM-01 | SPEC-SIM-001 模擬モータを RL 一次遅れ回路とし、i ← i + dt × (V − R·i) / L で積分する。ゲート遮断中は V = 0 とする | `SimMotor::gate_shutdown`, `SimMotor::step` | ST-02, ST-03, ST-04, ST-06, UT-DRV-01, UT-DRV-02 | ✅ |

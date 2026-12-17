@@ -97,11 +97,12 @@
 | **SPEC-VEC-015** | シミュレータの起動オプション --control vf\|vector で制御方式を選ぶ。既定は vf とし、vf の出力は今までと同じにする | REQ-VEC-04 | — | 機能 | C 言語版・Rust 版 | — | 📝 計画 0.9.0 |
 | **SPEC-VEC-016** | ベクトル制御では、三相の電流のうち絶対値が最大のものを過電流の判定（SPEC-PROT-002・SPEC-PROT-010）に使う | REQ-VEC-04 | — | 機能 | C 言語版・Rust 版 | — | 📝 計画 0.9.0 |
 | **SPEC-VEC-017** | ベクトル制御では vec_control_period_s の周期で計算し、CSV は 0.01 s ごとに 1 行出す。 列は SPEC-SIM-003 の 5 列に speed_hz,id_a,iq_a を加え、voltage_v と current_a には電圧・電流ベクトルの大きさを出す | REQ-VEC-04 | `vec_control_period_s` | 機能 | C 言語版・Rust 版 | — | 📝 計画 0.9.0 |
-| **SPEC-VEC-018** | 仮想 PMSM は dq 軸の電圧方程式と運動方程式を前進オイラー法で vec_control_period_s ごとに積分する。 三相の電圧指令を受け取り、三相の電流と機械角を返す | REQ-VEC-05 | `pmsm_r_ohm`<br>`pmsm_l_h`<br>`pmsm_flux_wb`<br>`pmsm_inertia_kgm2`<br>`pmsm_friction_nms`<br>`pmsm_pole_pairs` | 機能 | C 言語版・Rust 版 | — | 📝 計画 0.9.0 |
-| **SPEC-VEC-019** | ゲート遮断中は電流を 0 A とし、モータは摩擦と負荷で減速する（還流ダイオードを通る電流は扱わない） | REQ-VEC-05 | — | 機能 | C 言語版・Rust 版 | — | 📝 計画 0.9.0 |
-| **SPEC-VEC-020** | シミュレータの指令 torque <N·m> で負荷トルクを変える。負荷トルクは正の向きに回っている間だけ働く | REQ-VEC-05 | — | 機能 | C 言語版・Rust 版 | — | 📝 計画 0.9.0 |
-| **SPEC-VEC-021** | 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる | REQ-VEC-05 | — | 機能 | C 言語版・Rust 版 | — | 📝 計画 0.9.0 |
-| **SPEC-VEC-022** | ベクトル制御の標準シナリオでも、C 版と Rust 版の CSV がバイト単位で一致する（SPEC-SIM-004） | REQ-VEC-05 | — | 制約 | C 言語版・Rust 版 | テスト（C 言語版）: just parity（ベクトル制御のシナリオを加える） | 📝 計画 0.9.0 |
+| **SPEC-VEC-023** | シミュレータの指令 torque <N·m> で、仮想 PMSM の負荷トルクを変える（SPEC-VEC-020） | REQ-VEC-04 | — | 機能 | C 言語版・Rust 版 | — | 📝 計画 0.9.0 |
+| **SPEC-VEC-022** | ベクトル制御の標準シナリオでも、C 版と Rust 版の CSV がバイト単位で一致する（SPEC-SIM-004） | REQ-VEC-04 | — | 制約 | C 言語版・Rust 版 | テスト（C 言語版）: just parity（ベクトル制御のシナリオを加える） | 📝 計画 0.9.0 |
+| **SPEC-VEC-018** | 仮想 PMSM は dq 軸の電圧方程式と運動方程式を前進オイラー法で vec_control_period_s ごとに積分する。 三相の電圧指令を受け取り、三相の電流と機械角を返す | REQ-VEC-05 | `pmsm_r_ohm`<br>`pmsm_l_h`<br>`pmsm_flux_wb`<br>`pmsm_inertia_kgm2`<br>`pmsm_friction_nms`<br>`pmsm_pole_pairs` | 機能 | C 言語版・Rust 版 | C 言語版: テスト 4 件<br>Rust 版: テスト 4 件 | ✅ 実装済 0.9.0 |
+| **SPEC-VEC-019** | ゲート遮断中は電流を 0 A とし、モータは摩擦と負荷で減速する（還流ダイオードを通る電流は扱わない） | REQ-VEC-05 | — | 機能 | C 言語版・Rust 版 | C 言語版: テスト 1 件<br>Rust 版: テスト 1 件 | ✅ 実装済 0.9.0 |
+| **SPEC-VEC-020** | 仮想 PMSM の負荷トルクは、正の向きに回っている間だけ回転を妨げる向きに働く（止まっているモータを逆向きに回さない） | REQ-VEC-05 | — | 機能 | C 言語版・Rust 版 | C 言語版: テスト 2 件<br>Rust 版: テスト 2 件 | ✅ 実装済 0.9.0 |
+| **SPEC-VEC-021** | 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる | REQ-VEC-05 | — | 制約 | C 言語版・Rust 版 | C 言語版: テスト 1 件<br>Rust 版: テスト 1 件 | ✅ 実装済 0.9.0 |
 
 ## PROT — 保護（共通）
 

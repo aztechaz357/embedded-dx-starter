@@ -60,6 +60,57 @@ typedef struct HalInverter {
     void *ctx;
 } HalInverter;
 
+/**
+ * @brief ベクトル制御用のインバータ HAL（関数ポインタテーブル + コンテキスト）
+ *
+ * 三相の電圧を相ごとに指令し、三相の電流と回転子の角度（位置センサ）を読む。
+ * ゲートの遮断とハードウェア遮断の確認は HalInverter と同じ意味とする。
+ * 各関数の第1引数には必ず @ref HalVectorInverter::ctx が渡される。
+ * @trace SPEC-ARCH-001
+ */
+typedef struct HalVectorInverter {
+    /**
+     * @brief 三相の電圧指令を PWM に反映する（ゲートが遮断中なら再有効化する）
+     * @param ctx  ドライバ固有コンテキスト
+     * @param vu_v U 相の電圧指令 [V]（中性点から見た相電圧）
+     * @param vv_v V 相の電圧指令 [V]
+     * @param vw_v W 相の電圧指令 [V]
+     */
+    void (*set_phase_voltages)(void *ctx, float vu_v, float vv_v, float vw_v);
+
+    /**
+     * @brief 三相の電流を計測する（モータに流れ込む向きを正とする）
+     * @param ctx       ドライバ固有コンテキスト
+     * @param[out] iu_a U 相の電流 [A]
+     * @param[out] iv_a V 相の電流 [A]
+     * @param[out] iw_a W 相の電流 [A]
+     */
+    void (*read_phase_currents)(void *ctx, float *iu_a, float *iv_a, float *iw_a);
+
+    /**
+     * @brief 回転子の機械角を位置センサで計測する
+     * @param ctx ドライバ固有コンテキスト
+     * @return 機械角 [rad]（0〜2π。U 相の巻線の向きと磁石の N 極の向きが一致したとき 0）
+     */
+    float (*read_rotor_angle_rad)(void *ctx);
+
+    /**
+     * @brief ゲートを遮断し、出力を即座に停止する（HalInverter::gate_shutdown と同じ）
+     * @param ctx ドライバ固有コンテキスト
+     */
+    void (*gate_shutdown)(void *ctx);
+
+    /**
+     * @brief ハードウェアがゲートを遮断したか確かめ、記録を消す（HalInverter::poll_hw_trip と同じ）
+     * @param ctx ドライバ固有コンテキスト
+     * @return 前に呼んでから遮断が働いていれば true
+     */
+    bool (*poll_hw_trip)(void *ctx);
+
+    /** @brief ドライバ固有コンテキスト（各関数に渡される） */
+    void *ctx;
+} HalVectorInverter;
+
 #ifdef __cplusplus
 }
 #endif

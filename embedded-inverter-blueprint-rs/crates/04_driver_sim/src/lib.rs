@@ -1,7 +1,13 @@
-//! # inv_driver_sim — \[ドライバ層\] PC 用模擬モータ（RL 一次遅れ回路）
+//! # inv_driver_sim — \[ドライバ層\] PC 用模擬モータ
 //!
-//! 回路方程式 `V = R i + L di/dt` を前進オイラー法で積分する。
-//! [`inv_hal::HalInverter`] を実装し、`app_main` から [`inv_app`](../inv_app/index.html) に注入される。
+//! - [`SimMotor`]: RL 一次遅れ回路。回路方程式 `V = R i + L di/dt` を前進オイラー法で積分する（V/f 制御用）。
+//!   [`inv_hal::HalInverter`] を実装する。
+//! - [`pmsm::SimPmsm`]: 仮想 PMSM。dq 軸の電圧方程式と運動方程式を積分する（ベクトル制御用）。
+//!   [`inv_hal::HalVectorInverter`] を実装する。
+//!
+//! どちらも `app_main` から [`inv_app`](../inv_app/index.html) に注入される。
+
+pub mod pmsm;
 
 use inv_hal::HalInverter;
 

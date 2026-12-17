@@ -89,11 +89,15 @@ enable_coverage(layer_app)
 
 # ---- [ドライバ層] PC 用模擬モータ（hal のみ参照可） --------------------------
 add_library(layer_driver_sim STATIC
-    layers/04_driver/sim/src/sim_motor.c)
+    layers/04_driver/sim/src/sim_motor.c
+    layers/04_driver/sim/src/sim_pmsm.c)
 target_include_directories(layer_driver_sim PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/layers/04_driver/sim/include)
 target_link_libraries(layer_driver_sim PUBLIC layer_hal)
 target_compile_options(layer_driver_sim PRIVATE ${LAYER_WARNINGS})
+if(NOT WIN32)
+    target_link_libraries(layer_driver_sim PUBLIC m)  # sinf / cosf（仮想 PMSM）
+endif()
 
 # ---- [ドライバ層] 実機 STM32G4（hal のみ参照可） ------------------------------
 # PC のテストでもビルドする（レジスタをメモリ上の構造体に差し替えて確かめる）。
@@ -203,6 +207,11 @@ if(BUILD_TESTING)
     add_executable(test_middleware_vec tests/test_middleware_vec.cpp)
     target_link_libraries(test_middleware_vec PRIVATE layer_middleware GTest::gtest_main)
     gtest_discover_tests(test_middleware_vec DISCOVERY_MODE PRE_TEST)
+
+    # ドライバ層（仮想 PMSM）のテストは driver だけをリンク
+    add_executable(test_driver_sim_pmsm tests/test_driver_sim_pmsm.cpp)
+    target_link_libraries(test_driver_sim_pmsm PRIVATE layer_driver_sim GTest::gtest_main)
+    gtest_discover_tests(test_driver_sim_pmsm DISCOVERY_MODE PRE_TEST)
 
     # App 層のテストは Fake HAL を注入（driver はリンクしない）
     add_executable(test_app_state tests/test_app_state.cpp)
