@@ -47,6 +47,7 @@
 #![cfg_attr(not(test), no_std)]
 
 pub mod control_task;
+pub mod vector;
 
 use inv_hal::HalInverter;
 use inv_middleware::{calc_voltage, is_overcurrent, ControlVf};

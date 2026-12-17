@@ -8,7 +8,8 @@
 //! | `run <Hz>`  | 目標周波数を指定して運転（FAULT 中は無視）              |
 //! | `stop`      | 減速して停止                                            |
 //! | `reset`     | FAULT をリセットして STOP へ（FAULT 以外は何もしない）  |
-//! | `load <Ω>`  | シミュレーションの負荷抵抗を変える（`sim_inv` だけ）    |
+//! | `load <Ω>`  | シミュレーションの負荷抵抗を変える（`sim_inv` の V/f 制御だけ） |
+//! | `torque <N·m>` | 仮想 PMSM の負荷トルクを変える（`sim_inv` のベクトル制御だけ） |
 //! | `quit`      | シミュレーションを終える（`sim_inv` だけ）              |
 //!
 //! 前後の空白と行末の CR は無視する。空の行は指令なしとして読み飛ばす。
@@ -22,6 +23,8 @@ pub const MAX_FREQ_HZ: f64 = 400.0;
 pub const MIN_LOAD_OHM: f64 = 0.1;
 /// `load` で指定できる最大の抵抗 \[Ω\]
 pub const MAX_LOAD_OHM: f64 = 1000.0;
+/// `torque` で指定できる最大の負荷トルク \[N·m\]
+pub const MAX_TORQUE_NM: f64 = 10.0;
 /// 1 行の最大の長さ \[byte\]（これ以上の長さの行は形式違い。C 言語版の `SIM_CMD_LINE` と同じ）
 pub const MAX_LINE: usize = 128;
 
@@ -38,6 +41,8 @@ pub enum Command {
     Load(f64),
     /// 終了
     Quit,
+    /// 負荷トルクの変更（トルク \[N·m\]）
+    Torque(f64),
 }
 
 /// 指令として読めない理由（`Display` で説明文になる）
@@ -55,6 +60,10 @@ pub enum CommandError<'a> {
     RunRange(&'a str),
     /// `load` の抵抗が範囲の外
     LoadRange(&'a str),
+    /// `torque` の値が 1 つの数でない（書かれていた値）
+    TorqueValue(Option<&'a str>),
+    /// `torque` のトルクが範囲の外
+    TorqueRange(&'a str),
     /// 値のいらない指令に値がある（指令の名前）
     UnexpectedValue(&'a str),
     /// 知らない指令
@@ -76,6 +85,10 @@ impl fmt::Display for CommandError<'_> {
                 write!(f, "run の周波数は 0 より大きく 400 Hz 以下です: {arg}")
             }
             Self::LoadRange(arg) => write!(f, "load の抵抗は 0.1〜1000 Ω です: {arg}"),
+            Self::TorqueValue(arg) => {
+                value(f, "torque にはトルク [N·m] を 1 つ指定してください", arg)
+            }
+            Self::TorqueRange(arg) => write!(f, "torque のトルクは 0〜10 N·m です: {arg}"),
             Self::UnexpectedValue(name) => write!(f, "この指令に値はいりません: {name}"),
             Self::Unknown(name) => write!(f, "不明な指令: {name}"),
         }
@@ -85,12 +98,12 @@ impl fmt::Display for CommandError<'_> {
 /// 1 行を指令として読む（空の行は `None`）
 ///
 /// `run` の周波数は 0 より大きく [`MAX_FREQ_HZ`] 以下、`load` の抵抗は [`MIN_LOAD_OHM`] 以上
-/// [`MAX_LOAD_OHM`] 以下の有限の数とする。
+/// [`MAX_LOAD_OHM`] 以下、`torque` のトルクは 0 以上 [`MAX_TORQUE_NM`] 以下の有限の数とする。
 ///
 /// # Errors
 /// 形式が違うとき、理由を返す。
 ///
-/// Trace: SPEC-SIM-007, SPEC-SIM-008, SPEC-FW-002
+/// Trace: SPEC-SIM-007, SPEC-SIM-008, SPEC-FW-002, SPEC-VEC-023
 pub fn parse_command(line: &str) -> Result<Option<Command>, CommandError<'_>> {
     if line.len() >= MAX_LINE {
         return Err(CommandError::TooLong);
@@ -116,6 +129,11 @@ pub fn parse_command(line: &str) -> Result<Option<Command>, CommandError<'_>> {
             Some((_, ohm)) if (MIN_LOAD_OHM..=MAX_LOAD_OHM).contains(&ohm) => Command::Load(ohm),
             Some((text, _)) => return Err(CommandError::LoadRange(text)),
             None => return Err(CommandError::LoadValue(arg)),
+        },
+        "torque" => match number {
+            Some((_, nm)) if (0.0..=MAX_TORQUE_NM).contains(&nm) => Command::Torque(nm),
+            Some((text, _)) => return Err(CommandError::TorqueRange(text)),
+            None => return Err(CommandError::TorqueValue(arg)),
         },
         "stop" | "reset" | "quit" if arg.is_some() => {
             return Err(CommandError::UnexpectedValue(name));
@@ -176,7 +194,7 @@ impl Default for LineBuffer {
 
 #[cfg(test)]
 mod tests {
-    //! 指令の解析（UT-SCMD-01〜03、C 言語版 `tests/test_sim_command.cpp` と同じケース）と、
+    //! 指令の解析（UT-SCMD-01〜03・09、C 言語版 `tests/test_sim_command.cpp` と同じケース）と、
     //! 行の組み立て（UT-SCMD-08）の単体テスト
 
     use super::*;
@@ -303,5 +321,31 @@ mod tests {
                 Ok("reset".to_owned()),
             ]
         );
+    }
+
+    /// UT-SCMD-09 torque で負荷トルクを指定し、範囲の外と値なしは拒否する
+    ///
+    /// - **目的**: ベクトル制御の仮想 PMSM に負荷をかける指令を読めることと、範囲の境界を確認する。
+    /// - **技法**: 境界値分析（0 N·m・10 N·m・その外）と同値分割（値なし・数でない値・値が 2 つ）
+    /// - **手順**:
+    ///   1. "torque 1.5"、"torque 0"、"torque 10" を解析する
+    ///   2. "torque -0.1"、"torque 10.1"、"torque"、"torque abc"、"torque 1 2" を解析する
+    /// - **期待値**:
+    ///   - 手順 1: `Torque(1.5)`・`Torque(0.0)`・`Torque(10.0)`
+    ///   - 手順 2: エラー。範囲の外は理由に "0〜10 N·m"、ほかは "torque には" を含む
+    /// - **Verifies**: SPEC-VEC-023
+    #[test]
+    fn parses_torque_within_range() {
+        assert_eq!(cmd("torque 1.5"), Command::Torque(1.5));
+        assert_eq!(cmd("torque 0"), Command::Torque(0.0));
+        assert_eq!(cmd("torque 10"), Command::Torque(10.0));
+        for bad in ["torque -0.1", "torque 10.1"] {
+            let why = parse_command(bad).unwrap_err().to_string();
+            assert!(why.contains("0〜10 N·m"), "{bad}: {why}");
+        }
+        for bad in ["torque", "torque abc", "torque 1 2"] {
+            let why = parse_command(bad).unwrap_err().to_string();
+            assert!(why.contains("torque には"), "{bad}: {why}");
+        }
     }
 }

@@ -8,28 +8,69 @@
  *
  * 出力: `time_s,state,freq_hz,voltage_v,current_a` の CSV（標準出力）
  *
+ * `--control vector` では、仮想 PMSM をベクトル制御で動かす（制御は 100 µs ごと、CSV は 10 ms ごと）:
+ * - t = 0.1 s : 50 Hz（電気角の周波数）の運転指令（速度の目標を 50 Hz/s で上げる）
+ * - t = 1.5 s : 負荷トルクを 1 N·m にする → 速度が一度下がり、速度制御で 50 Hz に戻る
+ *
+ * このときの CSV は `time_s,state,freq_hz,voltage_v,current_a,speed_hz,id_a,iq_a`
+ * （freq_hz は速度の目標、voltage_v と current_a は電圧・電流ベクトルの大きさ）。
+ *
  * 起動オプション（sim_options.h）:
  * - なし: 一気に計算して出力する（Rust 版と CSV がバイト単位で一致する）
  * - `--realtime [--duration <秒>]`: 制御周期ごとに実時間に合わせて 1 行ずつ出力する
  * - `--commands <ファイル>`: 上のシナリオの代わりに、時刻付きの指令ファイルを使う
  * - `--manual`: 実時間モードでシナリオを使わない
+ * - `--control vf|vector`: 制御方式（既定は vf。vf の出力は今までと同じ）
  *
  * 実時間モードでは、標準入力から指令（sim_command.h）を受け付け、次の制御周期の始めに反映する。
  */
 #include <stdio.h>
 
 #include "app_state.h"
+#include "app_vec.h"
 #include "sim_clock.h"
 #include "sim_command.h"
+#include "sim_command_vec.h"
 #include "sim_input.h"
 #include "sim_motor.h"
 #include "sim_options.h"
+#include "sim_pmsm.h"
 
 /** @brief 標準シナリオ（0.1 s で 50 Hz 運転、1.5 s で負荷抵抗を 5 Ω に急減） */
 static SimTimedCommand g_scenario[] = {
     {10, {SIM_CMD_RUN, 50.0}},
     {150, {SIM_CMD_LOAD, 5.0}},
 };
+
+/** @brief ベクトル制御の標準シナリオ（0.1 s で 50 Hz 運転、1.5 s で負荷トルクを 1 N·m に） */
+static SimTimedCommand g_vec_scenario[] = {
+    {10, {SIM_CMD_RUN, 50.0}},
+    {150, {SIM_CMD_TORQUE, 1.0}},
+};
+
+/** @brief 制御方式ごとの、指令を反映する先 */
+typedef struct {
+    SimControl control;  /**< 制御方式 */
+    AppContext *app;     /**< V/f 制御のソフト（SIM_CONTROL_VF のとき） */
+    SimMotor *motor;     /**< RL 一次遅れの模擬モータ（SIM_CONTROL_VF のとき） */
+    VecAppContext *vapp; /**< ベクトル制御のソフト（SIM_CONTROL_VECTOR のとき） */
+    SimPmsm *pmsm;       /**< 仮想 PMSM（SIM_CONTROL_VECTOR のとき） */
+} SimTarget;
+
+/**
+ * @brief 指令 1 つを、選んだ制御方式のソフトとモータに反映する
+ * @param cmd    指令
+ * @param target 反映する先
+ * @trace SPEC-SIM-007 SPEC-VEC-023
+ */
+static void apply_one(const SimCommand *cmd, const SimTarget *target)
+{
+    if (target->control == SIM_CONTROL_VECTOR) {
+        sim_command_apply_vec(cmd, target->vapp, target->pmsm);
+    } else {
+        sim_command_apply(cmd, target->app, target->motor);
+    }
+}
 
 /**
  * @brief 使うシナリオを決める（標準シナリオ・指令ファイル・なし）
@@ -49,6 +90,11 @@ static bool load_scenario(const SimOptions *opt, SimScript *script)
     if (opt->manual) {
         script->items = NULL;
         script->count = 0U;
+        return true;
+    }
+    if ((opt->commands_path == NULL) && (opt->control == SIM_CONTROL_VECTOR)) {
+        script->items = g_vec_scenario;
+        script->count = sizeof g_vec_scenario / sizeof g_vec_scenario[0];
         return true;
     }
     if (opt->commands_path == NULL) {
@@ -74,13 +120,11 @@ static bool load_scenario(const SimOptions *opt, SimScript *script)
  * @param script   シナリオ
  * @param step     今の制御周期の番号
  * @param use_stdin true: 標準入力から届いた指令も反映する
- * @param app      アプリケーションコンテキスト
- * @param motor    モータのシミュレーション
+ * @param target   指令を反映する先
  * @return true: 続ける / false: quit を受け取った
  * @trace SPEC-SIM-007
  */
-static bool apply_commands(SimScript *script, long step, bool use_stdin, AppContext *app,
-                           SimMotor *motor)
+static bool apply_commands(SimScript *script, long step, bool use_stdin, const SimTarget *target)
 {
     const SimCommand *cmd;
     char line[SIM_INPUT_LINE];
@@ -89,7 +133,7 @@ static bool apply_commands(SimScript *script, long step, bool use_stdin, AppCont
         if (cmd->kind == SIM_CMD_QUIT) {
             return false;
         }
-        sim_command_apply(cmd, app, motor);
+        apply_one(cmd, target);
     }
     while (use_stdin && sim_input_poll(line, sizeof line)) {
         SimCommand in;
@@ -99,7 +143,7 @@ static bool apply_commands(SimScript *script, long step, bool use_stdin, AppCont
             if (in.kind == SIM_CMD_QUIT) {
                 return false;
             }
-            sim_command_apply(&in, app, motor);
+            apply_one(&in, target);
             break;
         case SIM_CMD_PARSE_ERROR:
             (void)fprintf(stderr, "sim_inv: 指令を無視しました（%s）\n", err);
@@ -113,6 +157,35 @@ static bool apply_commands(SimScript *script, long step, bool use_stdin, AppCont
 }
 
 /**
+ * @brief ベクトル制御で 1 行分（10 ms）を計算し、最初の制御周期の後に CSV の 1 行を出す
+ *
+ * 100 µs の制御周期を SIM_VEC_SUBSTEPS 回くり返す。各周期は、制御（vec_app_tick）→ 仮想 PMSM を 1 ステップ進める の順。
+ * 行の値は、V/f 制御と同じく、その時刻の制御周期を計算した直後の値とする。
+ *
+ * @param t      行の時刻 [s]
+ * @param vapp   ベクトル制御のソフト
+ * @param pmsm   仮想 PMSM
+ * @trace SPEC-VEC-010 SPEC-VEC-017 SPEC-VEC-018
+ */
+static void run_vector_row(float t, VecAppContext *vapp, SimPmsm *pmsm)
+{
+    const float vdt = (float)SIM_VEC_DT_S;
+    int j;
+
+    for (j = 0; j < SIM_VEC_SUBSTEPS; ++j) {
+        vec_app_tick(vapp, vdt);
+        if (j == 0) {
+            const VecDq i = vec_app_get_current_dq(vapp);
+            printf("%.2f,%s,%.2f,%.2f,%.3f,%.2f,%.3f,%.3f\n", t,
+                   app_state_name(vec_app_get_state(vapp)), vec_app_get_freq_hz(vapp),
+                   vec_app_get_voltage_v(vapp), vec_app_get_current_a(vapp),
+                   vec_app_get_speed_hz(vapp), i.d, i.q);
+        }
+        sim_pmsm_step(pmsm, vdt);
+    }
+}
+
+/**
  * @brief シナリオを実行し、CSV を標準出力に出す
  *
  * 実時間モードでは、k 番目の周期を開始時刻 + k × 制御周期まで待ってから計算し、行ごとに flush する。
@@ -121,7 +194,7 @@ static bool apply_commands(SimScript *script, long step, bool use_stdin, AppCont
  * @param argc 引数の数
  * @param argv 引数（sim_options.h を参照）
  * @return 0: 正常終了 / 2: 不正なオプション・読めない指令ファイル
- * @trace SPEC-SIM-002 SPEC-SIM-003 SPEC-SIM-005 SPEC-SIM-006 SPEC-SIM-007
+ * @trace SPEC-SIM-002 SPEC-SIM-003 SPEC-SIM-005 SPEC-SIM-006 SPEC-SIM-007 SPEC-VEC-015 SPEC-VEC-017
  */
 int main(int argc, char *argv[])
 {
@@ -131,6 +204,25 @@ int main(int argc, char *argv[])
         .accel_rate_hz_s = 50.0f,
         .oc_threshold_a = 15.0f,
     };
+    const VecConfig vec_cfg = {
+        .current_kp = 6.0f,
+        .current_ki = 600.0f,
+        .speed_kp = 0.8f,
+        .speed_ki = 5.0f,
+        .iq_max_a = 10.0f,
+        .max_voltage_v = 200.0f,
+        .l_h = 0.005f,
+        .flux_wb = 0.2f,
+        .pole_pairs = 2.0f,
+    };
+    const SimPmsmConfig pmsm_cfg = {
+        .r_ohm = 0.5f,
+        .l_h = 0.005f,
+        .flux_wb = 0.2f,
+        .inertia_kgm2 = 0.005f,
+        .friction_nms = 0.001f,
+        .pole_pairs = 2.0f,
+    };
     const float dt = (float)SIM_DT_S;
     SimOptions opt;
     char err[160];
@@ -139,6 +231,10 @@ int main(int argc, char *argv[])
     bool use_stdin = false;
     HalInverter hal;
     AppContext app;
+    SimPmsm pmsm;
+    HalVectorInverter vhal;
+    VecAppContext vapp;
+    SimTarget target;
     long last_step;
     long k;
     double t0 = 0.0;
@@ -163,31 +259,49 @@ int main(int argc, char *argv[])
     sim_motor_init(&motor, 20.0f, 0.5f);
     hal = sim_motor_as_hal(&motor);
     app_init(&app, &hal, &cfg);
+    sim_pmsm_init(&pmsm, &pmsm_cfg);
+    vhal = sim_pmsm_as_hal(&pmsm);
+    vec_app_init(&vapp, &vhal, &cfg, &vec_cfg);
+    target.control = opt.control;
+    target.app = &app;
+    target.motor = &motor;
+    target.vapp = &vapp;
+    target.pmsm = &pmsm;
 
     if (opt.realtime) {
         use_stdin = sim_input_begin();
         sim_clock_begin();
         t0 = sim_clock_now_s();
     }
-    printf("time_s,state,freq_hz,voltage_v,current_a\n");
+    if (opt.control == SIM_CONTROL_VECTOR) {
+        printf("time_s,state,freq_hz,voltage_v,current_a,speed_hz,id_a,iq_a\n");
+    } else {
+        printf("time_s,state,freq_hz,voltage_v,current_a\n");
+    }
     for (k = 0; last_step == SIM_UNLIMITED_STEPS || k <= last_step; ++k) {
         const float t = (float)k * dt;
 
         if (opt.realtime) {
             sim_clock_sleep_until(t0 + (double)k * SIM_DT_S);
         }
-        if (!apply_commands(&script, k, use_stdin, &app, &motor)) {
+        if (!apply_commands(&script, k, use_stdin, &target)) {
             break; /* quit */
         }
 
-        app_tick(&app, dt);
-        printf("%.2f,%s,%.2f,%.2f,%.3f\n", t, app_state_name(app_get_state(&app)),
-               app_get_freq_hz(&app), app_get_voltage_v(&app), app_get_current_a(&app));
+        if (opt.control == SIM_CONTROL_VECTOR) {
+            run_vector_row(t, &vapp, &pmsm);
+        } else {
+            app_tick(&app, dt);
+            printf("%.2f,%s,%.2f,%.2f,%.3f\n", t, app_state_name(app_get_state(&app)),
+                   app_get_freq_hz(&app), app_get_voltage_v(&app), app_get_current_a(&app));
+        }
         if (opt.realtime && (fflush(stdout) == EOF || ferror(stdout))) {
             break; /* 出力先が閉じられた */
         }
 
-        sim_motor_step(&motor, dt);
+        if (opt.control != SIM_CONTROL_VECTOR) {
+            sim_motor_step(&motor, dt);
+        }
     }
     if (opt.realtime) {
         sim_clock_end();

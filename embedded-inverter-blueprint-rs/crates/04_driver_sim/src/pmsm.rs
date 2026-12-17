@@ -82,6 +82,11 @@ impl SimPmsm {
         self.load_nm = load_nm;
     }
 
+    /// 負荷トルク \[N·m\]
+    pub const fn load_nm(&self) -> f32 {
+        self.load_nm
+    }
+
     /// 発生トルク `1.5 p ψ iq` \[N·m\]
     ///
     /// Trace: SPEC-VEC-018

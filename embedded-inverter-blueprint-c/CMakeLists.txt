@@ -80,6 +80,7 @@ enable_coverage(layer_middleware)
 # ---- [アプリ層] middleware + hal のみ参照可（driver は参照不可） -----------
 add_library(layer_app STATIC
     layers/01_app/src/app_state.c
+    layers/01_app/src/app_vec.c
     layers/01_app/src/control_task.c)
 target_include_directories(layer_app PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/layers/01_app/include)
@@ -162,7 +163,8 @@ endif()
 
 # ---- 実行ファイル：DI とシミュレーション実行のみ ----------------------------
 # 起動オプションと指令の解析（テストからも使うのでライブラリにする）
-add_library(sim_options STATIC app_main/sim_options.c app_main/sim_command.c)
+add_library(sim_options STATIC app_main/sim_options.c app_main/sim_command.c
+            app_main/sim_command_vec.c)
 target_include_directories(sim_options PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app_main)
 target_link_libraries(sim_options PUBLIC layer_app layer_driver_sim)  # 指令を App と Driver に反映する
 target_compile_options(sim_options PRIVATE ${LAYER_WARNINGS})
@@ -217,6 +219,9 @@ if(BUILD_TESTING)
     add_executable(test_app_state tests/test_app_state.cpp)
     target_link_libraries(test_app_state PRIVATE layer_app GTest::gtest_main)
     gtest_discover_tests(test_app_state DISCOVERY_MODE PRE_TEST)
+    add_executable(test_app_vec tests/test_app_vec.cpp)
+    target_link_libraries(test_app_vec PRIVATE layer_app GTest::gtest_main)
+    gtest_discover_tests(test_app_vec DISCOVERY_MODE PRE_TEST)
 
     # 制御周期の割り込み処理と共有データの保護（割り込みをスレッドで代用するテストを含む）
     add_executable(test_control_task tests/test_control_task.cpp)
@@ -240,6 +245,14 @@ if(BUILD_TESTING)
                                SIM_EXPECTED_CSV="${CMAKE_CURRENT_SOURCE_DIR}/../spec/expected/standard-scenario.csv")
     add_dependencies(test_sim_scenario sim_inv)
     gtest_discover_tests(test_sim_scenario DISCOVERY_MODE PRE_TEST)
+
+    # ベクトル制御のシミュレーションテスト：sim_inv --control vector の CSV をモータの式と比べる
+    add_executable(test_sim_vector tests/test_sim_vector.cpp)
+    target_link_libraries(test_sim_vector PRIVATE GTest::gtest_main)
+    target_compile_definitions(test_sim_vector PRIVATE SIM_INV_PATH="$<TARGET_FILE:sim_inv>"
+                               SIM_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
+    add_dependencies(test_sim_vector sim_inv)
+    gtest_discover_tests(test_sim_vector DISCOVERY_MODE PRE_TEST)
 
     # 実時間モードと指令のシステムテスト（ビルドした sim_inv を別プロセスで起動する）
     add_executable(test_sim_realtime tests/test_sim_realtime.cpp)

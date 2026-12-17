@@ -129,7 +129,7 @@ requirements:
     description: >-
       app 層が、計測・座標変換・速度制御・電流制御（REQ-VEC-01〜03）を制御周期ごとにつなぎ、
       運転指令・停止・保護は V/f 制御と同じ状態遷移で扱う。
-    status: planned
+    status: implemented
     since: 0.9.0
     specs:
       - id: SPEC-VEC-009

@@ -5,16 +5,35 @@
 //! - `--duration <秒>`: 実行時間。実時間モードの 0 は止められるまで続ける
 //! - `--commands <ファイル>`: 標準シナリオの代わりに、時刻付きの指令ファイル（[`crate::command`]）を使う
 //! - `--manual`: 実時間モードで標準シナリオを使わず、標準入力の指令だけで動かす
+//! - `--control vf|vector`: 制御方式（既定は vf。vector は仮想 PMSM をベクトル制御で動かす）
 
 /// 制御周期 \[s\]
 pub const SIM_DT_S: f64 = 0.01;
 /// 既定の実行時間 \[s\]（標準シナリオの長さ）
 pub const SIM_DEFAULT_DURATION_S: f64 = 2.5;
+/// ベクトル制御で CSV の 1 行（10 ms）あたりに計算する回数
+pub const SIM_VEC_SUBSTEPS: usize = 100;
+/// ベクトル制御の制御周期 \[s\]（100 µs。C 言語版の `(float)(SIM_DT_S / SIM_VEC_SUBSTEPS)` と同じ値）
+pub const SIM_VEC_DT_S: f32 = 1e-4;
+
+/// 制御方式
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Control {
+    /// V/f 制御（RL 一次遅れの模擬モータ）
+    #[default]
+    Vf,
+    /// ベクトル制御（仮想 PMSM）
+    Vector,
+}
 
 /// 使い方
 pub const USAGE: &str =
-    "usage: sim_inv [--realtime [--manual]] [--commands <ファイル>] [--duration <秒>]
+    "usage: sim_inv [--control vf|vector] [--realtime [--manual]] [--commands <ファイル>]
+               [--duration <秒>]
   (なし)          標準シナリオ（0〜2.5 s）を一気に計算して CSV を標準出力に出す
+  --control vf|vector
+                  制御方式（既定 vf）。vector は仮想 PMSM をベクトル制御（100 µs ごと）で動かし、
+                  CSV に speed_hz,id_a,iq_a を加える
   --realtime      制御周期（10 ms）ごとに実時間に合わせて 1 行ずつ出力する
   --duration <秒> 実行時間（既定 2.5。実時間モードの 0 は止められるまで続ける）
   --manual        実時間モードで標準シナリオを使わない（標準入力の指令だけで動かす）
@@ -22,7 +41,8 @@ pub const USAGE: &str =
                   標準シナリオの代わりに、時刻付きの指令（例: 0.10 run 50）を使う
   -h, --help      この使い方を表示する
 実時間モードでは、標準入力から 1 行 1 指令を受け付ける:
-  run <Hz> / stop / reset / load <Ω> / quit（次の制御周期の始めに反映する）
+  run <Hz> / stop / reset / load <Ω> / torque <N·m> / quit（次の制御周期の始めに反映する）
+  load は vf、torque は vector のときだけ効く
 ";
 
 /// 起動オプション
@@ -36,6 +56,8 @@ pub struct SimOptions {
     pub commands_path: Option<String>,
     /// true: 標準シナリオを使わない（`--manual`、実時間モードのみ）
     pub manual: bool,
+    /// 制御方式（`--control`。既定は [`Control::Vf`]）
+    pub control: Control,
 }
 
 impl Default for SimOptions {
@@ -45,6 +67,7 @@ impl Default for SimOptions {
             duration_s: SIM_DEFAULT_DURATION_S,
             commands_path: None,
             manual: false,
+            control: Control::Vf,
         }
     }
 }
@@ -88,11 +111,12 @@ fn parse_duration(text: &str) -> Option<f64> {
 /// `--duration` は `--realtime` か `--commands` と一緒にだけ使える（オプションなしの出力を変えないため）。
 /// `--commands` も `--commands <ファイル>` と `--commands=<ファイル>` のどちらでも書ける。
 /// `--manual` は `--realtime` と一緒にだけ使え、`--commands` とは一緒に使えない。
+/// `--control` も `--control vector` と `--control=vector` のどちらでも書ける。
 ///
 /// # Errors
 /// 不正なオプションのとき、理由を返す。
 ///
-/// Trace: SPEC-SIM-005, SPEC-SIM-006, SPEC-SIM-007, SPEC-SIM-008
+/// Trace: SPEC-SIM-005, SPEC-SIM-006, SPEC-SIM-007, SPEC-SIM-008, SPEC-VEC-015
 pub fn parse<I, S>(args: I) -> Result<Parsed, String>
 where
     I: IntoIterator<Item = S>,
@@ -120,6 +144,13 @@ where
                 }
                 _ => return Err("--commands にファイルがありません".to_owned()),
             },
+            "--control" => match it.next() {
+                Some(v) => {
+                    opt.control = parse_control(v.as_ref())?;
+                    continue;
+                }
+                None => return Err("--control に制御方式（vf か vector）がありません".to_owned()),
+            },
             "--duration" => match it.next() {
                 Some(v) => v.as_ref().to_owned(),
                 None => return Err("--duration に秒数がありません".to_owned()),
@@ -130,6 +161,10 @@ where
                         return Err("--commands にファイルがありません".to_owned());
                     }
                     opt.commands_path = Some(path.to_owned());
+                    continue;
+                }
+                if let Some(name) = a.strip_prefix("--control=") {
+                    opt.control = parse_control(name)?;
                     continue;
                 }
                 match a.strip_prefix("--duration=") {
@@ -154,9 +189,21 @@ where
     Ok(Parsed::Run(opt))
 }
 
+/// 制御方式の名前を読む
+///
+/// # Errors
+/// `vf`・`vector` 以外のとき、理由を返す。
+fn parse_control(name: &str) -> Result<Control, String> {
+    match name {
+        "vf" => Ok(Control::Vf),
+        "vector" => Ok(Control::Vector),
+        _ => Err(format!("--control は vf か vector です: {name}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    //! `sim_inv` の起動オプション解析の単体テスト（UT-OPT-01〜09、C 言語版 `tests/test_sim_options.cpp` と同じケース）
+    //! `sim_inv` の起動オプション解析の単体テスト（UT-OPT-01〜10、C 言語版 `tests/test_sim_options.cpp` と同じケース）
 
     use super::*;
 
@@ -346,5 +393,34 @@ mod tests {
         assert!(parse(["--manual"]).is_err());
         let e = parse(["--realtime", "--manual", "--commands", "cmds.txt"]).unwrap_err();
         assert!(e.contains("--manual"));
+    }
+
+    /// UT-OPT-10 `--control` で制御方式を選び、既定は V/f 制御
+    ///
+    /// - **目的**: オプションを書かなければ今までどおり V/f 制御で動き、2 つの書き方でベクトル制御を選べることを確認する。
+    /// - **技法**: 同値分割（なし / vf / vector / 不明な名前 / 値なし）
+    /// - **手順**:
+    ///   1. オプションなし、`--control vf`、`--control vector`、`--control=vector` で解析する
+    ///   2. `--control vector` に `--realtime` を加えて解析する
+    ///   3. `--control dq`、`--control`（値なし）で解析する
+    /// - **期待値**:
+    ///   - 手順 1: 制御方式は vf、vf、vector、vector
+    ///   - 手順 2: vector で実時間モード
+    ///   - 手順 3: エラー。理由に "--control" を含む
+    /// - **Verifies**: SPEC-VEC-015
+    #[test]
+    fn selects_control_mode() {
+        assert_eq!(run(&[]).control, Control::Vf);
+        assert_eq!(run(&["--control", "vf"]).control, Control::Vf);
+        assert_eq!(run(&["--control", "vector"]).control, Control::Vector);
+        assert_eq!(run(&["--control=vector"]).control, Control::Vector);
+        let o = run(&["--control", "vector", "--realtime"]);
+        assert_eq!(o.control, Control::Vector);
+        assert!(o.realtime);
+
+        for bad in [&["--control", "dq"][..], &["--control"][..]] {
+            let why = parse(bad).unwrap_err();
+            assert!(why.contains("--control"), "{bad:?}: {why}");
+        }
     }
 }

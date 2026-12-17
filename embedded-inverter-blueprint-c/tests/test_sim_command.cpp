@@ -1,6 +1,6 @@
 /**
  * @file test_sim_command.cpp
- * @brief sim_inv への指令（sim_command）の単体テスト（UT-SCMD-01〜07）
+ * @brief sim_inv への指令（sim_command）の単体テスト（UT-SCMD-01〜07・09・10。UT-SCMD-08 は Rust 版だけ）
  *
  * @par テスト対象
  * app_main/sim_command.h の sim_command_parse / sim_command_apply / sim_script_load / sim_script_next。
@@ -20,6 +20,7 @@
 #include <string>
 
 #include "sim_command.h"
+#include "sim_command_vec.h"
 #include "sim_options.h"
 
 namespace {
@@ -304,6 +305,112 @@ TEST(SimCommandTest, EmptyScriptHasNoCommands)
     EXPECT_EQ(s.count, 0U);
     EXPECT_EQ(sim_script_next(&s, 0), nullptr);
     sim_script_free(&s);
+}
+
+/**
+ * @test UT-SCMD-09 torque で負荷トルクを指定し、範囲の外と値なしは拒否する
+ * @par 目的
+ * ベクトル制御の仮想 PMSM に負荷をかける指令を読めることと、範囲の境界を確認する。
+ * @verifies SPEC-VEC-023
+ * @par 技法
+ * 境界値分析（0 N·m・10 N·m・その外）と同値分割（値なし・数でない値・値が 2 つ）
+ * @par 手順
+ * -# "torque 1.5"、"torque 0"、"torque 10" を解析する
+ * -# "torque -0.1"、"torque 10.1"、"torque"、"torque abc"、"torque 1 2" を解析する
+ * @par 期待値
+ * - 手順 1: SIM_CMD_PARSE_OK、種類 SIM_CMD_TORQUE、値 1.5・0・10
+ * - 手順 2: SIM_CMD_PARSE_ERROR。範囲の外は理由に "0〜10 N·m"、ほかは "torque には" を含む
+ */
+TEST(SimCommandTest, ParsesTorqueWithinRange)
+{
+    SimCommand c{};
+    ASSERT_EQ(Parse("torque 1.5", &c), SIM_CMD_PARSE_OK);
+    EXPECT_EQ(c.kind, SIM_CMD_TORQUE);
+    EXPECT_DOUBLE_EQ(c.value, 1.5);
+    ASSERT_EQ(Parse("torque 0", &c), SIM_CMD_PARSE_OK);
+    EXPECT_DOUBLE_EQ(c.value, 0.0);
+    ASSERT_EQ(Parse("torque 10", &c), SIM_CMD_PARSE_OK);
+    EXPECT_DOUBLE_EQ(c.value, 10.0);
+
+    std::string why;
+    for (const char *line : {"torque -0.1", "torque 10.1"}) {
+        EXPECT_EQ(Parse(line, &c, &why), SIM_CMD_PARSE_ERROR) << line;
+        EXPECT_NE(why.find("0〜10 N·m"), std::string::npos) << line;
+    }
+    for (const char *line : {"torque", "torque abc", "torque 1 2"}) {
+        EXPECT_EQ(Parse(line, &c, &why), SIM_CMD_PARSE_ERROR) << line;
+        EXPECT_NE(why.find("torque には"), std::string::npos) << line;
+    }
+}
+
+/**
+ * @test UT-SCMD-10 ベクトル制御では指令を app_vec と仮想 PMSM に反映し、load は無視する
+ * @par 目的
+ * 制御方式ごとに、指令が正しい相手に届くことと、そのモータにない量を変える指令を無視することを確認する。
+ * @verifies SPEC-SIM-007, SPEC-VEC-023
+ * @par 技法
+ * 状態遷移（STOP → RUN → FAULT → STOP）と同値分割（使える指令 / 無視する指令）
+ * @par 前提
+ * 本物の App 層（app_vec）に仮想 PMSM を DI でつなぐ（sim_inv --control vector と同じ構成）。
+ * 比べるために、V/f 制御の App 層と模擬モータ（20 Ω）も用意する
+ * @par 手順
+ * -# run 20、torque 1.5 をベクトル制御に反映して 1 周期進める
+ * -# load 1 をベクトル制御に、torque 3 を V/f 制御に反映する
+ * -# ハードウェア遮断の代わりに過電流を起こす電流を仮想 PMSM に入れて 1 周期進め、reset を反映する
+ * -# run 30、続けて stop、quit を反映する
+ * @par 期待値
+ * - 手順 1: RUN、仮想 PMSM の負荷トルク 1.5 N·m
+ * - 手順 2: 仮想 PMSM の負荷トルクは 1.5 N·m のまま、模擬モータの抵抗は 20 Ω のまま
+ * - 手順 3: FAULT の後、STOP
+ * - 手順 4: 運転指令が取り消され（run_cmd が false）、状態は STOP のまま
+ */
+TEST(SimCommandTest, AppliesCommandsToVectorAppAndPmsm)
+{
+    const VfConfig cfg = {4.0f, 200.0f, 50.0f, 15.0f};
+    const VecConfig vcfg = {6.0f, 600.0f, 0.8f, 5.0f, 10.0f, 200.0f, 0.005f, 0.2f, 2.0f};
+    const SimPmsmConfig pcfg = {0.5f, 0.005f, 0.2f, 0.005f, 0.001f, 2.0f};
+    SimPmsm pmsm;
+    sim_pmsm_init(&pmsm, &pcfg);
+    const HalVectorInverter vhal = sim_pmsm_as_hal(&pmsm);
+    VecAppContext vapp;
+    vec_app_init(&vapp, &vhal, &cfg, &vcfg);
+    SimMotor motor;
+    sim_motor_init(&motor, 20.0f, 0.5f);
+    const HalInverter hal = sim_motor_as_hal(&motor);
+    AppContext app;
+    app_init(&app, &hal, &cfg);
+
+    SimCommand c{SIM_CMD_RUN, 20.0};
+    sim_command_apply_vec(&c, &vapp, &pmsm);
+    c = {SIM_CMD_TORQUE, 1.5};
+    sim_command_apply_vec(&c, &vapp, &pmsm);
+    vec_app_tick(&vapp, 1e-4f);
+    EXPECT_EQ(vec_app_get_state(&vapp), INV_STATE_RUN);
+    EXPECT_FLOAT_EQ(pmsm.load_nm, 1.5f);
+
+    c = {SIM_CMD_LOAD, 1.0};
+    sim_command_apply_vec(&c, &vapp, &pmsm);
+    EXPECT_FLOAT_EQ(pmsm.load_nm, 1.5f);
+    c = {SIM_CMD_TORQUE, 3.0};
+    sim_command_apply(&c, &app, &motor);
+    EXPECT_FLOAT_EQ(motor.r_ohm, 20.0f);
+
+    pmsm.iq_a = 20.0f;
+    vec_app_tick(&vapp, 1e-4f);
+    EXPECT_EQ(vec_app_get_state(&vapp), INV_STATE_FAULT);
+    c = {SIM_CMD_RESET, 0.0};
+    sim_command_apply_vec(&c, &vapp, &pmsm);
+    EXPECT_EQ(vec_app_get_state(&vapp), INV_STATE_STOP);
+
+    c = {SIM_CMD_RUN, 30.0};
+    sim_command_apply_vec(&c, &vapp, &pmsm);
+    EXPECT_TRUE(vapp.run_cmd);
+    c = {SIM_CMD_STOP, 0.0};
+    sim_command_apply_vec(&c, &vapp, &pmsm);
+    EXPECT_FALSE(vapp.run_cmd);
+    c = {SIM_CMD_QUIT, 0.0};
+    sim_command_apply_vec(&c, &vapp, &pmsm);
+    EXPECT_EQ(vec_app_get_state(&vapp), INV_STATE_STOP);
 }
 
 }  // namespace

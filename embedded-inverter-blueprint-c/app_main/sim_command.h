@@ -1,6 +1,6 @@
 /**
  * @file sim_command.h
- * @brief sim_inv への指令（運転・停止・異常リセット・負荷抵抗・終了）の解析と反映
+ * @brief sim_inv への指令（運転・停止・異常リセット・負荷・終了）の解析と反映
  *
  * 指令は 1 行 1 指令のテキスト（Rust 版と同じ形式）:
  *
@@ -9,10 +9,12 @@
  * | `run <Hz>`      | 目標周波数を指定して運転（FAULT 中は無視）   |
  * | `stop`          | 減速して停止                                 |
  * | `reset`         | FAULT をリセットして STOP へ（FAULT 以外は何もしない） |
- * | `load <Ω>`      | シミュレーションの負荷抵抗を変える           |
+ * | `load <Ω>`      | シミュレーションの負荷抵抗を変える（V/f 制御） |
+ * | `torque <N·m>`  | 仮想 PMSM の負荷トルクを変える（ベクトル制御） |
  * | `quit`          | シミュレーションを終える                     |
  *
  * 前後の空白と行末の CR は無視する。空の行は指令なしとして読み飛ばす。
+ * 選んだ制御方式のモータにない量を変える指令（V/f 制御の torque、ベクトル制御の load）は、反映するときに無視する。
  *
  * 時刻付きの指令ファイル（`--commands`）は、1 行に `<時刻 s> <指令>` を書く（例: `0.10 run 50`）。
  * `#` で始まる行と空の行は読み飛ばす。時刻は前の行と同じか後でなければならない。
@@ -34,9 +36,10 @@
 extern "C" {
 #endif
 
-#define SIM_CMD_MAX_FREQ_HZ  400.0  /**< run で指定できる最大の周波数 [Hz] */
-#define SIM_CMD_MIN_LOAD_OHM 0.1    /**< load で指定できる最小の抵抗 [Ω] */
-#define SIM_CMD_MAX_LOAD_OHM 1000.0 /**< load で指定できる最大の抵抗 [Ω] */
+#define SIM_CMD_MAX_FREQ_HZ   400.0  /**< run で指定できる最大の周波数 [Hz] */
+#define SIM_CMD_MIN_LOAD_OHM  0.1    /**< load で指定できる最小の抵抗 [Ω] */
+#define SIM_CMD_MAX_LOAD_OHM  1000.0 /**< load で指定できる最大の抵抗 [Ω] */
+#define SIM_CMD_MAX_TORQUE_NM 10.0 /**< torque で指定できる最大の負荷トルク [N·m] */
 
 /** @brief 指令の種類 */
 typedef enum {
@@ -44,13 +47,14 @@ typedef enum {
     SIM_CMD_STOP,    /**< 停止 */
     SIM_CMD_RESET,   /**< 異常リセット */
     SIM_CMD_LOAD,    /**< 負荷抵抗の変更（value: 抵抗 [Ω]） */
-    SIM_CMD_QUIT     /**< 終了 */
+    SIM_CMD_QUIT,    /**< 終了 */
+    SIM_CMD_TORQUE   /**< 負荷トルクの変更（value: トルク [N·m]） */
 } SimCmdKind;
 
 /** @brief 指令 1 つ */
 typedef struct {
     SimCmdKind kind; /**< 種類 */
-    double value;    /**< 値（run: 周波数 [Hz]、load: 抵抗 [Ω]、ほかは 0） */
+    double value; /**< 値（run: 周波数 [Hz]、load: 抵抗 [Ω]、torque: トルク [N·m]、ほかは 0） */
 } SimCommand;
 
 /** @brief sim_command_parse の結果 */
@@ -64,7 +68,8 @@ typedef enum {
  * @brief 1 行を指令として読む
  *
  * run の周波数は 0 より大きく SIM_CMD_MAX_FREQ_HZ 以下、load の抵抗は
- * SIM_CMD_MIN_LOAD_OHM 以上 SIM_CMD_MAX_LOAD_OHM 以下の有限の数とする。
+ * SIM_CMD_MIN_LOAD_OHM 以上 SIM_CMD_MAX_LOAD_OHM 以下、torque のトルクは 0 以上 SIM_CMD_MAX_TORQUE_NM 以下の
+ * 有限の数とする。
  *
  * @param line     1 行（改行はあってもなくてもよい）
  * @param[out] out 読んだ指令（SIM_CMD_PARSE_OK のとき）
@@ -76,7 +81,7 @@ typedef enum {
 SimCmdParseResult sim_command_parse(const char *line, SimCommand *out, char *err, size_t errlen);
 
 /**
- * @brief 指令を制御ソフトとシミュレーションに反映する（quit は何もしない。呼び出し側で終える）
+ * @brief 指令を V/f 制御のソフトとシミュレーションに反映する（quit と torque は何もしない。quit は呼び出し側で終える）
  * @param cmd   指令
  * @param app   アプリケーションコンテキスト（run / stop / reset）
  * @param motor モータのシミュレーション（load）

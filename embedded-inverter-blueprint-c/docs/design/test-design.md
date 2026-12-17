@@ -38,15 +38,17 @@ flowchart LR
         U7["test_middleware_vec<br/>ベクトル制御 16 件"]
         U8["test_driver_sim_pmsm<br/>仮想 PMSM 7 件"]
         U2["test_app_state<br/>20 件（Fake HAL）"]
+        U9["test_app_vec<br/>ベクトル制御のアプリ 8 件（Fake HAL）"]
         U6["test_control_task<br/>割り込みと共有 7 件"]
-        U3["test_sim_options<br/>9 件"]
-        U4["test_sim_command<br/>指令 7 件"]
+        U3["test_sim_options<br/>10 件"]
+        U4["test_sim_command<br/>指令 9 件"]
         U5["test_stm32_inverter<br/>実機ドライバ 17 件（模擬レジスタ）"]
     end
     subgraph ST["シミュレーションテスト"]
         S1["test_sim_scenario<br/>期待値 CSV との比較 6 件"]
         S2["Rust 版との<br/>CSV 一致"]
         S3["test_sim_realtime<br/>実時間モード・指令 6 件"]
+        S4["test_sim_vector<br/>ベクトル制御 ＋ 仮想 PMSM 3 件"]
     end
     subgraph VT["仮想評価ボードのテスト"]
         V1["nucleo_g474re.robot<br/>実機と同じファームウェア ＋ 仮想モータ 15 件"]
@@ -63,7 +65,7 @@ flowchart LR
 | アーキテクチャテスト | 層の依存方向 | include パスの伝播制御（CMake）、ctest による標準ヘッダの検査 | ✅ `just test` |
 | データ競合の検査 | 割り込みとメイン処理の共有 | `test_control_task` を ThreadSanitizer 付きでビルドし、割り込みをスレッドで代用して実行する | ✅ `just tsan`（CI の `all` ジョブ） |
 | 単体テスト | middleware / app / 割り込みとの共有 / 起動オプション / 指令 / 実機ドライバ | GoogleTest。app は Fake HAL を注入し、driver をリンクしない。実機ドライバは、レジスタをメモリ上の構造体に差し替える | ✅ `just test` |
-| シミュレーションテスト | 4 層の結合 ＋ 模擬モータ | 標準シナリオの CSV を期待値 CSV（`spec/expected/`）と比べ、Rust 版の CSV ともバイト単位で比べる。実時間モードは `sim_inv` を起動して行の到着間隔を測り、標準入力の指令と指令ファイルの反映を確かめる。指令ファイルでも Rust 版と CSV を比べる | ✅ `just test`（期待値との比較・実時間モード）、CI の `rust` ジョブ（`just parity`） |
+| シミュレーションテスト | 4 層の結合 ＋ 模擬モータ | 標準シナリオの CSV を期待値 CSV（`spec/expected/`）と比べ、Rust 版の CSV ともバイト単位で比べる。実時間モードは `sim_inv` を起動して行の到着間隔を測り、標準入力の指令と指令ファイルの反映を確かめる。指令ファイルでも Rust 版と CSV を比べる。ベクトル制御は仮想 PMSM と結合し、速度・電流をモータの式から求めた値と比べる（5.7 節） | ✅ `just test`（期待値との比較・実時間モード）、CI の `rust` ジョブ（`just parity`） |
 | 仮想評価ボードのテスト | ファームウェア全体（起動・割り込み・周辺回路の設定 ＋ 4 層） | 実機に書き込むのと同じファイルを、Renode で作った基板と誘導電動機につないで動かす（5.10 節） | ✅ `tools/virtual-board` の `just test`（CI の `stm32` ジョブ） |
 | 実機テスト | 評価ボード・インバータ・モータ | 10 章の手順 | ❌ 手動。**未実施**（[#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43)） |
 
@@ -252,7 +254,7 @@ stateDiagram-v2
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-APP:end -->
 
-### 5.3 起動オプション `test_sim_options`（9 件）
+### 5.3 起動オプション `test_sim_options`（10 件）
 
 <!-- usdm:test-cases:c:UT-OPT:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -266,13 +268,15 @@ stateDiagram-v2
 | UT-OPT-07 | `HelpPrintsUsage`<br>--help で使い方を出す | 1. --help と -h で解析する<br>2. sim_options_usage を呼ぶ | ・どちらも SIM_OPT_HELP<br>・使い方に "--realtime" と "--duration" を含む | SPEC-SIM-005 |
 | UT-OPT-08 | `AcceptsCommandsFileAndManual`<br>指令ファイルとシナリオなしを指定できる | 1. オプションなしで解析する<br>2. --commands cmds.txt で解析する<br>3. --realtime --commands=cmds.txt で解析する<br>4. --realtime --manual で解析する<br>5. --commands cmds.txt --duration 4（実時間モードなし）で解析する | ・手順 1: commands_path は NULL、manual は false<br>・手順 2・3: SIM_OPT_OK、commands_path は "cmds.txt"<br>・手順 4: SIM_OPT_OK、manual は true<br>・手順 5: SIM_OPT_OK、最後の周期は 400 番（指令ファイルなら一気に計算する時間も変えられる） | SPEC-SIM-007<br>SPEC-SIM-008 |
 | UT-OPT-09 | `RejectsInvalidCommandsAndManual`<br>指令ファイル・シナリオなしの誤った指定はエラーになる | 1. --commands（ファイルなし）、--commands=（空）で解析する<br>2. --manual（--realtime なし）で解析する<br>3. --realtime --manual --commands cmds.txt で解析する | ・すべて SIM_OPT_ERROR<br>・手順 3 の理由に "--manual" を含む | SPEC-SIM-007 |
+| UT-OPT-10 | `SelectsControlMode`<br>--control で制御方式を選び、既定は V/f 制御 | 1. オプションなし、--control vf、--control vector、--control=vector で解析する<br>2. --control vector に --realtime を加えて解析する<br>3. --control dq、--control（値なし）で解析する | ・手順 1: SIM_OPT_OK。制御方式は vf、vf、vector、vector<br>・手順 2: SIM_OPT_OK。vector で実時間モード<br>・手順 3: SIM_OPT_ERROR。理由に "--control" を含む | SPEC-VEC-015 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-OPT:end -->
 
-### 5.4 指令 `test_sim_command`（7 件）
+### 5.4 指令 `test_sim_command`（9 件）
 
-指令（`run <Hz>` / `stop` / `reset` / `load <Ω>` / `quit`）の解析、App 層と模擬モータへの反映、時刻付きの指令ファイルを確かめる。反映先には、本物の App 層と模擬モータを DI でつないだもの（`sim_inv` と同じ構成）を使う。
+指令（`run <Hz>` / `stop` / `reset` / `load <Ω>` / `torque <N·m>` / `quit`）の解析、App 層と模擬モータへの反映、時刻付きの指令ファイルを確かめる。反映先には、本物の App 層と模擬モータ（ベクトル制御では `VecAppContext` と仮想 PMSM）を DI でつないだもの（`sim_inv` と同じ構成）を使う。
+UT-SCMD-08 は Rust 版だけのテスト（行の組み立て）なので、C 言語版にはない。
 
 <!-- usdm:test-cases:c:UT-SCMD:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -284,6 +288,8 @@ stateDiagram-v2
 | UT-SCMD-05 | `ScriptYieldsCommandsByStep`<br>時刻付きの指令ファイルを周期の順に取り出す | 1. "# コメント"、空行、"0.10 run 50"、"1.5 load 5"、"1.50 stop"、" 2 quit" を読む<br>2. 周期 9・10・11・150（2 回）・150・200 で sim_script_next を呼ぶ | ・読めて、指令は 4 つ<br>・周期 9 はなし、10 は run 50、11 はなし<br>・周期 150 は load 5、stop の順に返し、3 回目はなし<br>・周期 200 は quit | SPEC-SIM-008 |
 | UT-SCMD-06 | `ScriptRejectsInvalidLines`<br>誤った指令ファイルは行の番号を付けて拒否する | 1. 誤りを 1 つ含むファイルをそれぞれ読む | ・すべて false<br>・時刻が戻るファイル（2 行目）の理由は "2 行目" で始まる | SPEC-SIM-008 |
 | UT-SCMD-07 | `EmptyScriptHasNoCommands`<br>空の指令ファイルは指令なしになる | 1. "# nothing\n" を読み、周期 0 で sim_script_next を呼ぶ | ・読めて、指令は 0 個、取り出せる指令はない | SPEC-SIM-008 |
+| UT-SCMD-09 | `ParsesTorqueWithinRange`<br>torque で負荷トルクを指定し、範囲の外と値なしは拒否する | 1. "torque 1.5"、"torque 0"、"torque 10" を解析する<br>2. "torque -0.1"、"torque 10.1"、"torque"、"torque abc"、"torque 1 2" を解析する | ・手順 1: SIM_CMD_PARSE_OK、種類 SIM_CMD_TORQUE、値 1.5・0・10<br>・手順 2: SIM_CMD_PARSE_ERROR。範囲の外は理由に "0〜10 N·m"、ほかは "torque には" を含む | SPEC-VEC-023 |
+| UT-SCMD-10 | `AppliesCommandsToVectorAppAndPmsm`<br>ベクトル制御では指令を app_vec と仮想 PMSM に反映し、load は無視する | 前提: 本物の App 層（app_vec）に仮想 PMSM を DI でつなぐ（sim_inv --control vector と同じ構成）。比べるために、V/f 制御の App 層と模擬モータ（20 Ω）も用意する<br>1. run 20、torque 1.5 をベクトル制御に反映して 1 周期進める<br>2. load 1 をベクトル制御に、torque 3 を V/f 制御に反映する<br>3. ハードウェア遮断の代わりに過電流を起こす電流を仮想 PMSM に入れて 1 周期進め、reset を反映する<br>4. run 30、続けて stop、quit を反映する | ・手順 1: RUN、仮想 PMSM の負荷トルク 1.5 N·m<br>・手順 2: 仮想 PMSM の負荷トルクは 1.5 N·m のまま、模擬モータの抵抗は 20 Ω のまま<br>・手順 3: FAULT の後、STOP<br>・手順 4: 運転指令が取り消され（run_cmd が false）、状態は STOP のまま | SPEC-SIM-007<br>SPEC-VEC-023 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-SCMD:end -->
@@ -313,9 +319,12 @@ stateDiagram-v2
 | AT-02 | 禁止 include（手動の確認手順） | `app_state.c` に `#include "sim_motor.h"` を追加してビルドする | `No such file or directory` でコンパイルエラーになる | SPEC-ARCH-002 |
 | AT-03 | 実機ドライバのクロスビルド（`just stm32`、CI の `stm32` ジョブ） | app 層・middleware 層・実機ドライバを arm-none-eabi-gcc で Cortex-M4F 向けにビルドし、リンクする | 警告 0 でリンクが成功する | SPEC-HW-001 |
 
-### 5.7 シミュレーションテスト（標準シナリオ）
+### 5.7 シミュレーションテスト（標準シナリオ・ベクトル制御）
 
 `test_sim_scenario`（6 件）が `sim_inv` をオプションなしで起動し、出力を期待値 [standard-scenario.csv](../../../spec/expected/standard-scenario.csv) と文字列で比べる。期待値は C 言語版と Rust 版に共通で、USDM の仕様の式から `sim_inv` とは別に計算した値である。ST-01〜06 の区間を合わせると、全 251 行になる。
+
+`test_sim_vector`（3 件）は `sim_inv --control vector` を起動し、仮想 PMSM をベクトル制御で動かした CSV を確かめる（ST-07〜09）。
+期待値は CSV そのものではなく、モータの式から求めた定常状態の速度・電流・電圧と、状態遷移の時刻である（加速と負荷変化の途中の値は、C 言語版と Rust 版の一致で確かめる）。
 
 <!-- usdm:test-cases:c:ST-0:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -326,6 +335,9 @@ stateDiagram-v2
 | ST-04 | `KeepsRunningBelowThreshold`<br>負荷急変の次の周期は 13 A で、しきい値以下なので RUN のまま | 1. sim_inv（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.51 s の行が期待値と一致する（RUN,50.00,200.00,13.000） | SPEC-PROT-002<br>SPEC-SIM-001<br>SPEC-SIM-002 |
 | ST-05 | `TripsOnOvercurrent`<br>15 A を超えた周期のうちに FAULT になり出力を止める | 1. sim_inv（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.52 s の行が期待値と一致する（FAULT,0.00,0.00,15.700） | SPEC-PROT-002<br>SPEC-PROT-003<br>SPEC-PROT-005 |
 | ST-06 | `HoldsFaultWhileCurrentDecays`<br>FAULT を保ち、電流が 0.9 倍ずつ減って 2.50 s で終わる | 1. sim_inv（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.53〜2.50 s の 98 行が期待値と一致する（1.53 s は FAULT,0.00,0.00,14.130）<br>・行はヘッダ ＋ 251 行で終わる | SPEC-PROT-007<br>SPEC-SIM-001<br>SPEC-SIM-002 |
+| ST-07 | `StandardScenarioAccelerates`<br>ベクトル制御の標準シナリオで、速度の目標まで加速する | 1. sim_inv --control vector を実行する | ・ヘッダは time_s,state,freq_hz,voltage_v,current_a,speed_hz,id_a,iq_a で、0.00〜2.50 s の 251 行<br>・0.09 s までは STOP で電圧 0 V、0.10 s から RUN<br>・速度の目標は 50 Hz/s で上がり、1.10 s で 50.00 Hz<br>・1.10 s の速度は 50 Hz の 1% 以内（加速に遅れずに追従する）<br>・すべての行で d 軸電流の絶対値は 0.005 A 以下、電流の大きさは q 軸電流の上限 10 A 以下 | SPEC-VEC-015<br>SPEC-VEC-017<br>SPEC-VEC-009<br>SPEC-VEC-012 |
+| ST-08 | `RecoversSpeedAfterLoadStep`<br>負荷をかけると速度が一度下がり、定常の速度・電流がモータの式の値に戻る | 1. sim_inv --control vector を実行する（1.5 s で負荷 1 N·m） | ・1.5〜2.0 s の速度の最小は 49.0 Hz 未満（負荷が効いている）<br>・2.50 s の速度 = 50 Hz（誤差 0.05 Hz 以内）<br>・2.50 s の q 軸電流 = (1 + B × 50π) ÷ 0.6 ≒ 1.9285 A（誤差 0.002 A 以内）、d 軸電流 = 0 A（誤差 0.002 A 以内）<br>・2.50 s の電圧 = √((ω_e L iq)² + (R iq + ω_e × 0.2)²) ≒ 63.87 V（誤差 0.05 V 以内。ω_e = 100π rad/s） | SPEC-VEC-021<br>SPEC-VEC-013<br>SPEC-VEC-020<br>SPEC-VEC-023 |
+| ST-09 | `StopsAndRestartsWithCommands`<br>停止指令で減速して STOP になり、負荷で止まった後に再び運転できる | 1. sim_inv --control vector --commands scenarios/vector-torque-stop.txt --duration 4 を実行する（0.10 s run 30、1.00 s torque 2、1.60 s stop、2.50 s torque 0、2.60 s run 20、3.50 s quit） | ・1.60 s の速度 = 30 Hz（誤差 0.2 Hz 以内）、q 軸電流 = 負荷 2 N·m の定常値（誤差 0.02 A 以内）<br>・速度の目標が 0 Hz に達した 2.20 s に STOP になり、2.21 s 以降は電流 0 A・電圧 0 V<br>・2.50 s の速度の絶対値は 0.05 Hz 以下（負荷で止まり、逆向きには回らない）<br>・2.60 s から RUN、3.40 s の速度 = 20 Hz（誤差 0.2 Hz 以内）。quit で 3.49 s の行（350 行）で終わる | SPEC-VEC-014<br>SPEC-VEC-019<br>SPEC-VEC-023<br>SPEC-CMD-006 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:ST-0:end -->
@@ -334,7 +346,8 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 | ID | 対象 | 期待結果 | 仕様 |
 |---|---|---|---|
-| ST-07 | 全 251 行 | Rust 版 `sim_inv` の CSV とバイト単位で一致（`just parity`） | SPEC-SIM-003, SPEC-SIM-004 |
+| ST-10 | V/f 制御: 標準シナリオの全 251 行と、指令ファイル `scenarios/overload-recovery.txt` | Rust 版 `sim_inv` の CSV とバイト単位で一致（`just parity`） | SPEC-SIM-003, SPEC-SIM-004, SPEC-SIM-008 |
+| ST-11 | ベクトル制御: `--control vector` の標準シナリオと、指令ファイル `scenarios/vector-torque-stop.txt` | Rust 版 `sim_inv` の CSV とバイト単位で一致（`just parity`） | SPEC-VEC-022 |
 
 ### 5.8 実機ドライバ `test_stm32_inverter`（17 件）
 
@@ -453,12 +466,33 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-PMSM:end -->
 
+### 5.13 アプリ層 ベクトル制御 `test_app_vec`（8 件）
+
+`VecAppContext` に Fake HAL（三相の電圧を記録し、三相の電流・機械角・ハードウェア遮断を返す）を注入して、
+速度制御 → 電流制御 → 三相の電圧指令 のつながりと、V/f 制御と共通の状態遷移・保護を確かめる。
+状態遷移（STOP・RUN・FAULT）と停止・異常リセットの手順は V/f 制御（5.2 節）と同じで、ここでは同じ振る舞いになることを代表のケースで確かめる。
+
+<!-- usdm:test-cases:c:UT-AVEC:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| UT-AVEC-01 | `InitStartsStopped`<br>初期化すると STOP で、運転指令がなければ電圧を出さない | 1. vec_app_init の直後の状態を見る<br>2. 指令なしで 10 周期進める | ・STOP、速度の目標 0 Hz、速度 0 Hz、電圧 0 V、電流 0 A<br>・set_phase_voltages・gate_shutdown は呼ばれない | SPEC-CMD-001 |
+| UT-AVEC-02 | `RunOutputsQAxisVoltage`<br>運転指令で RUN になり、q 軸に電圧を出す（d 軸電流の目標は 0 A） | 1. 運転指令 10 Hz を与え、1 周期進める | ・RUN、速度の目標 = 50 Hz/s × 100 µs = 0.005 Hz<br>・q 軸電流の目標 = 0.8 × 0.005 = 0.004 A、電圧 = 6.0 × 0.004 = 0.024 V（q 軸だけ）<br>・三相の電圧: U 相 0 V、V 相 = √3/2 × 0.024 V、W 相 = −√3/2 × 0.024 V（誤差 1e-7 V 以内）<br>・set_phase_voltages の呼び出し 1 回 | SPEC-CMD-002<br>SPEC-VEC-009<br>SPEC-VEC-010<br>SPEC-VEC-012 |
+| UT-AVEC-03 | `MeasuresDqCurrentAndSpeedWhileStopped`<br>三相の電流と機械角から、dq 軸の電流と速度を毎周期求める（STOP 中も） | 前提: STOP（運転指令なし）<br>1. 機械角 0.3 rad で 1 周期進める<br>2. 三相の電流を d 軸 1 A・q 軸 2 A に当たる値にし、機械角を 0.301 rad にして 1 周期進める | ・手順 2: dq 軸の電流 = (1, 2) A、電流の大きさ = √5 A（誤差 1e-5 A 以内）<br>・手順 2: 速度 = 2 × 0.001 rad ÷ (2π × 100 µs) ≒ 3.183 Hz（誤差 0.01 Hz 以内）<br>・STOP のまま、set_phase_voltages は呼ばれない | SPEC-VEC-010<br>SPEC-VEC-011<br>SPEC-VEC-017 |
+| UT-AVEC-04 | `OvercurrentOnAnyPhaseTrips`<br>三相のどれか 1 つでも過電流なら FAULT にしてゲートを遮断する | 前提: 運転指令 10 Hz で 10 周期運転（RUN）<br>1. W 相だけ −15 A（ちょうど）、ほかは 7.5 A にして 1 周期進める<br>2. W 相を −15.01 A にして 1 周期進める<br>3. リセットし、V 相だけ NaN にして 1 周期進める（STOP 中）<br>4. リセットし、U 相だけ 16 A にして 1 周期進める（STOP 中） | ・手順 1: RUN のまま<br>・手順 2: FAULT、速度の目標 0 Hz、電圧 0 V、gate_shutdown の呼び出し 1 回、この周期は電圧を出さない<br>・手順 3: FAULT、gate_shutdown の呼び出し 2 回<br>・手順 4: FAULT、gate_shutdown の呼び出し 3 回 | SPEC-VEC-016<br>SPEC-PROT-001<br>SPEC-PROT-003<br>SPEC-PROT-010 |
+| UT-AVEC-05 | `HwTripCausesFault`<br>ハードウェア遮断の記録で FAULT にする | 前提: 運転指令 10 Hz で 10 周期運転（RUN）<br>1. poll_hw_trip が true を返すようにして 1 周期進める | ・FAULT、gate_shutdown の呼び出し 1 回 | SPEC-PROT-009 |
+| UT-AVEC-06 | `StopRampsDownThenGateOff`<br>停止指令で速度の目標を下げ、0 Hz に達したら STOP にしてゲートを遮断する | 前提: 運転指令 1 Hz で 300 周期運転（速度の目標が 1 Hz に達する）<br>1. 停止指令を与え、STOP になるまで 1 周期ずつ進める | ・200 周期（= 1 Hz ÷ 0.005 Hz）か、単精度の丸めで 1 周期遅れて 201 周期で STOP になる。それまでは RUN で、gate_shutdown は呼ばれない<br>・STOP になった周期: 速度の目標 0 Hz、電圧 0 V、gate_shutdown の呼び出し 1 回、この周期は電圧を出さない | SPEC-CMD-005<br>SPEC-CMD-006<br>SPEC-VEC-014 |
+| UT-AVEC-07 | `FaultIgnoresStartAndRestartClearsIntegrals`<br>FAULT 中は運転指令を無視し、リセット後の運転は積分項を消してから始める | 前提: 運転指令 10 Hz で 100 周期運転し（積分項がたまる）、ハードウェア遮断で FAULT<br>1. 運転指令 10 Hz を与えて 1 周期進める<br>2. リセットし、運転指令 10 Hz を与えて 1 周期進める | ・手順 1: FAULT のまま、電圧を出さない<br>・手順 2: RUN、電圧は初めての運転の 1 周期目と同じ 0.024 V（誤差 1e-7 V 以内） | SPEC-PROT-006<br>SPEC-PROT-008<br>SPEC-VEC-005 |
+| UT-AVEC-08 | `VoltageStaysInsideCircle`<br>RUN 中の電圧は上限の円に収まる | 前提: 運転指令 10 Hz で RUN<br>1. q 軸電流 −14 A（目標から大きく外れた値）を計測させて 300 周期進める | ・電圧ベクトルの大きさ = 200 V（誤差 1e-3 V 以内）<br>・三相の電圧の振幅 √(2/3 × (vu² + vv² + vw²)) も 200 V 以下（誤差 1e-3 V 以内） | SPEC-VEC-007<br>SPEC-VEC-010 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:c:UT-AVEC:end -->
+
 ## 6. 合格基準
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | ctest 111 件（単体 98 ＋ 標準シナリオ 6 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 111/111 |
-| カバレッジ（app ＋ middleware ＋ 実機ドライバ、gcovr） | 行・関数・分岐すべて 100%（行か分岐が届かなければ `just cov` が失敗） | ✅ 行 532/532、関数 67/67、分岐 199/199 |
+| テスト結果 | ctest 125 件（単体 109 ＋ 標準シナリオ 6 ＋ ベクトル制御 3 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 125/125 |
+| カバレッジ（app ＋ middleware ＋ 実機ドライバ、gcovr） | 行・関数・分岐すべて 100%（行か分岐が届かなければ `just cov` が失敗） | ✅ 行 619/619、関数 80/80、分岐 224/224 |
 | 仮想評価ボードのテスト | 15 件がすべて成功 | ✅ 15/15 |
 | 実機テスト | 10 章の項目がすべて合格 | ❌ 未実施 |
 | データ競合 | ThreadSanitizer の報告 0（`just tsan`） | ✅ |
@@ -474,13 +508,13 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 <!-- usdm:spec-trace:c:start -->
 | 要求 | 仕様 | 実装 | 検証 | 判定 |
 |---|---|---|---|---|
-| REQ-CMD-01-01 | SPEC-CMD-001 起動直後の状態は STOP とし、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V とする | `app_init`, `vf_init` | ST-01, UT-APP-01, UT-MW-01 | ✅ |
-| REQ-CMD-01-01 | SPEC-CMD-002 STOP 中に運転指令（目標周波数）を受けたら、次の制御周期で RUN に遷移する | `app_start`, `app_tick`, `vf_set_target` | ST-02, UT-APP-03, UT-APP-07 | ✅ |
-| REQ-CMD-01-01 | SPEC-CMD-003 STOP から RUN に遷移した制御周期のうちに、加減速ランプの計算と出力指令まで実行する | `app_handle_run`, `app_tick` | ST-02, UT-APP-03 | ✅ |
-| REQ-CMD-01-01 | SPEC-CMD-004 運転指令がない間は STOP を維持し、PWM 出力を指令しない | `app_tick` | UT-APP-02, UT-APP-16 | ✅ |
-| REQ-CMD-01-02 | SPEC-CMD-005 停止指令を受けたら目標周波数を 0 Hz とし、RUN のまま減速する | `app_stop`, `vf_set_target` | UT-APP-06 | ✅ |
-| REQ-CMD-01-02 | SPEC-CMD-006 停止指令後に出力周波数が 0 Hz 以下になった制御周期で STOP に遷移し、ゲートを遮断して出力電圧を 0 V とする | `app_handle_run`, `app_shutdown_output` | UT-APP-06, UT-APP-07 | ✅ |
-| REQ-CMD-02 | SPEC-CMD-007 状態・出力周波数 [Hz]・出力電圧指令 [V]・直近の計測電流 [A] を取得できる | `app_get_current_a`, `app_get_freq_hz`, `app_get_state`, `app_get_voltage_v`, `vf_get_freq_hz` | UT-APP-03, UT-APP-05 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-001 起動直後の状態は STOP とし、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V とする | `app_init`, `vec_app_init`, `vf_init` | ST-01, UT-APP-01, UT-AVEC-01, UT-MW-01 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-002 STOP 中に運転指令（目標周波数）を受けたら、次の制御周期で RUN に遷移する | `app_start`, `app_tick`, `vec_app_start`, `vec_app_tick`, `vf_set_target` | ST-02, UT-APP-03, UT-APP-07, UT-AVEC-02 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-003 STOP から RUN に遷移した制御周期のうちに、加減速ランプの計算と出力指令まで実行する | `app_handle_run`, `app_tick`, `vec_app_handle_run`, `vec_app_tick` | ST-02, UT-APP-03 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-004 運転指令がない間は STOP を維持し、PWM 出力を指令しない | `app_tick`, `vec_app_tick` | UT-APP-02, UT-APP-16 | ✅ |
+| REQ-CMD-01-02 | SPEC-CMD-005 停止指令を受けたら目標周波数を 0 Hz とし、RUN のまま減速する | `app_stop`, `vec_app_stop`, `vf_set_target` | UT-APP-06, UT-AVEC-06 | ✅ |
+| REQ-CMD-01-02 | SPEC-CMD-006 停止指令後に出力周波数が 0 Hz 以下になった制御周期で STOP に遷移し、ゲートを遮断して出力電圧を 0 V とする | `app_handle_run`, `app_shutdown_output`, `vec_app_handle_run`, `vec_app_shutdown_output` | ST-09, UT-APP-06, UT-APP-07, UT-AVEC-06 | ✅ |
+| REQ-CMD-02 | SPEC-CMD-007 状態・出力周波数 [Hz]・出力電圧指令 [V]・直近の計測電流 [A] を取得できる | `app_get_current_a`, `app_get_freq_hz`, `app_get_state`, `app_get_voltage_v`, `vec_app_get_current_a`, `vec_app_get_freq_hz`, `vec_app_get_state`, `vec_app_get_voltage_v`, `vf_get_freq_hz` | UT-APP-03, UT-APP-05 | ✅ |
 | REQ-CMD-02 | SPEC-CMD-008 状態名は STOP・RUN・FAULT の文字列で表す | `app_state_name` | UT-APP-14 | ✅ |
 | REQ-CMD-02 | SPEC-CMD-009 範囲外の状態値に対しては状態名として UNKNOWN を返す | `app_state_name` | UT-APP-14 | ✅ |
 | REQ-VF-01 | SPEC-VF-001 出力電圧を v_per_hz × 出力周波数 とする | `vf_calc_voltage` | ST-02, UT-MW-09 | ✅ |
@@ -495,35 +529,35 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-VEC-01 | SPEC-VEC-002 αβ 軸の量を d = α cos θ + β sin θ、q = −α sin θ + β cos θ で dq 軸の量に変換する（Park 変換） | `vec_park` | UT-VEC-06, UT-VEC-08 | ✅ |
 | REQ-VEC-01 | SPEC-VEC-003 dq 軸の量を Park 変換の逆で αβ 軸に、αβ 軸の量を u = α、v = −α/2 + (√3/2)β、w = −α/2 − (√3/2)β で三相に戻す | `vec_inv_clarke`, `vec_inv_park` | UT-VEC-05, UT-VEC-07, UT-VEC-08 | ✅ |
 | REQ-VEC-01 | SPEC-VEC-004 正弦・余弦・平方根は、標準ライブラリを使わずに計算する（SPEC-ARCH-003）。 正弦・余弦の誤差は −4π〜4π の角度で 1e-5 以下とし、絶対値が 1024 rad を超える角度と NaN では 0 を返す | `vec_magnitude`, `vec_sincos` | UT-VEC-01, UT-VEC-02, UT-VEC-03 | ✅ |
-| REQ-VEC-02 | SPEC-VEC-005 制御周期ごとに、d 軸・q 軸それぞれで、電圧 = current_kp × 誤差 + 積分項 を計算し、 積分項に current_ki × 誤差 × 制御周期 を足す（誤差 = 目標 − 計測した電流） | `vec_current_pi`, `vec_init`, `vec_reset` | UT-VEC-09, UT-VEC-10, UT-VEC-12 | ✅ |
+| REQ-VEC-02 | SPEC-VEC-005 制御周期ごとに、d 軸・q 軸それぞれで、電圧 = current_kp × 誤差 + 積分項 を計算し、 積分項に current_ki × 誤差 × 制御周期 を足す（誤差 = 目標 − 計測した電流） | `vec_app_init`, `vec_current_pi`, `vec_init`, `vec_reset` | UT-AVEC-07, UT-VEC-09, UT-VEC-10, UT-VEC-12 | ✅ |
 | REQ-VEC-02 | SPEC-VEC-006 d 軸と q 軸の干渉を打ち消すため、d 軸の電圧から ω × L × q 軸電流 を引き、 q 軸の電圧に ω × (L × d 軸電流 + 鎖交磁束) を足す（ω は電気角速度） | `vec_current_pi` | UT-VEC-11 | ✅ |
-| REQ-VEC-02 | SPEC-VEC-007 電圧ベクトルの大きさが vec_max_voltage_v を超えるときは、向きを保ったまま大きさを vec_max_voltage_v にする | `vec_current_pi` | UT-VEC-13 | ✅ |
+| REQ-VEC-02 | SPEC-VEC-007 電圧ベクトルの大きさが vec_max_voltage_v を超えるときは、向きを保ったまま大きさを vec_max_voltage_v にする | `vec_current_pi` | UT-AVEC-08, UT-VEC-13 | ✅ |
 | REQ-VEC-02 | SPEC-VEC-008 電圧ベクトルを制限した周期は、d 軸・q 軸とも積分項を更新しない（積分の蓄積で応答が遅れるのを防ぐ） | `vec_current_pi` | UT-VEC-14 | ✅ |
-| REQ-VEC-03 | SPEC-VEC-011 回転子の角度の変化 ÷ 制御周期 から回転速度を求め、電気角の周波数 [Hz] で表す。 角度が 2π から 0 に戻るときも、変化を −π〜π の範囲で扱って正しく求める | `vec_update_speed` | UT-VEC-15 | ✅ |
-| REQ-VEC-03 | SPEC-VEC-013 q 軸電流の目標 = speed_kp × 速度の誤差 + 積分項 とし、積分項に speed_ki × 誤差 × 制御周期 を足す。 目標は ±iq_max_a に制限し、制限した周期は積分項を更新しない | `vec_speed_pi` | UT-VEC-16 | ✅ |
-| REQ-VEC-04 | SPEC-VEC-009 d 軸電流の目標は 0 A とする | ❌ | ❌ | 📝 |
-| REQ-VEC-04 | SPEC-VEC-010 RUN 中は、制御周期ごとに三相の電流と回転子の角度を計測し、算出した電圧を三相の電圧指令として PWM へ指令する | ❌ | ❌ | 📝 |
-| REQ-VEC-04 | SPEC-VEC-012 速度の目標は、運転指令の周波数へ V/f 制御と同じランプで加減速させる（SPEC-VF-005〜008） | ❌ | ❌ | 📝 |
-| REQ-VEC-04 | SPEC-VEC-014 停止指令で速度の目標が 0 Hz に達したら、V/f 制御と同じく STOP に遷移してゲートを遮断する（SPEC-CMD-006） | ❌ | ❌ | 📝 |
-| REQ-VEC-04 | SPEC-VEC-015 シミュレータの起動オプション --control vf\|vector で制御方式を選ぶ。既定は vf とし、vf の出力は今までと同じにする | ❌ | ❌ | 📝 |
-| REQ-VEC-04 | SPEC-VEC-016 ベクトル制御では、三相の電流のうち絶対値が最大のものを過電流の判定（SPEC-PROT-002・SPEC-PROT-010）に使う | ❌ | ❌ | 📝 |
-| REQ-VEC-04 | SPEC-VEC-017 ベクトル制御では vec_control_period_s の周期で計算し、CSV は 0.01 s ごとに 1 行出す。 列は SPEC-SIM-003 の 5 列に speed_hz,id_a,iq_a を加え、voltage_v と current_a には電圧・電流ベクトルの大きさを出す | ❌ | ❌ | 📝 |
-| REQ-VEC-04 | SPEC-VEC-023 シミュレータの指令 torque <N·m> で、仮想 PMSM の負荷トルクを変える（SPEC-VEC-020） | ❌ | ❌ | 📝 |
-| REQ-VEC-04 | SPEC-VEC-022 ベクトル制御の標準シナリオでも、C 版と Rust 版の CSV がバイト単位で一致する（SPEC-SIM-004） | — | テスト | 📝 |
-| REQ-VEC-05 | SPEC-VEC-018 仮想 PMSM は dq 軸の電圧方程式と運動方程式を前進オイラー法で vec_control_period_s ごとに積分する。 三相の電圧指令を受け取り、三相の電流と機械角を返す | `pmsm_read_phase_currents`, `pmsm_read_rotor_angle_rad`, `pmsm_set_phase_voltages`, `sim_pmsm_as_hal`, `sim_pmsm_init`, `sim_pmsm_step`, `sim_pmsm_torque_nm` | UT-PMSM-01, UT-PMSM-02, UT-PMSM-03, UT-PMSM-04 | ✅ |
-| REQ-VEC-05 | SPEC-VEC-019 ゲート遮断中は電流を 0 A とし、モータは摩擦と負荷で減速する（還流ダイオードを通る電流は扱わない） | `pmsm_gate_shutdown`, `sim_pmsm_step` | UT-PMSM-06 | ✅ |
-| REQ-VEC-05 | SPEC-VEC-020 仮想 PMSM の負荷トルクは、正の向きに回っている間だけ回転を妨げる向きに働く（止まっているモータを逆向きに回さない） | `sim_pmsm_set_load_torque`, `sim_pmsm_step` | UT-PMSM-06, UT-PMSM-07 | ✅ |
-| REQ-VEC-05 | SPEC-VEC-021 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる | — | UT-PMSM-05 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-001 出力電流を制御周期ごとに（状態によらず）計測する | `app_tick` | UT-APP-05 | ✅ |
+| REQ-VEC-03 | SPEC-VEC-011 回転子の角度の変化 ÷ 制御周期 から回転速度を求め、電気角の周波数 [Hz] で表す。 角度が 2π から 0 に戻るときも、変化を −π〜π の範囲で扱って正しく求める | `vec_update_speed` | UT-AVEC-03, UT-VEC-15 | ✅ |
+| REQ-VEC-03 | SPEC-VEC-013 q 軸電流の目標 = speed_kp × 速度の誤差 + 積分項 とし、積分項に speed_ki × 誤差 × 制御周期 を足す。 目標は ±iq_max_a に制限し、制限した周期は積分項を更新しない | `vec_speed_pi` | ST-08, UT-VEC-16 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-009 d 軸電流の目標は 0 A とする | `vec_app_handle_run`, `vec_app_tick` | ST-07, UT-AVEC-02 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-010 RUN 中は、制御周期ごとに三相の電流と回転子の角度を計測し、算出した電圧を三相の電圧指令として PWM へ指令する | `run_vector_row`, `vec_app_handle_run`, `vec_app_tick` | UT-AVEC-02, UT-AVEC-03, UT-AVEC-08 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-012 速度の目標は、運転指令の周波数へ V/f 制御と同じランプで加減速させる（SPEC-VF-005〜008） | `vec_app_handle_run`, `vec_app_start` | ST-07, UT-AVEC-02 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-014 停止指令で速度の目標が 0 Hz に達したら、V/f 制御と同じく STOP に遷移してゲートを遮断する（SPEC-CMD-006） | `vec_app_handle_run`, `vec_app_stop` | ST-09, UT-AVEC-06 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-015 シミュレータの起動オプション --control vf\|vector で制御方式を選ぶ。既定は vf とし、vf の出力は今までと同じにする | `main` | ST-07, UT-OPT-10 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-016 ベクトル制御では、三相の電流のうち絶対値が最大のものを過電流の判定（SPEC-PROT-002・SPEC-PROT-010）に使う | `vec_app_tick` | UT-AVEC-04 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-017 ベクトル制御では vec_control_period_s の周期で計算し、CSV は 0.01 s ごとに 1 行出す。 列は SPEC-SIM-003 の 5 列に speed_hz,id_a,iq_a を加え、voltage_v と current_a には電圧・電流ベクトルの大きさを出す | `main`, `run_vector_row`, `vec_app_get_current_a`, `vec_app_get_current_dq`, `vec_app_get_freq_hz`, `vec_app_get_speed_hz`, `vec_app_get_voltage_v` | ST-07, UT-AVEC-03 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-023 シミュレータの指令 torque <N·m> で、仮想 PMSM の負荷トルクを変える（SPEC-VEC-020） | `apply_one` | ST-08, ST-09, UT-SCMD-09, UT-SCMD-10 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-022 ベクトル制御の標準シナリオでも、C 版と Rust 版の CSV がバイト単位で一致する（SPEC-SIM-004） | — | テスト | ✅ |
+| REQ-VEC-05 | SPEC-VEC-018 仮想 PMSM は dq 軸の電圧方程式と運動方程式を前進オイラー法で vec_control_period_s ごとに積分する。 三相の電圧指令を受け取り、三相の電流と機械角を返す | `pmsm_read_phase_currents`, `pmsm_read_rotor_angle_rad`, `pmsm_set_phase_voltages`, `run_vector_row`, `sim_pmsm_as_hal`, `sim_pmsm_init`, `sim_pmsm_step`, `sim_pmsm_torque_nm` | UT-PMSM-01, UT-PMSM-02, UT-PMSM-03, UT-PMSM-04 | ✅ |
+| REQ-VEC-05 | SPEC-VEC-019 ゲート遮断中は電流を 0 A とし、モータは摩擦と負荷で減速する（還流ダイオードを通る電流は扱わない） | `pmsm_gate_shutdown`, `sim_pmsm_step` | ST-09, UT-PMSM-06 | ✅ |
+| REQ-VEC-05 | SPEC-VEC-020 仮想 PMSM の負荷トルクは、正の向きに回っている間だけ回転を妨げる向きに働く（止まっているモータを逆向きに回さない） | `sim_pmsm_set_load_torque`, `sim_pmsm_step` | ST-08, UT-PMSM-06, UT-PMSM-07 | ✅ |
+| REQ-VEC-05 | SPEC-VEC-021 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる | — | ST-08, UT-PMSM-05 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-001 出力電流を制御周期ごとに（状態によらず）計測する | `app_tick`, `vec_app_tick` | UT-APP-05, UT-AVEC-04 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-002 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | `vf_is_overcurrent` | ST-04, ST-05, UT-APP-09, UT-APP-17, UT-MW-12, UT-MW-13, UT-MW-14 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流を検出した制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `app_shutdown_output`, `app_tick` | ST-05, UT-APP-08, UT-APP-09, UT-APP-10 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流を検出した制御周期には PWM 出力を指令しない | `app_tick` | UT-APP-08 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `app_tick`, `vf_reset` | ST-05, UT-APP-08, UT-MW-08 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-009 ハードウェアがゲートを遮断したかを制御周期ごとに確かめ、STOP・RUN のどちらでも、遮断していれば 電流の計測値によらず過電流と同じ処理で FAULT へ遷移する。原因が続いている間は、異常リセットをしても FAULT に戻る | `app_tick` | UT-APP-18, UT-APP-19, UT-STM-16 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-010 計測電流が数値でない（NaN）ときは、過電流と判定する | `vf_is_overcurrent` | UT-APP-20, UT-MW-15 | ✅ |
-| REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `app_start` | UT-APP-11 | ✅ |
-| REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `app_tick` | ST-06, UT-APP-11 | ✅ |
-| REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `app_reset_fault` | UT-APP-12, UT-APP-13, UT-APP-15, UT-APP-19, UT-APP-20 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流を検出した制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `app_shutdown_output`, `app_tick`, `vec_app_shutdown_output`, `vec_app_tick` | ST-05, UT-APP-08, UT-APP-09, UT-APP-10, UT-AVEC-04 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流を検出した制御周期には PWM 出力を指令しない | `app_tick`, `vec_app_tick` | UT-APP-08 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `app_tick`, `vec_app_tick`, `vf_reset` | ST-05, UT-APP-08, UT-MW-08 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-009 ハードウェアがゲートを遮断したかを制御周期ごとに確かめ、STOP・RUN のどちらでも、遮断していれば 電流の計測値によらず過電流と同じ処理で FAULT へ遷移する。原因が続いている間は、異常リセットをしても FAULT に戻る | `app_tick`, `vec_app_tick` | UT-APP-18, UT-APP-19, UT-AVEC-05, UT-STM-16 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-010 計測電流が数値でない（NaN）ときは、過電流と判定する | `vf_is_overcurrent` | UT-APP-20, UT-AVEC-04, UT-MW-15 | ✅ |
+| REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `app_start`, `vec_app_start` | UT-APP-11, UT-AVEC-07 | ✅ |
+| REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `app_tick`, `vec_app_tick` | ST-06, UT-APP-11 | ✅ |
+| REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `app_reset_fault`, `vec_app_reset_fault` | UT-APP-12, UT-APP-13, UT-APP-15, UT-APP-19, UT-APP-20, UT-AVEC-07 | ✅ |
 | REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る | `HalInverter`, `HalVectorInverter`, `sim_motor_as_hal`, `sim_pmsm_as_hal` | テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-002 層の依存方向を app → middleware、app → hal、driver → hal に限り、違反はビルドエラーにする | `CMakeLists.txt` | レビュー・確認 | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-003 上位 3 層（app・middleware・hal）は OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std） | — | check_layer_includes.cmake | ✅ |
@@ -533,7 +567,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-SIM-02 | SPEC-SIM-004 C 版と Rust 版の CSV は、同じシナリオでバイト単位で一致する | — | テスト | ✅ |
 | REQ-SIM-03 | SPEC-SIM-005 起動オプション --realtime を付けると、制御周期ごとに実時間に合わせて SPEC-SIM-003 の CSV を 1 行ずつ出力し、行ごとに flush する。オプションなしの動作と出力は今までどおりとする（SPEC-SIM-004 を保つ） | `main` | ST-RT-01, ST-RT-02, UT-OPT-01, UT-OPT-02, UT-OPT-05, UT-OPT-07 | ✅ |
 | REQ-SIM-03 | SPEC-SIM-006 実時間モードの実行時間を --duration で指定できる。既定は sim_duration_s とし、0 なら quit の指令まで動き続ける | `main` | ST-RT-01, ST-RT-03, UT-OPT-01, UT-OPT-02, UT-OPT-03, UT-OPT-04, UT-OPT-06 | ✅ |
-| REQ-SIM-04 | SPEC-SIM-007 実時間モードでは標準入力から 1 行 1 指令を受け付ける（run <周波数 Hz> / stop / reset / load <抵抗 Ω> / quit）。指令は次の制御周期の始めに反映する。形式の違う指令は無視し、理由を標準エラーに出す | `apply_commands`, `main` | ST-RT-04, ST-RT-06, UT-OPT-08, UT-OPT-09, UT-SCMD-01, UT-SCMD-02, UT-SCMD-03, UT-SCMD-04 | ✅ |
+| REQ-SIM-04 | SPEC-SIM-007 実時間モードでは標準入力から 1 行 1 指令を受け付ける（run <周波数 Hz> / stop / reset / load <抵抗 Ω> / quit）。指令は次の制御周期の始めに反映する。形式の違う指令は無視し、理由を標準エラーに出す | `apply_commands`, `apply_one`, `main` | ST-RT-04, ST-RT-06, UT-OPT-08, UT-OPT-09, UT-SCMD-01, UT-SCMD-02, UT-SCMD-03, UT-SCMD-04, UT-SCMD-10 | ✅ |
 | REQ-SIM-04 | SPEC-SIM-008 指令の形式と反映のタイミングは C 版と Rust 版で同じとし、同じ指令列に対して同じ CSV を出す | `load_scenario` | ST-RT-05, ST-RT-06, UT-OPT-08, UT-SCMD-01, UT-SCMD-05, UT-SCMD-06, UT-SCMD-07 | ✅ |
 | REQ-HW-01 | SPEC-HW-001 app・middleware・hal を変更せずに、実機ドライバと組み合わせて Cortex-M4F 向けにビルドできる | `CMakeLists.txt`, `stm32_inverter_as_hal` | UT-STM-14, テスト | ✅ |
 | REQ-HW-01 | SPEC-HW-002 指令された線間電圧（実効値）と周波数の三相正弦波（U → V → W の順に 120° ずつ遅れる）を PWM で出力する | `duty_to_count`, `hal_set_pwm_voltage`, `stm32_inverter_on_pwm_update`, `stm32_pwm_calc_duty`, `write_zero_voltage` | UT-STM-01, UT-STM-08 | ✅ |
@@ -574,7 +608,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 ```mermaid
 flowchart LR
-    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 111 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"] --> G["just tsan"]
+    A["just fmt-check"] --> B["just lint"] --> C["just test<br/>（ctest 125 件）"] --> D["just cov<br/>（gcovr 100%）"] --> E["just wave"] --> F["just docs"] --> G["just tsan"]
     C -.->|失敗| X["CI 失敗 → PR をマージ不可"]
     D -.->|未達| X
 ```

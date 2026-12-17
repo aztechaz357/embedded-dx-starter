@@ -11,9 +11,10 @@
 ## 1. 目的と範囲
 
 本書は、汎用インバータの制御ソフトウェアを PC 上で模擬する `embedded-inverter-blueprint-c` の構造と振る舞いを定義する。
-対象は次の 9 つのソフトウェア要素とする。
+対象は次の 10 のソフトウェア要素とする。
 
 - アプリ層 `app_state`
+- アプリ層 `app_vec`（ベクトル制御の状態遷移と制御周期の処理。`sim_inv --control vector` で使う）
 - アプリ層 `control_task`（制御周期の割り込みと共有データの保護。実機で使う。4.3 節）
 - ミドルウェア層 `control_vf`
 - ミドルウェア層 `control_vec`（ベクトル制御の座標変換・電流制御・速度制御。作成中）
@@ -39,7 +40,7 @@
 | REQ-VEC-01 | 三相の電流と電圧を、回転子に固定した d 軸・q 軸の量に変換し、元に戻せること | SPEC-VEC-001, SPEC-VEC-002, SPEC-VEC-003, SPEC-VEC-004 | ✅ 実装済 0.9.0 |
 | REQ-VEC-02 | d 軸・q 軸の電流を、それぞれの目標に追従させること | SPEC-VEC-005, SPEC-VEC-006, SPEC-VEC-007, SPEC-VEC-008 | ✅ 実装済 0.9.0 |
 | REQ-VEC-03 | 回転速度を運転指令の周波数に追従させること | SPEC-VEC-011, SPEC-VEC-013 | ✅ 実装済 0.9.0 |
-| REQ-VEC-04 | 制御方式を V/f 制御とベクトル制御から選べ、保護と状態遷移は同じものを使うこと | SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-012, SPEC-VEC-014, SPEC-VEC-015, SPEC-VEC-016, SPEC-VEC-017, SPEC-VEC-023, SPEC-VEC-022 | 📝 計画 0.9.0 |
+| REQ-VEC-04 | 制御方式を V/f 制御とベクトル制御から選べ、保護と状態遷移は同じものを使うこと | SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-012, SPEC-VEC-014, SPEC-VEC-015, SPEC-VEC-016, SPEC-VEC-017, SPEC-VEC-023, SPEC-VEC-022 | ✅ 実装済 0.9.0 |
 | REQ-VEC-05 | ベクトル制御を、PC 上の仮想モータと組み合わせて閉ループで確かめられること | SPEC-VEC-018, SPEC-VEC-019, SPEC-VEC-020, SPEC-VEC-021 | ✅ 実装済 0.9.0 |
 | REQ-PROT-01 | 過電流からインバータとモータを保護すること | SPEC-PROT-001, SPEC-PROT-002, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-009, SPEC-PROT-010 | ✅ 実装済 0.1.0 |
 | REQ-PROT-02 | 異常停止の後、意図せず運転を再開しないこと | — | ✅ 実装済 0.1.0 |
@@ -89,6 +90,7 @@ flowchart TB
     end
     subgraph L1["01_app : layer_app"]
         APP["app_state<br/>STOP / RUN / FAULT"]
+        AVEC["app_vec<br/>ベクトル制御の制御周期（100 µs）"]
     end
     subgraph L2["02_middleware : layer_middleware"]
         VF["control_vf<br/>ランプ / V/f / 過電流判定"]
@@ -105,6 +107,9 @@ flowchart TB
     end
     APP -->|uses| VF
     APP -->|抽象に依存| HAL
+    AVEC -->|uses| VEC
+    AVEC -->|ランプ・過電流判定| VF
+    AVEC -->|抽象に依存| HAL
     SIM -.->|実装 sim_motor_as_hal| HAL
     STM -.->|実装 stm32_inverter_as_hal| HAL
     MAIN -->|links| APP
@@ -132,7 +137,7 @@ flowchart TB
 
 | 要素 | 役割 | 依存先 |
 |---|---|---|
-| `01_app`（`app_state`） | 上位：状態遷移と制御周期の方針 | 抽象 `HalInverter` だけを知る。ドライバのヘッダは include パスに無い |
+| `01_app`（`app_state`・`app_vec`） | 上位：状態遷移と制御周期の方針 | 抽象 `HalInverter`（`app_vec` は `HalVectorInverter`）だけを知る。ドライバのヘッダは include パスに無い |
 | `03_hal`（`HalInverter`） | 抽象：ハードウェアに求める操作（PWM 出力・電流読み出し・ゲート遮断）。ベクトル制御用には、三相の電圧と電流・回転子の角度を扱う `HalVectorInverter` を持つ | なし |
 | `04_driver/sim`（`sim_motor`・`sim_pmsm`） | 詳細：PC 用の模擬モータと仮想 PMSM | 抽象 `HalInverter` を実装する（`sim_motor_as_hal`）。仮想 PMSM は `HalVectorInverter` を実装する（`sim_pmsm_as_hal`） |
 | `04_driver/stm32`（`stm32_inverter`） | 詳細：実機の PWM と ADC | 抽象 `HalInverter` を実装する（`stm32_inverter_as_hal`） |
@@ -674,11 +679,14 @@ embedded-inverter-blueprint-c/
 ├── layers/
 │   ├── 01_app/          include/app_state.h      src/app_state.c
 │   │                    include/control_task.h   src/control_task.c
+│   │                    include/app_vec.h        src/app_vec.c
 │   ├── 02_middleware/   include/control_vf.h     src/control_vf.c
 │   │                    include/control_vec.h    src/control_vec.c
 │   ├── 03_hal/          include/hal_inverter.h
 │   └── 04_driver/sim/   include/sim_motor.h      src/sim_motor.c
-├── app_main/main.c                 # DI とシナリオ（PC 用）
+│                        include/sim_pmsm.h       src/sim_pmsm.c
+├── app_main/main.c                 # DI とシナリオ（PC 用。--control で V/f 制御とベクトル制御を選ぶ）
+├── scenarios/                      # sim_inv --commands 用の指令ファイル
 ├── firmware/                       # NUCLEO-G474RE 用の main.c・board.c・リンカスクリプト
 ├── tests/                          # GoogleTest（テスト設計書を参照）
 ├── cmake/check_layer_includes.cmake

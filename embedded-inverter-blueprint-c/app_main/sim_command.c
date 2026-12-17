@@ -99,6 +99,19 @@ SimCmdParseResult sim_command_parse(const char *line, SimCommand *out, char *err
     }
 
     out->value = 0.0;
+    if (strcmp(tok[0], "torque") == 0) {
+        double v = 0.0;
+        if ((n != 2) || !parse_number(tok[1], &v)) {
+            return fail(err, errlen, "torque にはトルク [N·m] を 1 つ指定してください",
+                        (n >= 2) ? tok[1] : NULL);
+        }
+        if (!((v >= 0.0) && (v <= SIM_CMD_MAX_TORQUE_NM))) {
+            return fail(err, errlen, "torque のトルクは 0〜10 N·m です", tok[1]);
+        }
+        out->kind = SIM_CMD_TORQUE;
+        out->value = v;
+        return SIM_CMD_PARSE_OK;
+    }
     if ((strcmp(tok[0], "run") == 0) || (strcmp(tok[0], "load") == 0)) {
         const bool is_run = (tok[0][0] == 'r');
         double v = 0.0;
@@ -149,6 +162,7 @@ void sim_command_apply(const SimCommand *cmd, AppContext *app, SimMotor *motor)
     case SIM_CMD_LOAD:
         sim_motor_set_resistance(motor, (float)cmd->value);
         break;
+    case SIM_CMD_TORQUE: /* V/f 制御の模擬モータに負荷トルクはない */
     case SIM_CMD_QUIT:
     default:
         break;

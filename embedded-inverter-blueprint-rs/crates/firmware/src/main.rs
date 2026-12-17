@@ -194,7 +194,7 @@ fn handle_line(uart: &mut Uart, line: &str) {
         Ok(Some(Command::Reset)) => {
             TASK.with(InverterApp::reset_fault);
         }
-        Ok(Some(Command::Load(_) | Command::Quit)) => {
+        Ok(Some(Command::Load(_) | Command::Torque(_) | Command::Quit)) => {
             let _ = writeln!(uart, "# command error: simulator only");
         }
         Err(e) => {
