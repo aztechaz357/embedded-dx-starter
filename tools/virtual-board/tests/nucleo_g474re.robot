@@ -14,6 +14,7 @@ Resource          ${RENODEKEYWORDS}
 *** Variables ***
 ${BOARD}          ${CURDIR}/../nucleo_g474re.resc
 ${OC_A}           15
+${OC_TRIP_COUNT}    3
 ${FIRMWARE}       ${CURDIR}/../../../embedded-inverter-blueprint-c/build-stm32/bin/nucleo_g474re.elf
 ${DC_V}           320
 
@@ -119,10 +120,11 @@ VB-05 過負荷で過電流トリップし、ゲートを遮断する
     Run For    0.3
     Last Row Should Be    FAULT    0    0
     States Should Be    STOP    RUN    FAULT
-    Trip Row Should Be First Above    ${OC_A}
+    Trip Row Should Follow Consecutive Above    ${OC_A}    ${OC_TRIP_COUNT}
     Gate Should Be Off
-    # 計測は 10 ms ごとで、計測値は振幅の 86.6% 以上なので、電流の増え方により 1 制御周期より長く掛かる
-    Value Should Be Between    tim1.motor OvercurrentToShutdownMs    0    30
+    # 計測は 10 ms ごとで、計測値は振幅の 86.6% 以上なので、電流の増え方により 1 制御周期より長く掛かる。
+    # さらに、過電流が 3 周期続くまで待つ（SPEC-PROT-011）ので、2 周期（20 ms）長くなる
+    Value Should Be Between    tim1.motor OvercurrentToShutdownMs    0    50
 
 VB-06 異常リセットするまで再運転しない
     Start Motor
@@ -147,7 +149,7 @@ VB-07 軸が回らないまま加速するとトリップする
     Execute Command    tim1.motor Locked true
     Start Motor
     Last Row Should Be    FAULT    0    0
-    Trip Row Should Be First Above    ${OC_A}
+    Trip Row Should Follow Consecutive Above    ${OC_A}    ${OC_TRIP_COUNT}
     Gate Should Be Off
 
 VB-08 停止中の過電流でも FAULT になる

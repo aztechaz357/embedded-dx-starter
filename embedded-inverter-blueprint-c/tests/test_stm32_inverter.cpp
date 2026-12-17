@@ -575,7 +575,7 @@ TEST_F(Stm32Test, InvalidCommandOutputsZeroVoltage)
  * 結合テスト（app 層 ＋ 実機ドライバ ＋ 模擬レジスタ）
  * @par 手順
  * -# app_start(50 Hz) の後、app_tick を 10 回行う
- * -# 電流を U = 16 A（しきい値 15 A）にして app_tick を 1 回行う
+ * -# 電流を U = 16 A（しきい値 15 A）にして app_tick を OC_TRIP_COUNT（3）回行う
  * @par 期待値
  * - 手順 1: RUN になり、ゲートが有効
  * - 手順 2: FAULT になり、ゲートが遮断
@@ -593,7 +593,9 @@ TEST_F(Stm32Test, WorksWithAppLayer)
     EXPECT_EQ(app_get_state(&app), INV_STATE_RUN);
     EXPECT_TRUE(GateOn());
     SetCurrent(16.0f, -8.0f);
-    app_tick(&app, 0.01f);
+    for (unsigned int k = 0U; k < OC_TRIP_COUNT; ++k) {
+        app_tick(&app, 0.01f);
+    }
     EXPECT_EQ(app_get_state(&app), INV_STATE_FAULT);
     EXPECT_FALSE(GateOn());
 }
@@ -686,7 +688,7 @@ TEST_F(Stm32Test, HardwareBreakCausesFaultAndCanRecover)
  * ISR の JEOS は、変換が終わると 1 になり、1 を書くと消える。メモリでは消えないので、止まったことはテストが 0 にして表す
  * @par 手順
  * -# 50 Hz の運転中に、JEOS と ADRDY を 1 にして app_tick を 1 回行う
- * -# JEOS を 0 にして（電流の値は 0 A のまま）、app_tick を 1 回行う
+ * -# JEOS を 0 にして（電流の値は 0 A のまま）、app_tick を OC_TRIP_COUNT（3）回行う
  * -# JEOS を 1 に戻し、異常リセットと運転指令を出して app_tick を 1 回行う
  * @par 期待値
  * - 手順 1: RUN のまま。ISR には JEOS だけを書く（ほかのフラグを消さない）
@@ -709,7 +711,9 @@ TEST_F(Stm32Test, StoppedAdcCausesFaultAndCanRecover)
     EXPECT_EQ(g_adc.ISR, ADC_ISR_JEOS);
 
     g_adc.ISR = 0U;
-    app_tick(&app, 0.01f);
+    for (unsigned int k = 0U; k < OC_TRIP_COUNT; ++k) {
+        app_tick(&app, 0.01f);
+    }
     EXPECT_EQ(app_get_state(&app), INV_STATE_FAULT);
     EXPECT_TRUE(std::isinf(app_get_current_a(&app)));
     EXPECT_FALSE(GateOn());

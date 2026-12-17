@@ -11,6 +11,10 @@ parameters:
     value: 15.0
     unit: A
     text: 過電流しきい値（絶対値で判定）
+  - name: oc_trip_count
+    value: 3
+    unit: 周期
+    text: 過電流で FAULT にするのに要る、過電流の判定が連続した制御周期の数
 
 requirements:
   - id: REQ-PROT-01
@@ -29,9 +33,9 @@ requirements:
         text: 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする）
         params: [oc_threshold_a]
       - id: SPEC-PROT-003
-        text: STOP・RUN のどちらでも、過電流を検出した制御周期のうちに FAULT へ遷移し、ゲートを遮断する
+        text: STOP・RUN のどちらでも、過電流でトリップする（SPEC-PROT-011）制御周期のうちに FAULT へ遷移し、ゲートを遮断する
       - id: SPEC-PROT-004
-        text: 過電流の判定を状態ごとの処理より先に行い、過電流を検出した制御周期には PWM 出力を指令しない
+        text: 過電流の判定を状態ごとの処理より先に行い、過電流でトリップする制御周期には PWM 出力を指令しない
       - id: SPEC-PROT-005
         text: FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す
       - id: SPEC-PROT-009
@@ -61,3 +65,18 @@ requirements:
         specs:
           - id: SPEC-PROT-008
             text: 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない
+
+  - id: REQ-PROT-03
+    text: 電流の計測に乗ったノイズで、誤って異常停止しないこと
+    reason: 1 制御周期だけの計測ノイズで FAULT になると、操作者が異常リセットするまで運転が止まってしまうため
+    description: >-
+      過電流の判定が続いたときだけ FAULT にする。待つのは oc_trip_count − 1 周期だけで、短い時間で素子を壊す大きな過電流は、ハードウェアの遮断（SPEC-PROT-009）が制御周期を待たずに止める。
+    status: implemented
+    since: 0.2.0
+    specs:
+      - id: SPEC-PROT-011
+        text: 過電流の判定（SPEC-PROT-002・SPEC-PROT-010）が oc_trip_count 周期連続したときにトリップする。連続が oc_trip_count − 1 周期まではトリップせず、過電流でないときと同じく運転を続ける
+        params: [oc_trip_count]
+        note: ハードウェアの遮断（SPEC-PROT-009）は連続を待たず、その周期のうちに FAULT へ遷移する
+      - id: SPEC-PROT-012
+        text: 過電流でない周期があれば、連続の数を 0 に戻す。初期化のときと、FAULT へ遷移するとき（ハードウェアの遮断によるものを含む）にも 0 に戻す

@@ -1,4 +1,4 @@
-//! # inv_middleware — \[ミドルウェア層\] V/f 一定制御・加減速ランプ・過電流保護・ベクトル制御（[`vector`]）
+//! # inv_middleware — \[ミドルウェア層\] V/f 一定制御・加減速ランプ・過電流保護（連続 N 回の判定器 [`OcFilter`]）・ベクトル制御（[`vector`]）
 //!
 //! 他層に一切依存しない純粋ロジック（`#![no_std]`・外部依存ゼロ）。
 //! 浮動小数点の絶対値も `core` の範囲で自前実装している（`f64::abs` は `std` 側のため）。
@@ -125,6 +125,56 @@ pub fn is_overcurrent(cfg: &ControlConfig, current_a: f64) -> bool {
     !(abs(current_a) <= cfg.oc_threshold_a)
 }
 
+/// 過電流でトリップするのに要る、過電流の判定が連続した制御周期の数（USDM のパラメータ `oc_trip_count`）
+pub const OC_TRIP_COUNT: u32 = 3;
+
+/// 過電流の連続 N 回判定器（N = [`OC_TRIP_COUNT`]）
+///
+/// 1 制御周期だけの計測ノイズで FAULT にしないよう、過電流の判定が N 周期続いたときだけトリップする。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct OcFilter {
+    /// 過電流の判定が連続した制御周期の数（[`OC_TRIP_COUNT`] で飽和する）
+    count: u32,
+}
+
+impl OcFilter {
+    /// 連続の数 0 で生成する
+    ///
+    /// Trace: SPEC-PROT-012
+    pub const fn new() -> Self {
+        Self { count: 0 }
+    }
+
+    /// 連続の数を 0 に戻す（初期化と FAULT への遷移で呼ぶ）
+    ///
+    /// Trace: SPEC-PROT-012
+    pub fn reset(&mut self) {
+        self.count = 0;
+    }
+
+    /// 1 制御周期分の過電流の判定（[`is_overcurrent`] の結果）を入れ、トリップするかを返す
+    ///
+    /// 過電流なら連続の数を 1 増やし（[`OC_TRIP_COUNT`] で飽和）、過電流でなければ 0 に戻す。
+    /// 連続の数が [`OC_TRIP_COUNT`] に達したら `true` を返す。
+    ///
+    /// Trace: SPEC-PROT-011, SPEC-PROT-012
+    pub fn update(&mut self, overcurrent: bool) -> bool {
+        if !overcurrent {
+            self.count = 0;
+        } else if self.count < OC_TRIP_COUNT {
+            self.count += 1;
+        }
+        self.count >= OC_TRIP_COUNT
+    }
+
+    /// 過電流の判定が連続した制御周期の数（0〜[`OC_TRIP_COUNT`]）
+    ///
+    /// Trace: SPEC-PROT-011
+    pub const fn count(&self) -> u32 {
+        self.count
+    }
+}
+
 /// 絶対値（`no_std` 対応の自前実装）
 const fn abs(x: f64) -> f64 {
     if x < 0.0 {
@@ -136,7 +186,7 @@ const fn abs(x: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    //! ミドルウェア層の単体テスト（UT-MW-01〜14）
+    //! ミドルウェア層の単体テスト（UT-MW-01〜19）
     //!
     //! - 共通の前提: `cfg()` のパラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s（1 周期のランプ幅 0.5 Hz）
     //! - 浮動小数の比較: `assert_close`（|実測 − 期待| < 1e-9）
@@ -426,5 +476,104 @@ mod tests {
     #[test]
     fn nan_current_is_overcurrent() {
         assert!(is_overcurrent(&cfg(), f64::NAN));
+    }
+
+    // ---- 過電流の連続 N 回判定器（N = OC_TRIP_COUNT = 3） ----
+    /// 判定器に同じ判定を n 回入れ、最後の戻り値を返す
+    fn update_times(filter: &mut OcFilter, overcurrent: bool, n: u32) -> bool {
+        let mut tripped = false;
+        for _ in 0..n {
+            tripped = filter.update(overcurrent);
+        }
+        tripped
+    }
+
+    /// UT-MW-16 過電流が N − 1 回連続してもトリップしない
+    ///
+    /// - **目的**: 1〜2 周期だけの計測ノイズで FAULT にならないことを確認する。
+    /// - **技法**: 境界値分析（連続 N − 1 = 2 回：境界の内側）
+    /// - **前提**: `OcFilter::new()` 直後（連続の数 0）
+    /// - **手順**:
+    ///   1. `update(true)` を 2 回呼ぶ
+    /// - **期待値**:
+    ///   - どちらの戻り値も `false`
+    ///   - `count()` = 2
+    /// - **Verifies**: SPEC-PROT-011
+    #[test]
+    fn oc_filter_does_not_trip_before_n_consecutive() {
+        let mut filter = OcFilter::new();
+        assert!(!filter.update(true));
+        assert!(!filter.update(true));
+        assert_eq!(filter.count(), 2);
+    }
+
+    /// UT-MW-17 過電流が N 回連続したらトリップし、続けて入れてもトリップを保つ
+    ///
+    /// - **目的**: N（= 3）回目の連続でトリップすることと、連続の数が N で飽和して桁あふれしないことを確認する。
+    /// - **技法**: 境界値分析（連続 N = 3 回：境界ちょうど、N + 1 = 4 回：境界の外側）
+    /// - **前提**: `OcFilter::new()` 直後（連続の数 0）
+    /// - **手順**:
+    ///   1. `update(true)` を 3 回呼ぶ
+    ///   2. さらに 1 回呼ぶ
+    /// - **期待値**:
+    ///   - 手順 1: 3 回目の戻り値 = `true`、`count()` = 3
+    ///   - 手順 2: 戻り値 = `true`、`count()` = 3 のまま（飽和）
+    /// - **Verifies**: SPEC-PROT-011
+    #[test]
+    fn oc_filter_trips_on_n_consecutive_and_saturates() {
+        let mut filter = OcFilter::new();
+        assert!(update_times(&mut filter, true, OC_TRIP_COUNT));
+        assert_eq!(filter.count(), OC_TRIP_COUNT);
+        assert!(filter.update(true));
+        assert_eq!(filter.count(), OC_TRIP_COUNT);
+    }
+
+    /// UT-MW-18 途中で正常値に戻ると連続の数が 0 に戻る
+    ///
+    /// - **目的**: 過電流が途切れたら数え直すこと（飛び飛びの過電流ではトリップしないこと）を確認する。
+    /// - **技法**: 状態遷移テスト（連続の数 2 → 0 → 1 → 2 → 3）
+    /// - **前提**: `OcFilter::new()` 直後（連続の数 0）
+    /// - **手順**:
+    ///   1. 過電流を 2 回、正常を 1 回入れる
+    ///   2. 過電流を 2 回入れる
+    ///   3. 過電流を 1 回入れる
+    /// - **期待値**:
+    ///   - 手順 1: 戻り値 = `false`、`count()` = 0
+    ///   - 手順 2: 戻り値 = `false`、`count()` = 2（過電流は計 4 回でも、連続していない）
+    ///   - 手順 3: 戻り値 = `true`
+    /// - **Verifies**: SPEC-PROT-011, SPEC-PROT-012
+    #[test]
+    fn oc_filter_normal_sample_resets_count() {
+        let mut filter = OcFilter::new();
+        update_times(&mut filter, true, OC_TRIP_COUNT - 1);
+        assert!(!filter.update(false));
+        assert_eq!(filter.count(), 0);
+
+        assert!(!update_times(&mut filter, true, OC_TRIP_COUNT - 1));
+        assert_eq!(filter.count(), 2);
+        assert!(filter.update(true));
+    }
+
+    /// UT-MW-19 リセットで連続の数が 0 に戻り、数え直す
+    ///
+    /// - **目的**: FAULT への遷移・初期化で呼ぶ `reset()` が、トリップの状態を残さないことを確認する。
+    /// - **技法**: 正常系
+    /// - **前提**: 過電流を 3 回入れてトリップした状態
+    /// - **手順**:
+    ///   1. `reset()` を呼ぶ
+    ///   2. 過電流を 1 回入れる
+    /// - **期待値**:
+    ///   - 手順 1: `count()` = 0
+    ///   - 手順 2: 戻り値 = `false`、`count()` = 1
+    /// - **Verifies**: SPEC-PROT-012
+    #[test]
+    fn oc_filter_reset_clears_count() {
+        let mut filter = OcFilter::default();
+        assert!(update_times(&mut filter, true, OC_TRIP_COUNT));
+
+        filter.reset();
+        assert_eq!(filter.count(), 0);
+        assert!(!filter.update(true));
+        assert_eq!(filter.count(), 1);
     }
 }

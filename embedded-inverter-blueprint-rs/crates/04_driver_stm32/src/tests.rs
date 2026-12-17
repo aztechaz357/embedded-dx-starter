@@ -8,7 +8,7 @@
 use super::*;
 use core::convert::Infallible;
 use embedded_hal::{digital, pwm};
-use inv_app::{ControlConfig, InverterApp, InverterState};
+use inv_app::{ControlConfig, InverterApp, InverterState, OC_TRIP_COUNT};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -423,17 +423,18 @@ fn init_failure_keeps_gate_off() {
 /// - **前提**: app 層に注入し、50 Hz の運転中
 /// - **手順**:
 ///   1. 電流計測・PWM（U・V・W 相のそれぞれ）・ゲートの遮断のどれか 1 つを故障させ、更新割り込みの処理と `tick` を行う
-///   2. PWM とゲートの故障では、故障が直ったことにして `reset_fault`・`start`・`tick` を行う
+///      （故障は電流を測れない＝過電流として app 層に伝わるため、`tick` は `OC_TRIP_COUNT`（3）回行う）
+///   2. PWM とゲートの故障では、故障が直ったことにして `reset_fault`・`start`・`tick`（`OC_TRIP_COUNT` 回）を行う
 /// - **期待値**:
-///   - 手順 1: `Fault` になり、ドライバはゲートを遮断する（遮断の操作ができないときは、線間電圧を 0 V にする）
-///   - 手順 2: 再び `Fault` になり、運転を再開しない
+///   - 手順 1: `Fault` になり、ドライバはゲートを遮断する（遮断の操作ができないときは、線間電圧を 0 V にする）。PWM の故障では `tick` を待たずに遮断する
+///   - 手順 2: 再び `Fault` になり、その間もゲートを有効にしない（運転を再開しない）
 /// - **Verifies**: SPEC-HW-014, SPEC-HW-017
 #[test]
 fn hardware_failure_trips_app() {
     // 電流計測の故障
     let (b, mut app) = running_app();
     b.counts.set(None);
-    app.tick(0.01);
+    tick_trip_count(&mut app);
     assert_eq!(app.state(), InverterState::Fault);
     assert!(!b.gate.get());
 
@@ -443,7 +444,7 @@ fn hardware_failure_trips_app() {
         b.pwm_broken[phase].set(true);
         app.hal_mut().on_pwm_update();
         assert!(!b.gate.get(), "phase {phase}"); // 制御周期を待たずに遮断する
-        app.tick(0.01);
+        tick_trip_count(&mut app);
         assert_eq!(app.state(), InverterState::Fault, "phase {phase}");
         b.pwm_broken[phase].set(false);
         assert_stays_stopped(&b, &mut app);
@@ -453,7 +454,7 @@ fn hardware_failure_trips_app() {
     let (b, mut app) = running_app();
     b.gate_low_broken.set(true);
     b.counts.set(Some([2848, 1648])); // 16 A: 過電流
-    app.tick(0.01);
+    tick_trip_count(&mut app);
     assert_eq!(app.state(), InverterState::Fault);
     assert!(is_zero_voltage(&b));
     b.gate_low_broken.set(false);
@@ -478,7 +479,7 @@ fn hardware_failure_trips_app() {
 /// - **技法**: 結合テスト（app 層 ＋ 実機ドライバ ＋ 模擬の周辺回路）
 /// - **手順**:
 ///   1. `start(50.0)` の後、`tick` と `set_frequency` を 10 回行う
-///   2. 電流を U = 16 A（しきい値 15 A）にして `tick` を 1 回行う
+///   2. 電流を U = 16 A（しきい値 15 A）にして `tick` を `OC_TRIP_COUNT`（3）回行う
 /// - **期待値**:
 ///   - 手順 1: `Run` になり、ゲートが有効で、線間電圧が出ている
 ///   - 手順 2: `Fault` になり、ゲートが遮断され、線間電圧が 0 V になる
@@ -489,7 +490,7 @@ fn works_with_app_layer() {
     assert_eq!(app.state(), InverterState::Run);
     assert!(b.gate.get() && !is_zero_voltage(&b));
     b.counts.set(Some([2848, 1648]));
-    app.tick(0.01);
+    tick_trip_count(&mut app);
     assert_eq!(app.state(), InverterState::Fault);
     assert!(!b.gate.get() && is_zero_voltage(&b));
 }
@@ -582,11 +583,18 @@ fn running_app() -> (Board, InverterApp<FakeInverter<impl PhaseCurrentAdc>>) {
 }
 
 /// 異常リセットと運転指令をしても、ゲートが有効にならないことを確かめる
+/// 過電流でトリップするのに要る回数（`OC_TRIP_COUNT`）だけ `tick` を行う
+fn tick_trip_count<H: HalInverter>(app: &mut InverterApp<H>) {
+    for _ in 0..OC_TRIP_COUNT {
+        app.tick(0.01);
+    }
+}
+
 fn assert_stays_stopped<H: HalInverter>(b: &Board, app: &mut InverterApp<H>) {
     b.gate_was_high.set(false);
     app.reset_fault();
     app.start(50.0);
-    app.tick(0.01);
+    tick_trip_count(app);
     assert_eq!(app.state(), InverterState::Fault);
     assert!(!b.gate_was_high.get());
 }

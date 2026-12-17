@@ -261,25 +261,27 @@ TEST_F(VecAppTest, MeasuresDqCurrentAndSpeedWhileStopped)
 }
 
 /**
- * @test UT-AVEC-04 三相のどれか 1 つでも過電流なら FAULT にしてゲートを遮断する
+ * @test UT-AVEC-04 三相のどれか 1 つでも過電流の周期が N 回続いたら FAULT にしてゲートを遮断する
  * @par 目的
  * 三相の電流のうち絶対値が最大のものでしきい値と比べること、しきい値ちょうどは正常とみなすこと、
- * NaN を過電流とみなすことを確認する。
- * @verifies SPEC-VEC-016, SPEC-PROT-001, SPEC-PROT-003, SPEC-PROT-010
+ * NaN を過電流とみなすこと、V/f 制御と同じく過電流が N（= OC_TRIP_COUNT = 3）周期続いてからトリップすることを確認する。
+ * @verifies SPEC-VEC-016, SPEC-PROT-001, SPEC-PROT-003, SPEC-PROT-010, SPEC-PROT-011
  * @par 技法
- * 境界値分析（15 A ちょうど・超え）と同値分割（相ごと・NaN）
+ * 境界値分析（15 A ちょうど・超え、連続 N − 1 回 / N 回）と同値分割（相ごと・NaN）
  * @par 前提
  * 運転指令 10 Hz で 10 周期運転（RUN）
  * @par 手順
  * -# W 相だけ −15 A（ちょうど）、ほかは 7.5 A にして 1 周期進める
- * -# W 相を −15.01 A にして 1 周期進める
- * -# リセットし、V 相だけ NaN にして 1 周期進める（STOP 中）
- * -# リセットし、U 相だけ 16 A にして 1 周期進める（STOP 中）
+ * -# W 相を −15.01 A にして N − 1 = 2 周期進める
+ * -# さらに 1 周期進める
+ * -# リセットし、V 相だけ NaN にして N = 3 周期進める（STOP 中）
+ * -# リセットし、U 相だけ 16 A にして N = 3 周期進める（STOP 中）
  * @par 期待値
  * - 手順 1: RUN のまま
- * - 手順 2: FAULT、速度の目標 0 Hz、電圧 0 V、gate_shutdown の呼び出し 1 回、この周期は電圧を出さない
- * - 手順 3: FAULT、gate_shutdown の呼び出し 2 回
- * - 手順 4: FAULT、gate_shutdown の呼び出し 3 回
+ * - 手順 2: RUN のまま、毎周期電圧を出す
+ * - 手順 3: FAULT、速度の目標 0 Hz、電圧 0 V、gate_shutdown の呼び出し 1 回、この周期は電圧を出さない
+ * - 手順 4: FAULT、gate_shutdown の呼び出し 2 回
+ * - 手順 5: FAULT、gate_shutdown の呼び出し 3 回
  */
 TEST_F(VecAppTest, OvercurrentOnAnyPhaseTrips)
 {
@@ -293,26 +295,30 @@ TEST_F(VecAppTest, OvercurrentOnAnyPhaseTrips)
     EXPECT_EQ(vec_app_get_state(&app_), INV_STATE_RUN);
 
     fake_.iw = -15.01f;
+    Tick(static_cast<int>(OC_TRIP_COUNT) - 1);
+    EXPECT_EQ(vec_app_get_state(&app_), INV_STATE_RUN);
+    EXPECT_EQ(fake_.pwm_calls, pwm_before + static_cast<int>(OC_TRIP_COUNT));
+
     Tick(1);
     EXPECT_EQ(vec_app_get_state(&app_), INV_STATE_FAULT);
     EXPECT_EQ(vec_app_get_freq_hz(&app_), 0.0f);
     EXPECT_EQ(vec_app_get_voltage_v(&app_), 0.0f);
     EXPECT_EQ(fake_.shutdown_calls, 1);
-    EXPECT_EQ(fake_.pwm_calls, pwm_before + 1);
+    EXPECT_EQ(fake_.pwm_calls, pwm_before + static_cast<int>(OC_TRIP_COUNT));
 
     fake_.iu = 0.0f;
     fake_.iv = std::numeric_limits<float>::quiet_NaN();
     fake_.iw = 0.0f;
     vec_app_reset_fault(&app_);
     EXPECT_EQ(vec_app_get_state(&app_), INV_STATE_STOP);
-    Tick(1);
+    Tick(static_cast<int>(OC_TRIP_COUNT));
     EXPECT_EQ(vec_app_get_state(&app_), INV_STATE_FAULT);
     EXPECT_EQ(fake_.shutdown_calls, 2);
 
     fake_.iu = 16.0f;
     fake_.iv = 0.0f;
     vec_app_reset_fault(&app_);
-    Tick(1);
+    Tick(static_cast<int>(OC_TRIP_COUNT));
     EXPECT_EQ(vec_app_get_state(&app_), INV_STATE_FAULT);
     EXPECT_EQ(fake_.shutdown_calls, 3);
 }

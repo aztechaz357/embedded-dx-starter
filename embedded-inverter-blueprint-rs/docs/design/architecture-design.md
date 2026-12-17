@@ -44,6 +44,7 @@
 | REQ-PROT-02 | 異常停止の後、意図せず運転を再開しないこと | — | ✅ 実装済 0.1.0 |
 | 　REQ-PROT-02-01 | 異常停止の状態を維持すること | SPEC-PROT-006, SPEC-PROT-007 | ✅ 実装済 0.1.0 |
 | 　REQ-PROT-02-02 | 操作者が明示的に解除したときだけ復帰すること | SPEC-PROT-008 | ✅ 実装済 0.1.0 |
+| REQ-PROT-03 | 電流の計測に乗ったノイズで、誤って異常停止しないこと | SPEC-PROT-011, SPEC-PROT-012 | ✅ 実装済 0.2.0 |
 | REQ-ARCH-01 | ハードウェアを交換しても制御ロジックをそのまま再利用できること | SPEC-ARCH-001 | ✅ 実装済 0.1.0 |
 | REQ-ARCH-02 | 層の依存関係が崩れないことを機械的に保証すること | SPEC-ARCH-002, SPEC-ARCH-003 | ✅ 実装済 0.1.0 |
 | REQ-SIM-01 | 実機がなくても PC 上で制御の振る舞いを確認できること | SPEC-SIM-001, SPEC-SIM-002 | ✅ 実装済 0.1.0 |
@@ -76,7 +77,7 @@
 | 移植性 | 上位 3 クレートは `#![cfg_attr(not(test), no_std)]` とし、外部クレートに依存しない（テストだけで `proptest` を使う） | C は ctest でヘッダを検査する。Rust はクロスビルドで確かめる |
 | テスト容易性 | `InverterApp<H: HalInverter>` にジェネリクスで HAL を注入する | 関数ポインタではなくトレイトを使う。型が合わない Fake はコンパイルで弾かれる |
 | 保守性 | 依存は各クレートの `Cargo.toml` だけで決まる | 宣言していないクレートを `use` すると `error[E0432]` |
-| 安全性 | `unsafe_code = "forbid"`。過電流判定は状態別処理より先に行う | メモリ安全性をコンパイラが保証する |
+| 安全性 | `unsafe_code = "forbid"`。過電流判定は状態別処理より先に行い、過電流が 3 周期続いたらトリップする（1 周期だけのノイズでは止めない） | メモリ安全性をコンパイラが保証する |
 | 決定性 | ヒープを使わない（`no_std` かつ `alloc` なし）。状態は `InverterApp` が所有する | HAL を参照ではなく所有するので、寿命管理が要らない |
 | 性能 | 静的ディスパッチ（単相化）。HAL 呼び出しはインライン展開できる | C は関数ポインタによる間接呼び出し |
 
@@ -92,7 +93,7 @@ flowchart TB
         AVEC["VectorApp&lt;H&gt;<br/>ベクトル制御の制御周期（100 µs）"]
     end
     subgraph L2["crates/02_middleware : inv_middleware（no_std）"]
-        VF["ControlVf / ControlConfig<br/>ランプ / V/f / 過電流判定"]
+        VF["ControlVf / ControlConfig / OcFilter<br/>ランプ / V/f / 過電流判定（連続 N 回）"]
         VEC["vector<br/>ベクトル制御（座標変換・電流 PI・速度 PI）"]
     end
     subgraph L3["crates/03_hal : inv_hal（no_std）"]
@@ -126,7 +127,7 @@ flowchart TB
 | クレート | `[dependencies]` | `no_std` | 責務 |
 |---|---|---|---|
 | `inv_app` | `inv_middleware`, `inv_hal` | ✅ | 状態遷移と制御周期処理の統括（V/f 制御の `InverterApp`、ベクトル制御の `vector::VectorApp`）。`ControlConfig`・`VecConfig` を再エクスポートする |
-| `inv_middleware` | なし | ✅ | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御（`vector`。座標変換・電流制御・速度制御） |
+| `inv_middleware` | なし | ✅ | 加減速ランプ・V/f 演算・過電流判定（連続 N 回の判定器 `OcFilter`）・ベクトル制御（`vector`。座標変換・電流制御・速度制御） |
 | `inv_hal` | なし | ✅ | `trait HalInverter` の定義 |
 | `inv_driver_sim` | `inv_hal` | — | RL 模擬モータ（`impl HalInverter`）、仮想 PMSM（`impl HalVectorInverter`） |
 | `inv_driver_stm32` | `inv_hal`, `embedded-hal`, `libm` | ✅ | 実機の三相 PWM・電流計測・ゲート遮断（`impl HalInverter`） |
@@ -201,7 +202,7 @@ C 言語版との違い:
 使う前に知っておくこと:
 
 - **周波数の渡し忘れ**: `set_frequency` を呼ばない間は 0 V になる。ただし、途中から呼ばなくなった場合は検出できず、最後の周波数のままになる。
-- **過電流保護の速さ**: ソフトウェアの判定は制御周期ごとなので、短絡のような速い過電流は、ハードウェアの遮断（ブレーキ入力）で止める。`HardwareTrip` には、その記録を読む型を渡す。
+- **過電流保護の速さ**: ソフトウェアの判定は制御周期ごとで、過電流が 3 周期続くまで待つ（ADR-10）ので、短絡のような速い過電流は、ハードウェアの遮断（ブレーキ入力）で止める。`HardwareTrip` には、その記録を読む型を渡す。
 - **実機では未確認**: 波形と電流の計測は [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で扱う。
 
 ### 4.3 制御周期の割り込みと共有データの保護 `inv_app::control_task`
@@ -274,6 +275,7 @@ classDiagram
         <<struct / inv_app>>
         -H hal
         -ControlVf vf
+        -OcFilter oc_filter
         -InverterState state
         -bool run_cmd
         -f64 current_a
@@ -298,6 +300,14 @@ classDiagram
         Run
         Fault
         +as_str() &'static str
+    }
+    class OcFilter {
+        <<struct / inv_middleware>>
+        -u32 count
+        +new() Self
+        +reset()
+        +update(overcurrent: bool) bool
+        +count() u32
     }
     class ControlVf {
         <<struct / inv_middleware>>
@@ -346,6 +356,7 @@ classDiagram
         +step(dt_s: f64)
     }
     InverterApp *-- ControlVf : 所有
+    InverterApp *-- OcFilter : 所有
     InverterApp --> InverterState : state
     InverterApp *-- HalInverter : H を所有（ムーブ）
     InverterApp ..> inv_middleware : 呼び出し
@@ -360,6 +371,7 @@ classDiagram
 | `InverterApp<H>` | HAL をムーブで受け取って所有する。シミュレーションでは `hal_mut()` で模擬モータを進める。Rust の借用規則により、アプリが HAL を使っている最中に外から書き換えることはできない |
 | `InverterState` | `match` で全状態を網羅しないとコンパイルエラーになる。そのため C 版の `"UNKNOWN"` のような範囲外の値は存在しない |
 | `ControlVf` | フィールドは非公開。テストも公開 API だけで状態を作る（C 版のテストは構造体のフィールドに直接書き込んでいる） |
+| `OcFilter` | 過電流の判定が連続した周期の数を持ち、`OC_TRIP_COUNT`（3）回続いたら `update` が `true` を返す。`InverterApp` と `VectorApp` が 1 つずつ所有する（ADR-10） |
 | `abs` | `f64::abs` は `std` 側の機能なので、`no_std` でも使えるよう `const fn` で自前実装する |
 
 ## 6. 状態遷移図
@@ -370,8 +382,8 @@ stateDiagram-v2
     Stop --> Run : tick [run_cmd]
     Run --> Run : tick / ランプ・V/f 出力
     Run --> Stop : tick [!run_cmd かつ freq ≤ 0] / gate_shutdown
-    Stop --> Fault : tick [|I| > 15 A・NaN・ハードウェア遮断のどれか] / gate_shutdown
-    Run --> Fault : tick [|I| > 15 A・NaN・ハードウェア遮断のどれか] / gate_shutdown
+    Stop --> Fault : tick [|I| > 15 A か NaN が 3 周期連続・ハードウェア遮断のどちらか] / gate_shutdown
+    Run --> Fault : tick [|I| > 15 A か NaN が 3 周期連続・ハードウェア遮断のどちらか] / gate_shutdown
     Fault --> Fault : tick / 出力停止を維持
     Fault --> Stop : reset_fault
 
@@ -382,16 +394,23 @@ stateDiagram-v2
     note right of Fault
         start は無視（SPEC-PROT-006）
         過電流判定は Fault 中には行わない
+        Fault への遷移で過電流の連続の数を 0 に戻す
+    end note
+    note left of Stop
+        過電流が 1〜2 周期で途切れたら
+        連続の数を 0 に戻し、遷移しない（SPEC-PROT-011・012）
     end note
 ```
 
 **状態遷移表**（`—` は遷移しないことを表す）
 
-| 現在の状態 ＼ イベント | 過電流（\|I\| > 15 A）またはハードウェアの遮断 | `run_cmd` = true | `run_cmd` = false かつ 0 Hz 到達 | `reset_fault()` |
-|---|---|---|---|---|
-| **Stop** | → Fault（ゲート遮断） | → Run（同じ周期でランプ開始） | — | —（無視） |
-| **Run** | → Fault（ゲート遮断） | Run（ランプ・V/f 出力） | → Stop（ゲート遮断） | —（無視） |
-| **Fault** | —（判定しない） | —（`start()` 自体を無視） | — | → Stop |
+| 現在の状態 ＼ イベント | 過電流（\|I\| > 15 A）が 3 周期連続、またはハードウェアの遮断 | 過電流が 1〜2 周期連続 | `run_cmd` = true | `run_cmd` = false かつ 0 Hz 到達 | `reset_fault()` |
+|---|---|---|---|---|---|
+| **Stop** | → Fault（ゲート遮断） | —（連続の数を数えるだけ） | → Run（同じ周期でランプ開始） | — | —（無視） |
+| **Run** | → Fault（ゲート遮断） | Run（連続の数を数え、運転を続ける） | Run（ランプ・V/f 出力） | → Stop（ゲート遮断） | —（無視） |
+| **Fault** | —（判定しない） | —（判定しない） | —（`start()` 自体を無視） | — | → Stop |
+
+過電流の連続の数は、middleware の判定器 `OcFilter` が持つ。過電流でない周期・生成時・Fault への遷移で 0 に戻る（SPEC-PROT-012）。
 
 ## 7. アクティビティ図
 
@@ -400,8 +419,11 @@ stateDiagram-v2
 ```mermaid
 flowchart TD
     S((開始)) --> A["self.current_a = self.hal.read_current_a()<br/>hw_tripped = self.hal.poll_hw_trip()"]
-    A --> B{"state != Fault かつ<br/>（hw_tripped または<br/>is_overcurrent(cfg, current_a)）?"}
-    B -- Yes --> F1["state = Fault<br/>run_cmd = false<br/>vf.reset()"]
+    A --> A2{"state != Fault ?"}
+    A2 -- No --> C
+    A2 -- Yes --> A3["oc_tripped = oc_filter.update(<br/>is_overcurrent(cfg, current_a))<br/>（3 周期連続で true、途切れたら 0 から数え直す）"]
+    A3 --> B{"hw_tripped または oc_tripped ?"}
+    B -- Yes --> F1["state = Fault<br/>run_cmd = false<br/>vf.reset()・oc_filter.reset()"]
     F1 --> F2["shutdown_output()<br/>voltage_v = 0, hal.gate_shutdown()"]
     F2 --> E((終了))
     B -- No --> C{"match state"}
@@ -468,8 +490,8 @@ flowchart TD
 flowchart TD
     S((開始)) --> A["iu, iv, iw = hal.read_phase_currents()<br/>θm = hal.read_rotor_angle_rad()<br/>hw_tripped = hal.poll_hw_trip()"]
     A --> A2["speed_hz = VectorController::update_speed(θm)<br/>θe = 極対数 × θm<br/>(id, iq) = Park(Clarke(iu, iv, iw), θe)<br/>current_a = √(id² + iq²)"]
-    A2 --> B{"state ≠ FAULT かつ<br/>（hw_tripped または 三相のどれかが過電流 または NaN）?"}
-    B -- Yes --> F1["state = FAULT<br/>run_cmd = false<br/>ランプを 0 Hz に戻す<br/>voltage_v = 0"]
+    A2 --> B{"state ≠ FAULT かつ<br/>（hw_tripped または 三相のどれかが過電流 または NaN の周期が 3 回連続）?<br/>（連続の数は判定器が数え、途切れたら 0 に戻す）"}
+    B -- Yes --> F1["state = FAULT<br/>run_cmd = false<br/>ランプを 0 Hz に戻す・oc_filter.reset()<br/>voltage_v = 0"]
     F1 --> F2["hal.gate_shutdown()"]
     F2 --> E((終了))
     B -- No --> C{"state ?"}
@@ -556,7 +578,7 @@ sequenceDiagram
     Note over HAL: i += dt·(V − R·i)/L
 ```
 
-### 8.3 負荷急変から過電流トリップまで（t = 1.50〜1.52 s）
+### 8.3 負荷急変から過電流トリップまで（t = 1.50〜1.54 s）
 
 ```mermaid
 sequenceDiagram
@@ -574,17 +596,29 @@ sequenceDiagram
     Main->>App: tick（t = 1.51）
     App->>HAL: read_current_a()
     HAL-->>App: 13.000 A（しきい値以下）
+    App->>VF: oc_filter.update(false) → 連続 0
     App->>HAL: set_pwm_voltage(200.0)
     Main->>HAL: step → 15.700 A
     Main->>App: tick（t = 1.52）
     App->>HAL: read_current_a()
     HAL-->>App: 15.700 A
-    App->>VF: is_overcurrent(15.700)
-    VF-->>App: true
-    App->>VF: vf.reset()
+    App->>VF: is_overcurrent(15.700) → true
+    App->>VF: oc_filter.update(true) → 連続 1（false）
+    App->>HAL: set_pwm_voltage(200.0)（運転を続ける）
+    Main->>HAL: step → 18.130 A
+    Main->>App: tick（t = 1.53）
+    App->>VF: oc_filter.update(true) → 連続 2（false）
+    App->>HAL: set_pwm_voltage(200.0)（運転を続ける）
+    Main->>HAL: step → 20.317 A
+    Main->>App: tick（t = 1.54）
+    App->>HAL: read_current_a()
+    HAL-->>App: 20.317 A
+    App->>VF: oc_filter.update(true) → 連続 3
+    VF-->>App: true（トリップ）
+    App->>VF: vf.reset()・oc_filter.reset()
     App->>HAL: gate_shutdown()
     Note over App: state = Fault（同じ周期に PWM は出さない）
-    Main->>HAL: step → 14.130 A（V = 0 V で減衰）
+    Main->>HAL: step → 18.285 A（V = 0 V で減衰）
 ```
 
 ### 8.4 停止指令から停止まで
@@ -672,16 +706,16 @@ gantt
     tickInterval 250millisecond
     section 状態
     Stop                 : 0, 100
-    Run                  : 100, 1520
-    Fault                : crit, 1520, 2500
+    Run                  : 100, 1540
+    Fault                : crit, 1540, 2500
     section run_cmd
-    true                 : 100, 1520
+    true                 : 100, 1540
     section ゲート
-    ON（PWM 出力）       : 100, 1520
-    OFF（遮断）          : crit, 1520, 2500
+    ON（PWM 出力）       : 100, 1540
+    OFF（遮断）          : crit, 1540, 2500
     section 周波数
     加速（50 Hz/s）      : 100, 1090
-    50 Hz 一定           : 1090, 1520
+    50 Hz 一定           : 1090, 1540
     section 負荷抵抗
     20 Ω                 : 0, 1500
     5 Ω                  : crit, 1500, 2500
@@ -689,10 +723,10 @@ gantt
     start 50 Hz          : milestone, 100, 0ms
     50 Hz・200 V 到達    : milestone, 1090, 0ms
     set_resistance 5 Ω   : milestone, 1500, 0ms
-    過電流トリップ       : milestone, 1520, 0ms
+    過電流トリップ       : milestone, 1540, 0ms
 ```
 
-### 9.2 トリップ前後の拡大（1.48〜1.56 s、1 マス = 1 制御周期）
+### 9.2 トリップ前後の拡大（1.48〜1.58 s、1 マス = 1 制御周期）
 
 ```mermaid
 gantt
@@ -704,18 +738,28 @@ gantt
     10.000 A     : 1480, 1510
     13.000 A     : active, 1510, 1520
     15.700 A     : crit, 1520, 1530
-    14.130 A     : 1530, 1540
-    12.717 A     : 1540, 1550
+    18.130 A     : crit, 1530, 1540
+    20.317 A     : crit, 1540, 1550
+    18.285 A     : 1550, 1560
+    16.457 A     : 1560, 1570
+    section 過電流の連続の数
+    0            : 1480, 1520
+    1            : active, 1520, 1530
+    2            : active, 1530, 1540
+    3（トリップ）→ 0 : crit, 1540, 1550
+    0（Fault 中は数えない） : 1550, 1580
     section 状態
-    Run          : 1480, 1520
-    Fault        : crit, 1520, 1560
+    Run          : 1480, 1540
+    Fault        : crit, 1540, 1580
     section ゲート
-    ON           : 1480, 1520
-    OFF          : crit, 1520, 1560
+    ON           : 1480, 1540
+    OFF          : crit, 1540, 1580
     section 負荷抵抗
     20 Ω         : 1480, 1500
-    5 Ω          : crit, 1500, 1560
+    5 Ω          : crit, 1500, 1580
 ```
+
+`t = 1.52 s` の計測（15.700 A）で初めてしきい値 15 A を超え、過電流が 3 周期続いた `t = 1.54 s`（20.317 A）でゲートを遮断する（SPEC-PROT-011）。1 周期だけの計測ノイズでは止めないための待ちで、速い過電流はハードウェアの遮断（4.2 節）が受け持つ。
 
 ### 9.3 アナログ量
 
@@ -738,8 +782,8 @@ xychart-beta
 xychart-beta
     title "出力電流 [A]（1.45〜1.60 s）"
     x-axis "時刻 [s]" [1.45, 1.46, 1.47, 1.48, 1.49, 1.50, 1.51, 1.52, 1.53, 1.54, 1.55, 1.56, 1.57, 1.58, 1.59, 1.60]
-    y-axis "A" 0 --> 18
-    line [10, 10, 10, 10, 10, 10, 13.0, 15.7, 14.13, 12.717, 11.445, 10.301, 9.271, 8.344, 7.509, 6.758]
+    y-axis "A" 0 --> 22
+    line [10, 10, 10, 10, 10, 10, 13.0, 15.7, 18.13, 20.317, 18.285, 16.457, 14.811, 13.33, 11.997, 10.797]
     line [15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15]
 ```
 
@@ -792,6 +836,7 @@ embedded-inverter-blueprint-rs/
 | `max_voltage_v` | 200.0 | V | 同上 |
 | `accel_rate_hz_s` | 50.0 | Hz/s | 同上 |
 | `oc_threshold_a` | 15.0 | A | 同上 |
+| `OC_TRIP_COUNT`（`oc_trip_count`） | 3 | 周期 | `inv_middleware`（`lib.rs`） |
 | 制御周期 `SIM_DT_S` | 0.01 | s | `main.rs` |
 | 模擬モータ R / L | 20 → 5 / 0.5 | Ω / H | `main.rs` |
 | ベクトル制御の制御周期 `SIM_VEC_DT_S` | 1e-4（CSV の 1 行に 100 回） | s | `options.rs` |
@@ -806,7 +851,6 @@ embedded-inverter-blueprint-rs/
 
 - **ほかのマイコンへの移植**: `inv_driver_stm32` に、そのマイコンの PWM・端子・ADC・遮断の記録を渡すファームウェアを作る。アプリ層は変更しない。
 - **HAL の電圧指令に周波数を加える**: C 言語版と同じ引数にすると `set_frequency` が要らなくなり、渡し忘れもなくなる。`inv_app` と `inv_driver_sim` の変更が必要である。
-- **過電流フィルタ**: ミドルウェア層に判定器を追加する。C 言語版と同時に変更し、`just parity` で両者の一致を確かめる。
 
 ## 13. 設計判断の記録
 
@@ -821,3 +865,4 @@ embedded-inverter-blueprint-rs/
 | ADR-7 | ベクトル制御は `f32` で計算する（V/f 制御は `f64` のまま） | C 言語版の `float` と同じ値になり、`just parity` で CSV がバイト単位で一致する。M4F の FPU で効率よく動く | `f64`: C 言語版と丸めが変わり、100 µs × 25 万回の積み重ねで CSV が一致しなくなる |
 | ADR-8 | ベクトル制御の角度は位置センサ（仮想 PMSM では真の角度）から読み、速度は角度の差分から求める | 制御の確かめを、角度の推定誤差と切り分けられる。HAL を変えずに、あとでセンサレスの推定器を middleware に足せる | センサレス（誘起電圧から推定）: 低速で推定できず、制御の不具合と推定の誤差の区別がつきにくい |
 | ADR-9 | ベクトル制御は 100 µs ごとに計算し、CSV は V/f 制御と同じ 10 ms ごとに 1 行出す | 電流制御の帯域（kp ÷ L = 1200 rad/s ≒ 190 Hz）の約 50 倍の頻度で計算しつつ、CSV の行数・時刻の列を V/f 制御と揃える | CSV も 100 µs ごとに出す: 行が 100 倍になり、波形を見るツールと期待値の扱いが変わる |
+| ADR-10 | 過電流は 3 周期連続で超えたときだけトリップし、判定器（`OcFilter`）をミドルウェア層に置く | 1 周期だけの計測ノイズで Fault にならない。`InverterApp` と `VectorApp` が同じ判定器を使え、`no_std` の純粋ロジックとして単体テストできる。C 言語版と同じ振る舞いにし、CSV を一致させる。待つのは 2 周期だけで、速い過電流はハードウェアの遮断が受け持つ | 1 回で遮断する（従来）: ノイズで止まる。計測値の移動平均: 大きな過電流でも遮断が遅れ、NaN を扱いにくい |

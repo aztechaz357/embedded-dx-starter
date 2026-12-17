@@ -357,7 +357,9 @@ mod tests {
         for _ in 0..10 {
             vapp.hal_mut().step(1e-4);
         }
-        vapp.tick(1e-4);
+        for _ in 0..inv_app::OC_TRIP_COUNT {
+            vapp.tick(1e-4);
+        }
         assert_eq!(vapp.state(), InverterState::Fault);
         apply_vec(Command::Reset, &mut vapp);
         assert_eq!(vapp.state(), InverterState::Stop);

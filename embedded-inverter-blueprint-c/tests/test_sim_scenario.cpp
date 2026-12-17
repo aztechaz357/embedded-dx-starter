@@ -160,39 +160,42 @@ TEST_F(SimScenarioTest, HoldsTargetAndSettles)
 }
 
 /**
- * @test ST-04 負荷急変の次の周期は 13 A で、しきい値以下なので RUN のまま
+ * @test ST-04 負荷急変の後、15 A を超えても 2 周期までは RUN のまま
  * @par 目的
- * 負荷抵抗の変更が電流に反映され、15 A 以下ではトリップしないことを確認する。
- * @verifies SPEC-PROT-002 SPEC-SIM-001 SPEC-SIM-002
+ * 負荷抵抗の変更が電流に反映されること、15 A 以下ではトリップしないこと、
+ * 15 A を超えても連続 N − 1 = 2 周期まではトリップしない（ノイズで誤トリップしない）ことを確認する。
+ * @verifies SPEC-PROT-002 SPEC-PROT-011 SPEC-SIM-001 SPEC-SIM-002
  * @par 技法
- * システムテスト（期待値 CSV との比較）・同値分割（しきい値以下）
+ * システムテスト（期待値 CSV との比較）・同値分割（しきい値以下）・境界値分析（連続 N − 1 回）
  * @par 手順
  * -# sim_inv（オプションなし）を実行し、出力を期待値 CSV と比べる
  * @par 期待値
- * - 1.51 s の行が期待値と一致する（RUN,50.00,200.00,13.000）
+ * - 1.51〜1.53 s の 3 行が期待値と一致する（1.51 s は RUN,50.00,200.00,13.000、1.53 s は RUN,50.00,200.00,18.130）
  */
-TEST_F(SimScenarioTest, KeepsRunningBelowThreshold)
+TEST_F(SimScenarioTest, KeepsRunningUntilOvercurrentPersists)
 {
-    ExpectRows(151U, 151U);
+    ExpectRows(151U, 153U);
     EXPECT_EQ(Row(151U), "1.51,RUN,50.00,200.00,13.000");
+    EXPECT_EQ(Row(152U), "1.52,RUN,50.00,200.00,15.700");
+    EXPECT_EQ(Row(153U), "1.53,RUN,50.00,200.00,18.130");
 }
 
 /**
- * @test ST-05 15 A を超えた周期のうちに FAULT になり出力を止める
+ * @test ST-05 15 A を超えた状態が 3 周期続いた周期のうちに FAULT になり出力を止める
  * @par 目的
- * 過電流を検出した周期に FAULT へ遷移し、周波数と電圧が 0 になることを確認する。
- * @verifies SPEC-PROT-002 SPEC-PROT-003 SPEC-PROT-005
+ * 過電流が連続 N = 3 周期になった周期に FAULT へ遷移し、周波数と電圧が 0 になることを確認する。
+ * @verifies SPEC-PROT-002 SPEC-PROT-003 SPEC-PROT-005 SPEC-PROT-011
  * @par 技法
- * システムテスト（期待値 CSV との比較）・状態遷移テスト（RUN → FAULT）
+ * システムテスト（期待値 CSV との比較）・状態遷移テスト（RUN → FAULT）・境界値分析（連続 N 回）
  * @par 手順
  * -# sim_inv（オプションなし）を実行し、出力を期待値 CSV と比べる
  * @par 期待値
- * - 1.52 s の行が期待値と一致する（FAULT,0.00,0.00,15.700）
+ * - 1.54 s の行が期待値と一致する（FAULT,0.00,0.00,20.317）
  */
 TEST_F(SimScenarioTest, TripsOnOvercurrent)
 {
-    ExpectRows(152U, 152U);
-    EXPECT_EQ(Row(152U), "1.52,FAULT,0.00,0.00,15.700");
+    ExpectRows(154U, 154U);
+    EXPECT_EQ(Row(154U), "1.54,FAULT,0.00,0.00,20.317");
 }
 
 /**
@@ -205,13 +208,13 @@ TEST_F(SimScenarioTest, TripsOnOvercurrent)
  * @par 手順
  * -# sim_inv（オプションなし）を実行し、出力を期待値 CSV と比べる
  * @par 期待値
- * - 1.53〜2.50 s の 98 行が期待値と一致する（1.53 s は FAULT,0.00,0.00,14.130）
+ * - 1.55〜2.50 s の 96 行が期待値と一致する（1.55 s は FAULT,0.00,0.00,18.285）
  * - 行はヘッダ ＋ 251 行で終わる
  */
 TEST_F(SimScenarioTest, HoldsFaultWhileCurrentDecays)
 {
-    ExpectRows(153U, 250U);
-    EXPECT_EQ(Row(153U), "1.53,FAULT,0.00,0.00,14.130");
+    ExpectRows(155U, 250U);
+    EXPECT_EQ(Row(155U), "1.55,FAULT,0.00,0.00,18.285");
     EXPECT_EQ(Row(250U), "2.50,FAULT,0.00,0.00,0.001");
 }
 

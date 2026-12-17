@@ -1,10 +1,10 @@
 /**
  * @file test_middleware_vf.cpp
- * @brief ミドルウェア層（control_vf）の単体テスト（UT-MW-01〜15）
+ * @brief ミドルウェア層（control_vf）の単体テスト（UT-MW-01〜19）
  *
  * @par テスト対象
  * control_vf.h の加減速ランプ（vf_ramp_step）・V/f 演算（vf_calc_voltage）・
- * 過電流判定（vf_is_overcurrent）。他層に依存しない純粋ロジックのため、テストダブルは使わない。
+ * 過電流判定（vf_is_overcurrent）・過電流の連続 N 回判定器（oc_filter_*、N = OC_TRIP_COUNT = 3）。他層に依存しない純粋ロジックのため、テストダブルは使わない。
  *
  * @par 共通の前提条件
  * - パラメータ: v_per_hz = 4.0 V/Hz、max_voltage_v = 200 V、accel_rate_hz_s = 50 Hz/s、
@@ -356,6 +356,129 @@ TEST_F(VfTest, NoOvercurrentWithinThreshold)
 TEST_F(VfTest, NanCurrentIsOvercurrent)
 {
     EXPECT_TRUE(vf_is_overcurrent(&cfg_, std::numeric_limits<float>::quiet_NaN()));
+}
+
+// ---- 過電流の連続 N 回判定器（N = OC_TRIP_COUNT = 3） ----
+
+/**
+ * @brief 判定器に同じ判定を n 回入れ、最後の戻り値を返す
+ * @param filter      判定器
+ * @param overcurrent 入れる判定
+ * @param n           回数（1 以上）
+ * @return 最後の oc_filter_update の戻り値
+ */
+bool UpdateTimes(OcFilter *filter, bool overcurrent, unsigned int n)
+{
+    bool tripped = false;
+    for (unsigned int i = 0U; i < n; ++i) {
+        tripped = oc_filter_update(filter, overcurrent);
+    }
+    return tripped;
+}
+
+/**
+ * @test UT-MW-16 過電流が N − 1 回連続してもトリップしない
+ * @par 目的
+ * 1〜2 周期だけの計測ノイズで FAULT にならないことを確認する。
+ * @verifies SPEC-PROT-011
+ * @par 技法
+ * 境界値分析（連続 N − 1 = 2 回：境界の内側）
+ * @pre oc_filter_reset 直後（連続の数 0）
+ * @par 手順
+ * -# oc_filter_update(過電流) を 2 回呼ぶ
+ * @par 期待値
+ * - どちらの戻り値も false
+ * - 連続の数 = 2
+ */
+TEST(OcFilterTest, DoesNotTripBeforeNConsecutive)
+{
+    OcFilter filter{};
+    oc_filter_reset(&filter);
+    EXPECT_FALSE(oc_filter_update(&filter, true));
+    EXPECT_FALSE(oc_filter_update(&filter, true));
+    EXPECT_EQ(oc_filter_get_count(&filter), 2U);
+}
+
+/**
+ * @test UT-MW-17 過電流が N 回連続したらトリップし、続けて入れてもトリップを保つ
+ * @par 目的
+ * N（= 3）回目の連続でトリップすることと、連続の数が N で飽和して桁あふれしないことを確認する。
+ * @verifies SPEC-PROT-011
+ * @par 技法
+ * 境界値分析（連続 N = 3 回：境界ちょうど、N + 1 = 4 回：境界の外側）
+ * @pre oc_filter_reset 直後（連続の数 0）
+ * @par 手順
+ * -# oc_filter_update(過電流) を 3 回呼ぶ
+ * -# さらに 1 回呼ぶ
+ * @par 期待値
+ * - 手順 1: 3 回目の戻り値 = true、連続の数 = 3
+ * - 手順 2: 戻り値 = true、連続の数 = 3 のまま（飽和）
+ */
+TEST(OcFilterTest, TripsOnNConsecutiveAndSaturates)
+{
+    OcFilter filter{};
+    oc_filter_reset(&filter);
+    EXPECT_TRUE(UpdateTimes(&filter, true, OC_TRIP_COUNT));
+    EXPECT_EQ(oc_filter_get_count(&filter), OC_TRIP_COUNT);
+    EXPECT_TRUE(oc_filter_update(&filter, true));
+    EXPECT_EQ(oc_filter_get_count(&filter), OC_TRIP_COUNT);
+}
+
+/**
+ * @test UT-MW-18 途中で正常値に戻ると連続の数が 0 に戻る
+ * @par 目的
+ * 過電流が途切れたら数え直すこと（飛び飛びの過電流ではトリップしないこと）を確認する。
+ * @verifies SPEC-PROT-011 SPEC-PROT-012
+ * @par 技法
+ * 状態遷移テスト（連続の数 2 → 0 → 1 → 2 → 3）
+ * @pre oc_filter_reset 直後（連続の数 0）
+ * @par 手順
+ * -# 過電流を 2 回、正常を 1 回入れる
+ * -# 過電流を 2 回入れる
+ * -# 過電流を 1 回入れる
+ * @par 期待値
+ * - 手順 1: 戻り値 = false、連続の数 = 0
+ * - 手順 2: 戻り値 = false、連続の数 = 2（過電流は計 4 回でも、連続していない）
+ * - 手順 3: 戻り値 = true
+ */
+TEST(OcFilterTest, NormalSampleResetsCount)
+{
+    OcFilter filter{};
+    oc_filter_reset(&filter);
+    (void)UpdateTimes(&filter, true, OC_TRIP_COUNT - 1U);
+    EXPECT_FALSE(oc_filter_update(&filter, false));
+    EXPECT_EQ(oc_filter_get_count(&filter), 0U);
+
+    EXPECT_FALSE(UpdateTimes(&filter, true, OC_TRIP_COUNT - 1U));
+    EXPECT_EQ(oc_filter_get_count(&filter), 2U);
+    EXPECT_TRUE(oc_filter_update(&filter, true));
+}
+
+/**
+ * @test UT-MW-19 リセットで連続の数が 0 に戻り、数え直す
+ * @par 目的
+ * FAULT への遷移・初期化で呼ぶ oc_filter_reset が、トリップの状態を残さないことを確認する。
+ * @verifies SPEC-PROT-012
+ * @par 技法
+ * 正常系
+ * @pre 過電流を 3 回入れてトリップした状態
+ * @par 手順
+ * -# oc_filter_reset を呼ぶ
+ * -# 過電流を 1 回入れる
+ * @par 期待値
+ * - 手順 1: 連続の数 = 0
+ * - 手順 2: 戻り値 = false、連続の数 = 1
+ */
+TEST(OcFilterTest, ResetClearsCount)
+{
+    OcFilter filter{};
+    oc_filter_reset(&filter);
+    ASSERT_TRUE(UpdateTimes(&filter, true, OC_TRIP_COUNT));
+
+    oc_filter_reset(&filter);
+    EXPECT_EQ(oc_filter_get_count(&filter), 0U);
+    EXPECT_FALSE(oc_filter_update(&filter, true));
+    EXPECT_EQ(oc_filter_get_count(&filter), 1U);
 }
 
 }  // namespace

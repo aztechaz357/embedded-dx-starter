@@ -33,10 +33,10 @@
 //! ```
 
 use inv_hal::HalVectorInverter;
-use inv_middleware::is_overcurrent;
 use inv_middleware::vector::{
     clarke, inv_clarke, inv_park, magnitude, park, Abc, Dq, SinCos, VectorController, PI,
 };
+use inv_middleware::{is_overcurrent, OcFilter};
 
 use crate::{ControlConfig, InverterState};
 
@@ -96,6 +96,8 @@ pub struct VectorApp<H: HalVectorInverter> {
     cfg: ControlConfig,
     /// 速度の目標のランプ
     ramp: SpeedRamp,
+    /// 過電流の連続 N 回判定器（V/f 制御と共通）
+    oc_filter: OcFilter,
     /// 電流制御・速度制御
     vec: VectorController,
     /// 現在の状態
@@ -117,7 +119,7 @@ impl<H: HalVectorInverter> VectorApp<H> {
     ///
     /// `cfg` のうち、加減速レート（速度の目標のランプ）と過電流しきい値を使う。
     ///
-    /// Trace: SPEC-CMD-001, SPEC-VEC-005
+    /// Trace: SPEC-CMD-001, SPEC-VEC-005, SPEC-PROT-012
     pub const fn new(hal: H, cfg: ControlConfig, vec_cfg: VecConfig) -> Self {
         Self {
             hal,
@@ -126,6 +128,7 @@ impl<H: HalVectorInverter> VectorApp<H> {
                 freq_hz: 0.0,
                 target_hz: 0.0,
             },
+            oc_filter: OcFilter::new(),
             cfg,
             vec: VectorController::new(vec_cfg),
             state: InverterState::Stop,
@@ -172,12 +175,12 @@ impl<H: HalVectorInverter> VectorApp<H> {
     /// 制御周期ごとの処理（計測 → 過電流とハードウェア遮断の判定 → 状態別処理）
     ///
     /// - 三相の電流と機械角は、状態によらず毎周期計測し、速度と dq 軸の電流を求める
-    /// - 三相のどれか 1 つでも過電流（絶対値がしきい値を超える、または NaN）なら `Fault` にする
+    /// - 三相のどれか 1 つでも過電流（絶対値がしきい値を超える、または NaN）である周期が `OC_TRIP_COUNT` 回続いたら `Fault` にする
     /// - `Stop` から `Run` に移るときは、前の運転の積分項を消す
     /// - `Run` では、速度の目標を V/f 制御と同じランプで変え、0 Hz に達したら `Stop` にする。
     ///   それ以外は q 軸電流の目標を速度制御で、d 軸電流の目標を 0 A として、電圧を三相で指令する
     ///
-    /// Trace: SPEC-CMD-002, SPEC-CMD-003, SPEC-CMD-004, SPEC-PROT-001, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-007, SPEC-PROT-009, SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-016
+    /// Trace: SPEC-CMD-002, SPEC-CMD-003, SPEC-CMD-004, SPEC-PROT-001, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-007, SPEC-PROT-009, SPEC-PROT-011, SPEC-PROT-012, SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-016
     pub fn tick(&mut self, dt_s: f32) {
         let [u, v, w] = self.hal.read_phase_currents();
         let mech_angle = self.hal.read_rotor_angle_rad();
@@ -194,13 +197,18 @@ impl<H: HalVectorInverter> VectorApp<H> {
             .iter()
             .any(|&i| is_overcurrent(&self.cfg, f64::from(i)));
 
-        // 過電流保護は全状態に優先する
-        if self.state != InverterState::Fault && (hw_tripped || overcurrent) {
-            self.state = InverterState::Fault;
-            self.run_cmd = false;
-            self.ramp.reset();
-            self.shutdown_output();
-            return;
+        // 過電流保護は全状態に優先する（Fault 中は判定を繰り返さない）
+        if self.state != InverterState::Fault {
+            // 過電流が OC_TRIP_COUNT 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ
+            let oc_tripped = self.oc_filter.update(overcurrent);
+            if hw_tripped || oc_tripped {
+                self.state = InverterState::Fault;
+                self.run_cmd = false;
+                self.ramp.reset();
+                self.oc_filter.reset();
+                self.shutdown_output();
+                return;
+            }
         }
 
         match self.state {
@@ -323,6 +331,9 @@ mod tests {
 
     /// テストの制御周期 \[s\]（1 周期のランプ幅 = 0.005 Hz）
     const DT: f32 = 1e-4;
+
+    /// 過電流でトリップするのに要る連続の周期数（`OC_TRIP_COUNT` = 3）
+    const N: usize = inv_middleware::OC_TRIP_COUNT as usize;
 
     /// ベクトル制御用 HAL のテストダブル（Fake）
     #[derive(Debug, Default)]
@@ -500,22 +511,24 @@ mod tests {
         assert_eq!(app.hal().pwm_calls, 0);
     }
 
-    /// UT-AVEC-04 三相のどれか 1 つでも過電流なら FAULT にしてゲートを遮断する
+    /// UT-AVEC-04 三相のどれか 1 つでも過電流の周期が N 回続いたら FAULT にしてゲートを遮断する
     ///
-    /// - **目的**: 三相の電流のうち絶対値が最大のものでしきい値と比べること、しきい値ちょうどは正常とみなすこと、NaN を過電流とみなすことを確認する。
-    /// - **技法**: 境界値分析（15 A ちょうど・超え）と同値分割（相ごと・NaN）
+    /// - **目的**: 三相の電流のうち絶対値が最大のものでしきい値と比べること、しきい値ちょうどは正常とみなすこと、NaN を過電流とみなすこと、V/f 制御と同じく過電流が N（= `OC_TRIP_COUNT` = 3）周期続いてからトリップすることを確認する。
+    /// - **技法**: 境界値分析（15 A ちょうど・超え、連続 N − 1 回 / N 回）と同値分割（相ごと・NaN）
     /// - **前提**: 運転指令 10 Hz で 10 周期運転（`Run`）
     /// - **手順**:
     ///   1. W 相だけ −15 A（ちょうど）、ほかは 7.5 A にして 1 周期進める
-    ///   2. W 相を −15.01 A にして 1 周期進める
-    ///   3. リセットし、V 相だけ NaN にして 1 周期進める（STOP 中）
-    ///   4. リセットし、U 相だけ 16 A にして 1 周期進める（STOP 中）
+    ///   2. W 相を −15.01 A にして N − 1 = 2 周期進める
+    ///   3. さらに 1 周期進める
+    ///   4. リセットし、V 相だけ NaN にして N = 3 周期進める（STOP 中）
+    ///   5. リセットし、U 相だけ 16 A にして N = 3 周期進める（STOP 中）
     /// - **期待値**:
     ///   - 手順 1: `Run` のまま
-    ///   - 手順 2: `Fault`、速度の目標 0 Hz、電圧 0 V、`gate_shutdown` の呼び出し 1 回、この周期は電圧を出さない
-    ///   - 手順 3: `Fault`、`gate_shutdown` の呼び出し 2 回
-    ///   - 手順 4: `Fault`、`gate_shutdown` の呼び出し 3 回
-    /// - **Verifies**: SPEC-VEC-016, SPEC-PROT-001, SPEC-PROT-003, SPEC-PROT-010
+    ///   - 手順 2: `Run` のまま、毎周期電圧を出す
+    ///   - 手順 3: `Fault`、速度の目標 0 Hz、電圧 0 V、`gate_shutdown` の呼び出し 1 回、この周期は電圧を出さない
+    ///   - 手順 4: `Fault`、`gate_shutdown` の呼び出し 2 回
+    ///   - 手順 5: `Fault`、`gate_shutdown` の呼び出し 3 回
+    /// - **Verifies**: SPEC-VEC-016, SPEC-PROT-001, SPEC-PROT-003, SPEC-PROT-010, SPEC-PROT-011
     #[test]
     #[allow(clippy::float_cmp)]
     fn overcurrent_on_any_phase_trips() {
@@ -528,23 +541,27 @@ mod tests {
         assert_eq!(app.state(), InverterState::Run);
 
         app.hal_mut().currents[2] = -15.01;
+        tick(&mut app, N - 1);
+        assert_eq!(app.state(), InverterState::Run);
+        assert_eq!(app.hal().pwm_calls, pwm_before + N);
+
         tick(&mut app, 1);
         assert_eq!(app.state(), InverterState::Fault);
         assert_eq!(app.freq_hz(), 0.0);
         assert_eq!(app.voltage_v(), 0.0);
         assert_eq!(app.hal().shutdown_calls, 1);
-        assert_eq!(app.hal().pwm_calls, pwm_before + 1);
+        assert_eq!(app.hal().pwm_calls, pwm_before + N);
 
         app.hal_mut().currents = [0.0, f32::NAN, 0.0];
         app.reset_fault();
         assert_eq!(app.state(), InverterState::Stop);
-        tick(&mut app, 1);
+        tick(&mut app, N);
         assert_eq!(app.state(), InverterState::Fault);
         assert_eq!(app.hal().shutdown_calls, 2);
 
         app.hal_mut().currents = [16.0, 0.0, 0.0];
         app.reset_fault();
-        tick(&mut app, 1);
+        tick(&mut app, N);
         assert_eq!(app.state(), InverterState::Fault);
         assert_eq!(app.hal().shutdown_calls, 3);
     }

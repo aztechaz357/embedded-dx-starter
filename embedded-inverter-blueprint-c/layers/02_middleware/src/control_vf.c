@@ -1,6 +1,6 @@
 /**
  * @file control_vf.c
- * @brief [ミドルウェア層] V/f 一定制御・加減速ランプ・過電流保護の実装
+ * @brief [ミドルウェア層] V/f 一定制御・加減速ランプ・過電流保護（連続 N 回の判定器を含む）の実装
  */
 #include "control_vf.h"
 
@@ -72,6 +72,28 @@ bool vf_is_overcurrent(const VfConfig *cfg, float current_a)
 {
     /* 「> しきい値」と書くと、比較が偽になる NaN を正常とみなしてしまう */
     return !(vf_absf(current_a) <= cfg->oc_threshold_a);
+}
+
+void oc_filter_reset(OcFilter *filter)
+{
+    filter->count = 0U;
+}
+
+bool oc_filter_update(OcFilter *filter, bool overcurrent)
+{
+    if (!overcurrent) {
+        filter->count = 0U;
+    } else if (filter->count < OC_TRIP_COUNT) {
+        filter->count += 1U;
+    } else {
+        /* OC_TRIP_COUNT で飽和させ、呼び続けても桁あふれしないようにする */
+    }
+    return filter->count >= OC_TRIP_COUNT;
+}
+
+unsigned int oc_filter_get_count(const OcFilter *filter)
+{
+    return filter->count;
 }
 
 float vf_get_freq_hz(const VfController *vf)
