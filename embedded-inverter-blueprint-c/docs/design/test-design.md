@@ -35,7 +35,7 @@ flowchart LR
     end
     subgraph UT["単体テスト（GoogleTest）"]
         U1["test_middleware_vf<br/>15 件"]
-        U7["test_middleware_vec<br/>ベクトル制御 8 件"]
+        U7["test_middleware_vec<br/>ベクトル制御 16 件"]
         U2["test_app_state<br/>20 件（Fake HAL）"]
         U6["test_control_task<br/>割り込みと共有 7 件"]
         U3["test_sim_options<br/>9 件"]
@@ -403,10 +403,11 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | VB-14 | 遮断信号の配線が外れていたら運転できない | 配線を外して起動し、`reset`・`run 50` → つないで `reset`・`run 50` | つなぐまで FAULT、つなぐと RUN | SPEC-FW-007 |
 | VB-15 | 運転中に電流を測れなくなったら遮断する | 運転中に ADC を応答なしにする → 戻して軸を止め、`reset` → `run 30` | FAULT・ゲート遮断 → STOP → RUN・30 Hz | SPEC-HW-014 |
 
-### 5.11 ミドルウェア層 ベクトル制御 `test_middleware_vec`（8 件）
+### 5.11 ミドルウェア層 ベクトル制御 `test_middleware_vec`（16 件）
 
 正弦・余弦・平方根は標準ライブラリを使わずに計算するので、期待値は標準ライブラリの倍精度の関数で計算して比べる。
 座標変換は、よく知られた角度での値と、往復変換で元に戻ることを確かめる。
+電流制御のステップ応答（UT-VEC-12）は、テストの中に停止中のモータの dq 軸の回路（抵抗とインダクタンス）を置いて、閉ループで確かめる。
 
 <!-- usdm:test-cases:c:UT-VEC:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -419,6 +420,14 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | UT-VEC-06 | `ParkMakesSynchronousVectorDc`<br>回転子と同じ向きのベクトルは、どの角度でも d 軸だけの量になる | 1. 振幅 5・位相 θ の三相平衡の量を Clarke 変換し、角度 θ で vec_park に渡す<br>2. 同じ量を角度 θ − π/2 で vec_park に渡す（回転子が 90° 遅れている） | ・角度 θ: d = 5、q = 0<br>・角度 θ − π/2: d = 0、q = 5（電流が回転子より 90° 進むと q 軸になる） | SPEC-VEC-002 |
 | UT-VEC-07 | `InverseParkRotatesBack`<br>Park 変換の逆は dq 軸の量を αβ 軸に戻す | 1. (d, q) = (0, 2) を角度 0 と π/2 で vec_inv_park に渡す | ・角度 0: α = 0、β = 2<br>・角度 π/2: α = −2、β = 0 | SPEC-VEC-003 |
 | UT-VEC-08 | `RoundTripRestoresOriginal`<br>三相 → αβ → dq → αβ → 三相 の往復変換で元の値に戻る | 1. vec_clarke → vec_park → vec_inv_park → vec_inv_clarke の順に変換する | ・各相の値が元の値と 1e-5 × 値の大きさ 以内で一致する | SPEC-VEC-001<br>SPEC-VEC-002<br>SPEC-VEC-003 |
+| UT-VEC-09 | `InitAndResetClearState`<br>初期化とリセットで積分項・速度・前の角度が消え、パラメータは残る | 前提: vec_init 直後（SetUp）<br>1. 初期状態を確かめる<br>2. 電流制御（電圧を制限する大きさ）・速度の算出・速度制御を呼んでから、vec_reset を呼ぶ | ・手順 1・2: 積分項 = 0、速度 = 0、前の角度なし、電圧の制限の記録なし<br>・手順 2: パラメータ（current_kp = 6.0）は残る | SPEC-VEC-005 |
+| UT-VEC-10 | `CurrentPiAddsProportionalAndIntegral`<br>電流制御は 比例 ＋ 積分 で電圧を出し、出した後に積分項を足す | 1. 目標 (0, 2) A、計測 (1, 0) A で vec_current_pi を 2 回呼ぶ | ・1 回目: vd = 6.0 × (−1) = −6.0 V、vq = 6.0 × 2 = 12.0 V<br>・積分項は 1 回ごとに d 軸 −0.06 V、q 軸 0.12 V（= 600 × 誤差 × 100 µs）ずつ増える<br>・2 回目: vd = −6.06 V、vq = 12.12 V | SPEC-VEC-005 |
+| UT-VEC-11 | `DecouplingCancelsCrossTerms`<br>非干渉化で、回転による d 軸・q 軸の電圧の干渉と誘起電圧を打ち消す | 1. 目標 = 計測 = (1, 2) A、ω = 100π で vec_current_pi を呼ぶ | ・vd = −ω × L × iq = −π V<br>・vq = ω × (L × id ＋ 鎖交磁束) = 100π × 0.205 ≒ 64.40 V<br>・誤差が 0 なので、積分項は 0 のまま | SPEC-VEC-006 |
+| UT-VEC-12 | `CurrentStepResponseConverges`<br>電流のステップ応答は、行き過ぎずに目標に収束する | 1. 目標 (0, 5) A で 200 周期（20 ms）動かす | ・q 軸電流は 5 ms で 5 A の 99% 以上に達し、5.05 A を超えない<br>・20 ms で q 軸電流と 5 A の差は 0.001 A 以下、d 軸電流は 0.001 A 以下 | SPEC-VEC-005 |
+| UT-VEC-13 | `VoltageStaysInsideCircle`<br>電圧ベクトルの大きさは上限の円に収まり、向きは変わらない | 1. 誤差の大きさ 10・33.3・33.4・100 A、向き 0〜350° で、それぞれ新しい制御器の vec_current_pi を呼ぶ（ω = 0） | ・電圧の大きさは 200 V × (1 ＋ 1e-6) 以下<br>・比例だけの電圧（6.0 × 誤差）が 200 V を超える組（33.4・100 A）は、大きさがちょうど 200 V（誤差 1e-3 V 以内）で、向きが比例だけの電圧と同じ（外積が大きさの 1e-5 倍以内）。voltage_limited = true<br>・超えない組（10・33.3 A）は制限しない（voltage_limited = false） | SPEC-VEC-007 |
+| UT-VEC-14 | `IntegralHoldsWhileLimited`<br>電圧を制限している間は積分項を増やさず、制限が外れると積分を再開する | 1. 目標 (0, 2) A で 1 回呼び、積分項を作る<br>2. 目標 (0, 100) A で 1000 回呼ぶ（比例だけで 600 V。ずっと制限される）<br>3. 目標 (0, 2) A に戻して 1 回呼ぶ | ・手順 2: 積分項は手順 1 の値（q 軸 0.12 V）のまま。voltage_limited = true<br>・手順 3: 電圧は手順 1 と同じ 12.0 ＋ 0.12 V で、積分項が再び増える。voltage_limited = false | SPEC-VEC-008 |
+| UT-VEC-15 | `SpeedFromAngleHandlesWrap`<br>回転子の角度の変化から速度を求め、2π をまたいでも正しい | 1. 機械角 6.265 rad で呼ぶ（最初の呼び出し）<br>2. 機械角を 0.01 rad ずつ増やして 2 回呼ぶ（2 回目は 2π をまたいで 0.0018 rad 付近）<br>3. 機械角を 0.005 rad 減らして呼ぶ（逆転）<br>4. 機械角 NaN で呼び、続けて 0.003 rad で呼ぶ | ・手順 1: 0 Hz（前の角度がない）<br>・手順 2: どちらも 極対数 2 × 0.01 rad ÷ (2π × 100 µs) ≒ 31.83 Hz（誤差 0.05 Hz 以内）<br>・手順 3: ≒ −15.92 Hz（誤差 0.05 Hz 以内）。speed_hz にも記録される<br>・手順 4: どちらも 0 Hz（前の角度が NaN） | SPEC-VEC-011 |
+| UT-VEC-16 | `SpeedPiLimitsCurrent`<br>速度制御は q 軸電流の目標を上限で制限し、制限中は積分しない | 1. 目標 15 Hz・計測 10 Hz（誤差 5 Hz）で 1 回呼ぶ<br>2. 誤差 +100 Hz で呼ぶ<br>3. 誤差 −100 Hz で呼ぶ | ・手順 1: 0.8 × 5 = 4 A、積分項 = 5 × 5 × 100 µs = 0.0025 A<br>・手順 2: 10 A、手順 3: −10 A。どちらも積分項は 0.0025 A のまま | SPEC-VEC-013 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-VEC:end -->
@@ -427,8 +436,8 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | ctest 96 件（単体 83 ＋ 標準シナリオ 6 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 96/96 |
-| カバレッジ（app ＋ middleware ＋ 実機ドライバ、gcovr） | 行・関数・分岐すべて 100%（行か分岐が届かなければ `just cov` が失敗） | ✅ 行 477/477、関数 61/61、分岐 189/189 |
+| テスト結果 | ctest 104 件（単体 91 ＋ 標準シナリオ 6 ＋ 実時間モード・指令 6 ＋ アーキテクチャ 1）がすべて成功 | ✅ 104/104 |
+| カバレッジ（app ＋ middleware ＋ 実機ドライバ、gcovr） | 行・関数・分岐すべて 100%（行か分岐が届かなければ `just cov` が失敗） | ✅ 行 532/532、関数 67/67、分岐 199/199 |
 | 仮想評価ボードのテスト | 15 件がすべて成功 | ✅ 15/15 |
 | 実機テスト | 10 章の項目がすべて合格 | ❌ 未実施 |
 | データ競合 | ThreadSanitizer の報告 0（`just tsan`） | ✅ |
@@ -465,16 +474,16 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-VEC-01 | SPEC-VEC-002 αβ 軸の量を d = α cos θ + β sin θ、q = −α sin θ + β cos θ で dq 軸の量に変換する（Park 変換） | `vec_park` | UT-VEC-06, UT-VEC-08 | ✅ |
 | REQ-VEC-01 | SPEC-VEC-003 dq 軸の量を Park 変換の逆で αβ 軸に、αβ 軸の量を u = α、v = −α/2 + (√3/2)β、w = −α/2 − (√3/2)β で三相に戻す | `vec_inv_clarke`, `vec_inv_park` | UT-VEC-05, UT-VEC-07, UT-VEC-08 | ✅ |
 | REQ-VEC-01 | SPEC-VEC-004 正弦・余弦・平方根は、標準ライブラリを使わずに計算する（SPEC-ARCH-003）。 正弦・余弦の誤差は −4π〜4π の角度で 1e-5 以下とし、絶対値が 1024 rad を超える角度と NaN では 0 を返す | `vec_magnitude`, `vec_sincos` | UT-VEC-01, UT-VEC-02, UT-VEC-03 | ✅ |
-| REQ-VEC-02 | SPEC-VEC-005 制御周期ごとに、d 軸・q 軸それぞれで、電圧 = current_kp × 誤差 + 積分項 を計算し、 積分項に current_ki × 誤差 × 制御周期 を足す（誤差 = 目標 − 計測した電流） | ❌ | ❌ | 📝 |
-| REQ-VEC-02 | SPEC-VEC-006 d 軸と q 軸の干渉を打ち消すため、d 軸の電圧から ω × L × q 軸電流 を引き、 q 軸の電圧に ω × (L × d 軸電流 + 鎖交磁束) を足す（ω は電気角速度） | ❌ | ❌ | 📝 |
-| REQ-VEC-02 | SPEC-VEC-007 電圧ベクトルの大きさが vec_max_voltage_v を超えるときは、向きを保ったまま大きさを vec_max_voltage_v にする | ❌ | ❌ | 📝 |
-| REQ-VEC-02 | SPEC-VEC-008 電圧ベクトルを制限した周期は、d 軸・q 軸とも積分項を更新しない（積分の蓄積で応答が遅れるのを防ぐ） | ❌ | ❌ | 📝 |
-| REQ-VEC-02 | SPEC-VEC-009 d 軸電流の目標は 0 A とする | ❌ | ❌ | 📝 |
-| REQ-VEC-02 | SPEC-VEC-010 RUN 中は、制御周期ごとに三相の電流と回転子の角度を計測し、算出した電圧を三相の電圧指令として PWM へ指令する | ❌ | ❌ | 📝 |
-| REQ-VEC-03 | SPEC-VEC-011 回転子の角度の変化 ÷ 制御周期 から回転速度を求め、電気角の周波数 [Hz] で表す。 角度が 2π から 0 に戻るときも、変化を −π〜π の範囲で扱って正しく求める | ❌ | ❌ | 📝 |
-| REQ-VEC-03 | SPEC-VEC-012 速度の目標は、運転指令の周波数へ V/f 制御と同じランプで加減速させる（SPEC-VF-005〜008） | ❌ | ❌ | 📝 |
-| REQ-VEC-03 | SPEC-VEC-013 q 軸電流の目標 = speed_kp × 速度の誤差 + 積分項 とし、積分項に speed_ki × 誤差 × 制御周期 を足す。 目標は ±iq_max_a に制限し、制限した周期は積分項を更新しない | ❌ | ❌ | 📝 |
-| REQ-VEC-03 | SPEC-VEC-014 停止指令で速度の目標が 0 Hz に達したら、V/f 制御と同じく STOP に遷移してゲートを遮断する（SPEC-CMD-006） | ❌ | ❌ | 📝 |
+| REQ-VEC-02 | SPEC-VEC-005 制御周期ごとに、d 軸・q 軸それぞれで、電圧 = current_kp × 誤差 + 積分項 を計算し、 積分項に current_ki × 誤差 × 制御周期 を足す（誤差 = 目標 − 計測した電流） | `vec_current_pi`, `vec_init`, `vec_reset` | UT-VEC-09, UT-VEC-10, UT-VEC-12 | ✅ |
+| REQ-VEC-02 | SPEC-VEC-006 d 軸と q 軸の干渉を打ち消すため、d 軸の電圧から ω × L × q 軸電流 を引き、 q 軸の電圧に ω × (L × d 軸電流 + 鎖交磁束) を足す（ω は電気角速度） | `vec_current_pi` | UT-VEC-11 | ✅ |
+| REQ-VEC-02 | SPEC-VEC-007 電圧ベクトルの大きさが vec_max_voltage_v を超えるときは、向きを保ったまま大きさを vec_max_voltage_v にする | `vec_current_pi` | UT-VEC-13 | ✅ |
+| REQ-VEC-02 | SPEC-VEC-008 電圧ベクトルを制限した周期は、d 軸・q 軸とも積分項を更新しない（積分の蓄積で応答が遅れるのを防ぐ） | `vec_current_pi` | UT-VEC-14 | ✅ |
+| REQ-VEC-03 | SPEC-VEC-011 回転子の角度の変化 ÷ 制御周期 から回転速度を求め、電気角の周波数 [Hz] で表す。 角度が 2π から 0 に戻るときも、変化を −π〜π の範囲で扱って正しく求める | `vec_update_speed` | UT-VEC-15 | ✅ |
+| REQ-VEC-03 | SPEC-VEC-013 q 軸電流の目標 = speed_kp × 速度の誤差 + 積分項 とし、積分項に speed_ki × 誤差 × 制御周期 を足す。 目標は ±iq_max_a に制限し、制限した周期は積分項を更新しない | `vec_speed_pi` | UT-VEC-16 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-009 d 軸電流の目標は 0 A とする | ❌ | ❌ | 📝 |
+| REQ-VEC-04 | SPEC-VEC-010 RUN 中は、制御周期ごとに三相の電流と回転子の角度を計測し、算出した電圧を三相の電圧指令として PWM へ指令する | ❌ | ❌ | 📝 |
+| REQ-VEC-04 | SPEC-VEC-012 速度の目標は、運転指令の周波数へ V/f 制御と同じランプで加減速させる（SPEC-VF-005〜008） | ❌ | ❌ | 📝 |
+| REQ-VEC-04 | SPEC-VEC-014 停止指令で速度の目標が 0 Hz に達したら、V/f 制御と同じく STOP に遷移してゲートを遮断する（SPEC-CMD-006） | ❌ | ❌ | 📝 |
 | REQ-VEC-04 | SPEC-VEC-015 シミュレータの起動オプション --control vf\|vector で制御方式を選ぶ。既定は vf とし、vf の出力は今までと同じにする | ❌ | ❌ | 📝 |
 | REQ-VEC-04 | SPEC-VEC-016 ベクトル制御では、三相の電流のうち絶対値が最大のものを過電流の判定（SPEC-PROT-002・SPEC-PROT-010）に使う | ❌ | ❌ | 📝 |
 | REQ-VEC-04 | SPEC-VEC-017 ベクトル制御では vec_control_period_s の周期で計算し、CSV は 0.01 s ごとに 1 行出す。 列は SPEC-SIM-003 の 5 列に speed_hz,id_a,iq_a を加え、voltage_v と current_a には電圧・電流ベクトルの大きさを出す | ❌ | ❌ | 📝 |

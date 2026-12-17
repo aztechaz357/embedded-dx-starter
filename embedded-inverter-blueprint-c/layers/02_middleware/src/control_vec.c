@@ -1,6 +1,6 @@
 /**
  * @file control_vec.c
- * @brief [ミドルウェア層] ベクトル制御の座標変換と数学関数の実装
+ * @brief [ミドルウェア層] ベクトル制御（座標変換・電流制御・速度制御）と数学関数の実装
  *
  * Rust 版（crates/02_middleware/src/vector.rs）と同じ定数・同じ順序で計算する。
  * 式を変えるときは両方を同時に変え、just parity で CSV の一致を確かめる。
@@ -239,4 +239,92 @@ VecAlphaBeta vec_inv_park(const VecDq *dq, const VecSinCos *sc)
     ab.alpha = (dq->d * sc->cos_v) - (dq->q * sc->sin_v);
     ab.beta = (dq->d * sc->sin_v) + (dq->q * sc->cos_v);
     return ab;
+}
+
+/**
+ * @brief 積分項・速度・前の角度・電圧の制限の記録を消す（vec_init と vec_reset で共用）
+ * @param vec 制御器
+ */
+static void vec_clear_state(VecController *vec)
+{
+    vec->id_integral_v = 0.0f;
+    vec->iq_integral_v = 0.0f;
+    vec->speed_integral_a = 0.0f;
+    vec->prev_angle_rad = 0.0f;
+    vec->has_prev_angle = false;
+    vec->speed_hz = 0.0f;
+    vec->voltage_limited = false;
+}
+
+void vec_init(VecController *vec, const VecConfig *cfg)
+{
+    vec->cfg = *cfg;
+    vec_clear_state(vec);
+}
+
+void vec_reset(VecController *vec)
+{
+    vec_clear_state(vec);
+}
+
+float vec_update_speed(VecController *vec, float mech_angle, float dt_s)
+{
+    const float angle = vec->cfg.pole_pairs * mech_angle;
+    float speed = 0.0f;
+
+    if (vec->has_prev_angle) {
+        const float delta = angle - vec->prev_angle_rad;
+        /* 範囲外と NaN は 0 Hz（vec_wrap_pi の商を int に収めるため） */
+        if (vec_absf(delta) <= VEC_ANGLE_LIMIT_RAD) {
+            speed = vec_wrap_pi(delta) / (VEC_TWO_PI * dt_s);
+        }
+    }
+    vec->has_prev_angle = true;
+    vec->prev_angle_rad = angle;
+    vec->speed_hz = speed;
+    return speed;
+}
+
+float vec_speed_pi(VecController *vec, float speed_ref_hz, float speed_hz, float dt_s)
+{
+    const float err = speed_ref_hz - speed_hz;
+    const float limit = vec->cfg.iq_max_a;
+    float iq_ref = (vec->cfg.speed_kp * err) + vec->speed_integral_a;
+
+    if (iq_ref > limit) {
+        iq_ref = limit;
+    } else if (iq_ref < -limit) {
+        iq_ref = -limit;
+    } else {
+        vec->speed_integral_a += vec->cfg.speed_ki * err * dt_s;
+    }
+    return iq_ref;
+}
+
+VecDq vec_current_pi(VecController *vec, const VecDq *ref, const VecDq *meas, float omega_e,
+                     float dt_s)
+{
+    const float err_d = ref->d - meas->d;
+    const float err_q = ref->q - meas->q;
+    const float l_h = vec->cfg.l_h;
+    const float vmax = vec->cfg.max_voltage_v;
+    VecDq v;
+    float mag;
+
+    v.d = ((vec->cfg.current_kp * err_d) + vec->id_integral_v) - (omega_e * l_h * meas->q);
+    v.q = ((vec->cfg.current_kp * err_q) + vec->iq_integral_v) +
+          (omega_e * ((l_h * meas->d) + vec->cfg.flux_wb));
+
+    mag = vec_sqrtf((v.d * v.d) + (v.q * v.q));
+    if (mag > vmax) {
+        const float scale = vmax / mag;
+        v.d *= scale;
+        v.q *= scale;
+        vec->voltage_limited = true;
+    } else {
+        vec->id_integral_v += vec->cfg.current_ki * err_d * dt_s;
+        vec->iq_integral_v += vec->cfg.current_ki * err_q * dt_s;
+        vec->voltage_limited = false;
+    }
+    return v;
 }

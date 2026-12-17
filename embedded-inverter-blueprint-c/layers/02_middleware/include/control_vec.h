@@ -1,6 +1,6 @@
 /**
  * @file control_vec.h
- * @brief [ミドルウェア層] ベクトル制御の座標変換（Clarke / Park と逆変換）と、その計算に使う数学関数
+ * @brief [ミドルウェア層] ベクトル制御（座標変換・電流制御・速度制御）と、その計算に使う数学関数
  *
  * 他層に一切依存しない純粋ロジック（ハードウェア・標準ライブラリ非依存。SPEC-ARCH-003）。
  * 正弦・余弦・平方根は math.h を使わずに計算する。
@@ -13,6 +13,8 @@
  */
 #ifndef CONTROL_VEC_H
 #define CONTROL_VEC_H
+
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -117,6 +119,95 @@ VecDq vec_park(const VecAlphaBeta *ab, const VecSinCos *sc);
  * @trace SPEC-VEC-003
  */
 VecAlphaBeta vec_inv_park(const VecDq *dq, const VecSinCos *sc);
+
+/** @brief ベクトル制御のパラメータ */
+typedef struct VecConfig {
+    float current_kp; /**< 電流制御の比例ゲイン [V/A] */
+    float current_ki; /**< 電流制御の積分ゲイン [V/(A·s)] */
+    float speed_kp; /**< 速度制御の比例ゲイン [A/Hz]（速度は電気角の周波数） */
+    float speed_ki;      /**< 速度制御の積分ゲイン [A/(Hz·s)] */
+    float iq_max_a;      /**< q 軸電流の目標の上限 [A]（正の値） */
+    float max_voltage_v; /**< 電圧ベクトルの大きさの上限 [V]（正の値） */
+    float l_h; /**< モータの d 軸・q 軸のインダクタンス [H]（非干渉化に使う） */
+    float flux_wb;    /**< 磁石による鎖交磁束 [Wb]（非干渉化に使う） */
+    float pole_pairs; /**< 極対数（電気角 = 極対数 × 機械角） */
+} VecConfig;
+
+/** @brief ベクトル制御器の状態 */
+typedef struct VecController {
+    VecConfig cfg;          /**< パラメータ */
+    float id_integral_v;    /**< d 軸の電流制御の積分項 [V] */
+    float iq_integral_v;    /**< q 軸の電流制御の積分項 [V] */
+    float speed_integral_a; /**< 速度制御の積分項 [A] */
+    float prev_angle_rad;   /**< 前の周期の電気角 [rad] */
+    bool has_prev_angle;    /**< prev_angle_rad が有効か（リセット直後は false） */
+    float speed_hz;         /**< 直近に求めた回転速度（電気角の周波数）[Hz] */
+    bool voltage_limited;   /**< 直近の vec_current_pi で電圧を上限の円に収めたか */
+} VecController;
+
+/**
+ * @brief 制御器を初期化する（積分項・速度を 0 にし、前の角度を消す）
+ * @param vec 制御器
+ * @param cfg パラメータ（コピーされる）
+ * @trace SPEC-VEC-005
+ */
+void vec_init(VecController *vec, const VecConfig *cfg);
+
+/**
+ * @brief 積分項・速度・前の角度を消す（パラメータは保持）
+ * @param vec 制御器
+ * @trace SPEC-VEC-005
+ */
+void vec_reset(VecController *vec);
+
+/**
+ * @brief 回転子の機械角から回転速度（電気角の周波数）を求める
+ *
+ * 電気角 = 極対数 × 機械角 とし、前の周期からの変化を −π〜π に戻してから、変化 ÷ (2π × 制御周期) とする。
+ * リセット後の最初の呼び出しは、前の角度がないので 0 Hz とする。
+ * 変化の絶対値が VEC_ANGLE_LIMIT_RAD を超えるとき（角度が NaN のときを含む）も 0 Hz とする。
+ *
+ * @param vec        制御器
+ * @param mech_angle 回転子の機械角 [rad]（0〜2π）
+ * @param dt_s       制御周期 [s]
+ * @return 回転速度 [Hz]（正は U → V → W の向き）
+ * @trace SPEC-VEC-011
+ */
+float vec_update_speed(VecController *vec, float mech_angle, float dt_s);
+
+/**
+ * @brief 速度制御（PI）で q 軸電流の目標を求める
+ *
+ * 目標 = speed_kp × 誤差 + 積分項 を ±iq_max_a に制限する。制限しなかった周期だけ、
+ * 積分項に speed_ki × 誤差 × 制御周期 を足す。
+ *
+ * @param vec          制御器
+ * @param speed_ref_hz 速度の目標 [Hz]
+ * @param speed_hz     計測した速度 [Hz]
+ * @param dt_s         制御周期 [s]
+ * @return q 軸電流の目標 [A]
+ * @trace SPEC-VEC-013
+ */
+float vec_speed_pi(VecController *vec, float speed_ref_hz, float speed_hz, float dt_s);
+
+/**
+ * @brief 電流制御（PI）と非干渉化で dq 軸の電圧を求め、大きさを上限の円に収める
+ *
+ * - d 軸: 電圧 = current_kp × 誤差 + 積分項 − ω × L × q 軸電流
+ * - q 軸: 電圧 = current_kp × 誤差 + 積分項 + ω × (L × d 軸電流 + 鎖交磁束)
+ * - 大きさが max_voltage_v を超えるときは、向きを保ったまま max_voltage_v にし、積分項を更新しない
+ * - 超えないときは、積分項に current_ki × 誤差 × 制御周期 を足す
+ *
+ * @param vec     制御器
+ * @param ref     電流の目標 [A]
+ * @param meas    計測した電流 [A]
+ * @param omega_e 電気角速度 [rad/s]
+ * @param dt_s    制御周期 [s]
+ * @return dq 軸の電圧 [V]（制限したかは voltage_limited に記録する）
+ * @trace SPEC-VEC-005 SPEC-VEC-006 SPEC-VEC-007 SPEC-VEC-008
+ */
+VecDq vec_current_pi(VecController *vec, const VecDq *ref, const VecDq *meas, float omega_e,
+                     float dt_s);
 
 #ifdef __cplusplus
 }
