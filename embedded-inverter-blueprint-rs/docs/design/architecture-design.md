@@ -14,7 +14,7 @@
 対象は Cargo Workspace の 6 クレートである。
 
 - `inv_app`（制御周期の割り込みを扱う `control_task` を含む。4.3 節）
-- `inv_middleware`
+- `inv_middleware`（ベクトル制御の座標変換 `vector` を含む。作成中）
 - `inv_hal`
 - `inv_driver_sim`（PC 用の模擬モータ）
 - `inv_driver_stm32`（実機ドライバ。4.2 節）
@@ -35,7 +35,7 @@
 | REQ-CMD-02 | インバータの運転状態を外部から把握できること | SPEC-CMD-007, SPEC-CMD-008, SPEC-CMD-009 | ✅ 実装済 0.1.0 |
 | REQ-VF-01 | モータに加える電圧を周波数に比例させること（V/f 一定） | SPEC-VF-001, SPEC-VF-002, SPEC-VF-003, SPEC-VF-004 | ✅ 実装済 0.1.0 |
 | REQ-VF-02 | 出力周波数を急変させず、なめらかに加減速すること | SPEC-VF-005, SPEC-VF-006, SPEC-VF-007, SPEC-VF-008 | ✅ 実装済 0.1.0 |
-| REQ-VEC-01 | 三相の電流と電圧を、回転子に固定した d 軸・q 軸の量に変換し、元に戻せること | SPEC-VEC-001, SPEC-VEC-002, SPEC-VEC-003, SPEC-VEC-004 | 📝 計画 0.9.0 |
+| REQ-VEC-01 | 三相の電流と電圧を、回転子に固定した d 軸・q 軸の量に変換し、元に戻せること | SPEC-VEC-001, SPEC-VEC-002, SPEC-VEC-003, SPEC-VEC-004 | ✅ 実装済 0.9.0 |
 | REQ-VEC-02 | d 軸・q 軸の電流を、それぞれの目標に追従させること | SPEC-VEC-005, SPEC-VEC-006, SPEC-VEC-007, SPEC-VEC-008, SPEC-VEC-009, SPEC-VEC-010 | 📝 計画 0.9.0 |
 | REQ-VEC-03 | 回転速度を運転指令の周波数に追従させること | SPEC-VEC-011, SPEC-VEC-012, SPEC-VEC-013, SPEC-VEC-014 | 📝 計画 0.9.0 |
 | REQ-VEC-04 | 制御方式を V/f 制御とベクトル制御から選べ、保護と状態遷移は同じものを使うこと | SPEC-VEC-015, SPEC-VEC-016, SPEC-VEC-017 | 📝 計画 0.9.0 |
@@ -92,6 +92,7 @@ flowchart TB
     end
     subgraph L2["crates/02_middleware : inv_middleware（no_std）"]
         VF["ControlVf / ControlConfig<br/>ランプ / V/f / 過電流判定"]
+        VEC["vector<br/>座標変換（ベクトル制御）"]
     end
     subgraph L3["crates/03_hal : inv_hal（no_std）"]
         HAL["trait HalInverter"]
@@ -121,7 +122,7 @@ flowchart TB
 | クレート | `[dependencies]` | `no_std` | 責務 |
 |---|---|---|---|
 | `inv_app` | `inv_middleware`, `inv_hal` | ✅ | 状態遷移と制御周期処理の統括。`ControlConfig` を再エクスポートする |
-| `inv_middleware` | なし | ✅ | 加減速ランプ・V/f 演算・過電流判定 |
+| `inv_middleware` | なし | ✅ | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御の座標変換（`vector`） |
 | `inv_hal` | なし | ✅ | `trait HalInverter` の定義 |
 | `inv_driver_sim` | `inv_hal` | — | RL 模擬モータ（`impl HalInverter`） |
 | `inv_driver_stm32` | `inv_hal`, `embedded-hal`, `libm` | ✅ | 実機の三相 PWM・電流計測・ゲート遮断（`impl HalInverter`） |
