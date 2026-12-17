@@ -17,9 +17,9 @@
 - アプリ層 `app_vec`（ベクトル制御の状態遷移と制御周期の処理。`sim_inv --control vector` で使う）
 - アプリ層 `control_task`（制御周期の割り込みと共有データの保護。実機で使う。4.3 節）
 - ミドルウェア層 `control_vf`
-- ミドルウェア層 `control_vec`（ベクトル制御の座標変換・電流制御・速度制御。作成中）
+- ミドルウェア層 `control_vec`（ベクトル制御の座標変換・電流制御・速度制御。7.5 節）
 - HAL 層 `hal_inverter`
-- ドライバ層 `sim_motor`（PC 用の模擬モータ）、`sim_pmsm`（ベクトル制御用の仮想 PMSM。作成中）
+- ドライバ層 `sim_motor`（PC 用の模擬モータ）、`sim_pmsm`（ベクトル制御用の仮想 PMSM。7.5 節）
 - ドライバ層 `stm32_inverter`（実機 STM32G4。4.2 節）
 - エントリポイント `app_main/main.c`（PC 用）
 - ファームウェア `firmware/`（NUCLEO-G474RE 用のエントリポイントとボードの初期化。4.4 節）
@@ -469,6 +469,56 @@ flowchart TD
     K --> L
 ```
 
+### 7.4 ベクトル制御の制御周期 `vec_app_tick`
+
+`sim_inv --control vector` で使う。状態遷移・停止・保護の流れは 7.1 節と同じで、違いは計測（三相の電流と角度）と、電圧の求め方（速度制御 → 電流制御）である。
+
+```mermaid
+flowchart TD
+    S((開始)) --> A["iu, iv, iw = hal.read_phase_currents()<br/>θm = hal.read_rotor_angle_rad()<br/>hw_tripped = hal.poll_hw_trip()"]
+    A --> A2["speed_hz = vec_update_speed(θm)<br/>θe = 極対数 × θm<br/>(id, iq) = Park(Clarke(iu, iv, iw), θe)<br/>current_a = √(id² + iq²)"]
+    A2 --> B{"state ≠ FAULT かつ<br/>（hw_tripped または 三相のどれかが過電流 または NaN）?"}
+    B -- Yes --> F1["state = FAULT<br/>run_cmd = false<br/>ランプを 0 Hz に戻す<br/>voltage_v = 0"]
+    F1 --> F2["hal.gate_shutdown()"]
+    F2 --> E((終了))
+    B -- No --> C{"state ?"}
+    C -- STOP --> D{"run_cmd ?"}
+    D -- No --> E
+    D -- Yes --> D2["積分項を消す<br/>state = RUN"]
+    D2 --> R
+    C -- RUN --> R["ref_hz = vf_ramp_step(dt)"]
+    C -- FAULT --> E
+    R --> G{"!run_cmd かつ ref_hz ≤ 0 ?"}
+    G -- Yes --> H1["state = STOP<br/>voltage_v = 0"]
+    H1 --> H2["hal.gate_shutdown()"]
+    H2 --> E
+    G -- No --> I["id* = 0<br/>iq* = vec_speed_pi(ref_hz, speed_hz)"]
+    I --> J["(vd, vq) = vec_current_pi(id*, iq*, id, iq, ωe)<br/>voltage_v = √(vd² + vq²)"]
+    J --> K["(vu, vv, vw) = 逆 Park・逆 Clarke(vd, vq, θe)<br/>hal.set_phase_voltages(vu, vv, vw)"]
+    K --> E
+```
+
+### 7.5 ベクトル制御のブロック図
+
+速度制御の外側のループ（目標の q 軸電流を決める）と、電流制御の内側のループ（dq 軸の電圧を決める）の 2 段で構成する。回転子の角度は位置センサから読む（仮想 PMSM では真の角度を返す）。
+
+```mermaid
+flowchart LR
+    CMD["run &lt;Hz&gt;"] --> RAMP["ランプ<br/>50 Hz/s"]
+    RAMP -- "速度の目標" --> SPI["速度 PI<br/>vec_speed_pi<br/>|iq*| ≤ iq_max_a"]
+    SPD["速度<br/>vec_update_speed"] -- "速度" --> SPI
+    SPI -- "iq*" --> CPI["電流 PI（d 軸・q 軸）<br/>vec_current_pi<br/>非干渉化・電圧の円制限"]
+    ZERO["id* = 0"] --> CPI
+    CPI -- "vd, vq" --> INV["vec_inv_park / vec_inv_clarke"]
+    INV -- "vu, vv, vw" --> M["仮想 PMSM<br/>（HalVectorInverter）"]
+    M -- "iu, iv, iw" --> FWD["vec_clarke / vec_park"]
+    FWD -- "id, iq" --> CPI
+    M -- "θm" --> SPD
+    M -- "θm" --> ANG["θe = 極対数 × θm"]
+    ANG -. "θe" .-> INV
+    ANG -. "θe" .-> FWD
+```
+
 ## 8. シーケンス図
 
 ### 8.1 起動と依存性注入
@@ -585,6 +635,36 @@ sequenceDiagram
     Note over App: 次の app_tick で RUN
 ```
 
+### 8.6 ベクトル制御の 1 行分（100 µs × 100 回）
+
+CSV の 1 行（10 ms）の間に、制御周期（100 µs）と仮想 PMSM の計算を 100 回くり返す。行は最初の制御周期の直後の値を出す。C 言語版は V/f 制御と同じく `float` で計算する。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Main as run_vector_row()
+    participant App as VecAppContext（app_vec）
+    participant VEC as ベクトル制御（middleware）
+    participant HAL as HalVectorInverter（SimPmsm）
+    loop j = 0〜99（100 µs ごと）
+        Main->>App: tick(1e-4)
+        App->>HAL: read_phase_currents() / read_rotor_angle_rad() / poll_hw_trip()
+        HAL-->>App: iu, iv, iw / θm / false
+        App->>VEC: 速度の計算・Clarke・Park
+        VEC-->>App: speed_hz, (id, iq)
+        App->>VEC: 速度 PI（id* = 0, iq*）→ 電流 PI
+        VEC-->>App: (vd, vq)
+        App->>VEC: 逆 Park・逆 Clarke
+        VEC-->>App: (vu, vv, vw)
+        App->>HAL: set_phase_voltages(vu, vv, vw)
+        opt j = 0
+            Main->>Main: printf（CSV 1 行。j = 0 のときだけ）
+        end
+        Main->>HAL: sim_pmsm_step(&pmsm, 1e-4)
+        Note over HAL: dq 軸の電圧方程式・トルク・運動方程式
+    end
+```
+
 ## 9. タイミングチャート
 
 標準シナリオ（制御周期 10 ms、全 2.5 s）での信号の時間変化を示す。
@@ -672,6 +752,22 @@ xychart-beta
     line [15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15]
 ```
 
+### 9.4 ベクトル制御の標準シナリオ（`--control vector`、0〜2.5 s）
+
+0.1 s で 50 Hz の運転指令、1.5 s で負荷トルク 1 N·m。速度の目標（青の線）・速度（橙の線）と、q 軸電流 ×10（緑の線）。
+負荷をかけた直後に速度が 48.6 Hz まで下がり、速度制御の積分で 50 Hz に戻る。定常の q 軸電流は 1.929 A（理論値 1.9285 A）。
+
+```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#1f6feb, #e36209, #2da44e"}}}}%%
+xychart-beta
+    title "速度の目標・速度 [Hz] と q 軸電流 [A ×10]"
+    x-axis "時刻 [s]" [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5]
+    y-axis "Hz / A ×10" 0 --> 60
+    line [0, 0, 5.01, 10.01, 15.01, 20, 25, 30, 35, 40, 45.01, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50]
+    line [0, 0, 3.83, 9.36, 14.69, 19.84, 24.9, 29.93, 34.94, 39.95, 44.95, 49.95, 51.13, 50.59, 50.26, 50.11, 48.57, 49.24, 49.66, 49.86, 49.94, 49.97, 49.99, 50, 50, 50]
+    line [0, 0, 14.48, 14.78, 14.44, 14.38, 14.5, 14.7, 14.94, 15.19, 15.45, 15.71, 1.49, 1.45, 2.05, 2.37, 20.69, 20.77, 20, 19.6, 19.42, 19.34, 19.31, 19.3, 19.29, 19.29]
+```
+
 ## 10. 物理構成
 
 ```text
@@ -710,6 +806,13 @@ embedded-inverter-blueprint-c/
 | `oc_threshold_a` | 15.0 | A | 同上 |
 | 制御周期 `SIM_DT_S` | 0.01 | s | `main.c` |
 | 模擬モータ R / L | 20 → 5 / 0.5 | Ω / H | `main.c` |
+| ベクトル制御の制御周期 `SIM_VEC_DT_S` | 1e-4（CSV の 1 行に 100 回） | s | `sim_options.h` |
+| 電流制御 `current_kp` / `current_ki` | 6.0 / 600 | V/A / V/(A·s) | `main.c`（`VecConfig`） |
+| 速度制御 `speed_kp` / `speed_ki` | 0.8 / 5.0 | A/Hz / A/(Hz·s) | 同上 |
+| q 軸電流の上限 `iq_max_a` | 10.0 | A | 同上 |
+| 電圧の上限（円制限） | 200.0 | V | 同上 |
+| 仮想 PMSM R / L / 鎖交磁束 | 0.5 / 0.005 / 0.2 | Ω / H / Wb | `main.c`（`SimPmsmConfig`） |
+| 仮想 PMSM 慣性 / 粘性摩擦 / 極対数 | 0.005 / 0.001 / 2 | kg·m² / N·m·s/rad / — | 同上 |
 
 ## 12. 拡張方針
 
@@ -727,3 +830,5 @@ embedded-inverter-blueprint-c/
 | ADR-5 | 割り込みとの共有は、`app_state` を変えずに `control_task` で包む | 制御ロジックは PC と実機で同じものを使い続けられる | `app_state` の各関数で排他する: PC でも割り込み禁止の関数が必要になる |
 | ADR-6 | 仮想評価ボードは Renode に TIM1・ADC・モータのモデルを足して作る | 実機と同じファイルを動かせ、レジスタの設定やピンの誤りまで見つけられる | QEMU: STM32G4 がなく、QEMU 本体の改造が要る。PC 用にビルドし直す方法: 起動処理と割り込みを確かめられない |
 | ADR-7 | ハードウェアの遮断は、外部の検出回路 ＋ TIM1 のブレーキ入力にする | ゲートドライバの異常出力もそのままつなげる。正負どちらの過電流も外部回路で検出できる | マイコン内蔵のコンパレータ: 部品は減るが、1 本で片側の極性しか見られず、短絡電流が流れる全経路を U・V 相だけでは覆えない |
+| ADR-8 | ベクトル制御の角度は位置センサ（仮想 PMSM では真の角度）から読み、速度は角度の差分から求める | 制御の確かめを、角度の推定誤差と切り分けられる。HAL を変えずに、あとでセンサレスの推定器を middleware に足せる | センサレス（誘起電圧から推定）: 低速で推定できず、制御の不具合と推定の誤差の区別がつきにくい |
+| ADR-9 | ベクトル制御は 100 µs ごとに計算し、CSV は V/f 制御と同じ 10 ms ごとに 1 行出す | 電流制御の帯域（kp ÷ L = 1200 rad/s ≒ 190 Hz）の約 50 倍の頻度で計算しつつ、CSV の行数・時刻の列を V/f 制御と揃える | CSV も 100 µs ごとに出す: 行が 100 倍になり、波形を見るツールと期待値の扱いが変わる |
