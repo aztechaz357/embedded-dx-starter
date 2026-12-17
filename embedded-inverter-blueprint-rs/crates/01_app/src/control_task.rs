@@ -297,7 +297,7 @@ mod tests {
     /// - **手順**:
     ///   1. 50 Hz の運転指令を出す
     ///   2. 割り込みを 3 回起こす
-    ///   3. 電流を 20 A にして割り込みを起こす
+    ///   3. 電流を 20 A にして割り込みを `OC_TRIP_COUNT`（3）回起こす
     /// - **期待値**:
     ///   - 手順 1: `Stop` のまま、PWM の指令 0 回
     ///   - 手順 2: `Run`、1.5 Hz・6 V、PWM の指令 3 回、ドライバの周波数 1.5 Hz
@@ -324,7 +324,9 @@ mod tests {
         assert!(checked.is_some());
 
         t.with(|a| a.hal_mut().current_a = 20.0);
-        interrupt(&t, 3 * PERIOD, 0);
+        for i in 3..3 + crate::OC_TRIP_COUNT {
+            interrupt(&t, i * PERIOD, 0);
+        }
         let fault = t.with(|a| (a.state(), a.hal().voltage_v));
         assert_eq!(fault, Some((InverterState::Fault, 0.0)));
     }

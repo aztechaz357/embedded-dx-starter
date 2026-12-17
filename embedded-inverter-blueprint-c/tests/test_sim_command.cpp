@@ -356,7 +356,7 @@ TEST(SimCommandTest, ParsesTorqueWithinRange)
  * @par 手順
  * -# run 20、torque 1.5 をベクトル制御に反映して 1 周期進める
  * -# load 1 をベクトル制御に、torque 3 を V/f 制御に反映する
- * -# ハードウェア遮断の代わりに過電流を起こす電流を仮想 PMSM に入れて 1 周期進め、reset を反映する
+ * -# ハードウェア遮断の代わりに過電流を起こす電流を仮想 PMSM に入れて OC_TRIP_COUNT（3）周期進め、reset を反映する
  * -# run 30、続けて stop、quit を反映する
  * @par 期待値
  * - 手順 1: RUN、仮想 PMSM の負荷トルク 1.5 N·m
@@ -396,7 +396,9 @@ TEST(SimCommandTest, AppliesCommandsToVectorAppAndPmsm)
     EXPECT_FLOAT_EQ(motor.r_ohm, 20.0f);
 
     pmsm.iq_a = 20.0f;
-    vec_app_tick(&vapp, 1e-4f);
+    for (unsigned int k = 0U; k < OC_TRIP_COUNT; ++k) {
+        vec_app_tick(&vapp, 1e-4f);
+    }
     EXPECT_EQ(vec_app_get_state(&vapp), INV_STATE_FAULT);
     c = {SIM_CMD_RESET, 0.0};
     sim_command_apply_vec(&c, &vapp, &pmsm);

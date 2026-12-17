@@ -15,7 +15,7 @@
 //!         APP["InverterApp#lt;H: HalInverter#gt;<br/>Stop / Run / Fault"]
 //!     end
 //!     subgraph L2["02_middleware : inv_middleware (no_std)"]
-//!         VF["ControlVf<br/>ランプ / V/f / 過電流判定"]
+//!         VF["ControlVf / OcFilter<br/>ランプ / V/f / 過電流判定（連続 N 回）"]
 //!     end
 //!     subgraph L3["03_hal : inv_hal (no_std)"]
 //!         HAL["trait HalInverter"]
@@ -38,8 +38,8 @@
 //!     Stop --> Run : start() 運転指令
 //!     Run --> Run : ランプ加減速 / V/f 出力
 //!     Run --> Stop : 停止指令後 周波数 0 Hz 到達 / gate_shutdown()
-//!     Stop --> Fault : 過電流検出・ハードウェア遮断 / gate_shutdown()
-//!     Run --> Fault : 過電流検出・ハードウェア遮断（最優先）/ gate_shutdown()
+//!     Stop --> Fault : 過電流が OC_TRIP_COUNT 周期連続・ハードウェア遮断 / gate_shutdown()
+//!     Run --> Fault : 過電流が OC_TRIP_COUNT 周期連続・ハードウェア遮断（最優先）/ gate_shutdown()
 //!     Fault --> Stop : reset_fault()
 //! ```
 //!
@@ -50,10 +50,13 @@ pub mod control_task;
 pub mod vector;
 
 use inv_hal::HalInverter;
-use inv_middleware::{calc_voltage, is_overcurrent, ControlVf};
+use inv_middleware::{calc_voltage, is_overcurrent, ControlVf, OcFilter};
 
 /// 制御パラメータ（`app_main` が middleware に直接依存せずに済むよう App 層の公開 API として再エクスポート）
 pub use inv_middleware::ControlConfig;
+
+/// 過電流でトリップするのに要る連続の周期数（テストや上位から middleware に直接依存せずに参照できるよう再エクスポート）
+pub use inv_middleware::OC_TRIP_COUNT;
 
 /// インバータ状態
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +89,8 @@ pub struct InverterApp<H: HalInverter> {
     hal: H,
     /// V/f 制御器（加減速ランプの状態）
     vf: ControlVf,
+    /// 過電流の連続 N 回判定器
+    oc_filter: OcFilter,
     /// 現在の状態
     state: InverterState,
     /// 運転指令中か（`start` で true、`stop` で false）
@@ -99,11 +104,12 @@ pub struct InverterApp<H: HalInverter> {
 impl<H: HalInverter> InverterApp<H> {
     /// HAL を注入して生成する（`Stop` 状態から開始）
     ///
-    /// Trace: SPEC-CMD-001
+    /// Trace: SPEC-CMD-001, SPEC-PROT-012
     pub const fn new(hal: H, cfg: ControlConfig) -> Self {
         Self {
             hal,
             vf: ControlVf::new(cfg),
+            oc_filter: OcFilter::new(),
             state: InverterState::Stop,
             run_cmd: false,
             current_a: 0.0,
@@ -143,7 +149,7 @@ impl<H: HalInverter> InverterApp<H> {
         self.state = InverterState::Stop;
     }
 
-    /// 制御周期ごとの処理（電流計測 → 過電流判定 → 状態別処理）
+    /// 制御周期ごとの処理（電流計測 → 過電流（連続 N 回）とハードウェア遮断の判定 → 状態別処理）
     ///
     /// ## シーケンス図
     ///
@@ -159,7 +165,10 @@ impl<H: HalInverter> InverterApp<H> {
     ///     App->>HAL: poll_hw_trip()
     ///     HAL-->>App: hw_tripped
     ///     App->>VF: is_overcurrent(current_a)
-    ///     alt 過電流またはハードウェア遮断 (最優先)
+    ///     App->>VF: OcFilter::update(過電流か)
+    ///     VF-->>App: oc_tripped（OC_TRIP_COUNT 周期連続で true）
+    ///     alt oc_tripped またはハードウェア遮断 (最優先)
+    ///         App->>VF: OcFilter::reset()
     ///         App->>HAL: gate_shutdown()
     ///         Note over App: state = Fault
     ///     else state == Run
@@ -176,22 +185,27 @@ impl<H: HalInverter> InverterApp<H> {
     ///     end
     /// ```
     ///
-    /// Trace: SPEC-CMD-002, SPEC-CMD-003, SPEC-CMD-004, SPEC-PROT-001, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-007, SPEC-PROT-009
+    /// Trace: SPEC-CMD-002, SPEC-CMD-003, SPEC-CMD-004, SPEC-PROT-001, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-007, SPEC-PROT-009, SPEC-PROT-011, SPEC-PROT-012
     pub fn tick(&mut self, dt_s: f64) {
         self.current_a = self.hal.read_current_a();
 
         // 記録を残さないよう、Fault 中も毎周期読む
         let hw_tripped = self.hal.poll_hw_trip();
 
-        // 過電流保護は全状態に優先する
-        if self.state != InverterState::Fault
-            && (hw_tripped || is_overcurrent(self.vf.config(), self.current_a))
-        {
-            self.state = InverterState::Fault;
-            self.run_cmd = false;
-            self.vf.reset();
-            self.shutdown_output();
-            return;
+        // 過電流保護は全状態に優先する（Fault 中は判定を繰り返さない）
+        if self.state != InverterState::Fault {
+            // 過電流が OC_TRIP_COUNT 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ
+            let oc_tripped = self
+                .oc_filter
+                .update(is_overcurrent(self.vf.config(), self.current_a));
+            if hw_tripped || oc_tripped {
+                self.state = InverterState::Fault;
+                self.run_cmd = false;
+                self.vf.reset();
+                self.oc_filter.reset();
+                self.shutdown_output();
+                return;
+            }
         }
 
         match self.state {
@@ -271,10 +285,11 @@ impl<H: HalInverter> InverterApp<H> {
 
 #[cfg(test)]
 mod tests {
-    //! アプリ層の単体テスト（UT-APP-01〜20）
+    //! アプリ層の単体テスト（UT-APP-01〜22）
     //!
     //! - テスト構成: 実ドライバの代わりに [`FakeHal`] を注入し、HAL の呼び出し回数と最後の引数まで検証する
-    //! - 共通の前提: 標準パラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s、開始時は `Stop`・電流 0 A
+    //! - 共通の前提: 標準パラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s、開始時は `Stop`・電流 0 A、
+    //!   過電流でトリップする連続の周期数 `N` = `OC_TRIP_COUNT` = 3
     //! - 浮動小数の比較: `assert_close`（|実測 − 期待| < 1e-9）
     //! - 技法: 状態遷移テスト（T0〜T7）とデシジョンテーブル（R1〜R7）（テスト設計書 4.2・4.3 節）
     //! - テストケース ID（UT-xx-nn）は `docs/design/test-design.md`、仕様 ID（SPEC-xx-nnn）は `spec/usdm/*.yaml` と対応する。
@@ -284,6 +299,9 @@ mod tests {
 
     /// テストの制御周期 [s]（1 周期のランプ幅 = 0.5 Hz）
     const DT: f64 = 0.01;
+
+    /// 過電流でトリップするのに要る連続の周期数（`OC_TRIP_COUNT` = 3）
+    const N: usize = inv_middleware::OC_TRIP_COUNT as usize;
 
     /// HAL のテストダブル（Fake）。呼び出しを記録し、`read_current_a` が返す電流をテストから設定できる
     #[derive(Debug, Default)]
@@ -511,28 +529,34 @@ mod tests {
     }
 
     // ---- 過電流トリップ ----
-    /// UT-APP-08 運転中の過電流で即座に Fault になり、同じ周期に PWM を出さない
+    /// UT-APP-08 運転中の過電流が N 周期続くと Fault になり、その周期に PWM を出さない
     ///
-    /// - **目的**: 過電流を検出した周期のうちにゲートを遮断し、その周期に PWM 指令を出さないこと（保護処理が状態別処理より優先されること）を確認する。安全上もっとも重要なケース。
-    /// - **技法**: 状態遷移テスト（T5: Run → Fault）・デシジョンテーブル R1
-    /// - **前提**: `start(50.0)` で 10 周期運転（5 Hz）。この時点の `pwm_calls` を記録
+    /// - **目的**: 過電流が N（= 3）周期続くまでは運転を続け、N 周期目のうちにゲートを遮断して、その周期に PWM 指令を出さないこと（保護処理が状態別処理より優先されること）を確認する。安全上もっとも重要なケース。
+    /// - **技法**: 状態遷移テスト（T5: Run → Fault）・デシジョンテーブル R1、R8・境界値分析（連続 N − 1 回 / N 回）
+    /// - **前提**: `start(50.0)` で 10 周期運転（5 Hz）
     /// - **手順**:
-    ///   1. Fake の電流を 20 A にする
-    ///   2. 1 周期進める
+    ///   1. Fake の電流を 20 A にして N − 1 = 2 周期進める。この時点の `pwm_calls` を記録
+    ///   2. 1 周期進める（連続 N 周期目）
     /// - **期待値**:
-    ///   - `state()` = `Fault`
+    ///   - 手順 1 の後: `Run` のまま、`shutdown_calls` = 0、`pwm_calls` は毎周期増える（計 12 回）
+    ///   - 手順 2 の後: `state()` = `Fault`
     ///   - `shutdown_calls` = 1
     ///   - `pwm_calls` が増えていない
     ///   - `voltage_v()` = 0.0 V、`freq_hz()` = 0.0 Hz（ランプはリセット）
-    /// - **Verifies**: SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005
+    /// - **Verifies**: SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-011
     #[test]
-    fn overcurrent_trips_immediately_with_gate_shutdown() {
+    fn overcurrent_trips_after_n_consecutive_ticks() {
         let mut a = app();
         a.start(50.0);
         tick(&mut a, 10);
-        let pwm_before = a.hal().pwm_calls;
 
         a.hal_mut().current_a = 20.0;
+        tick(&mut a, N - 1);
+        assert_eq!(a.state(), InverterState::Run);
+        assert_eq!(a.hal().shutdown_calls, 0);
+        assert_eq!(a.hal().pwm_calls, 10 + (N - 1));
+        let pwm_before = a.hal().pwm_calls;
+
         tick(&mut a, 1);
         assert_eq!(a.state(), InverterState::Fault);
         assert_eq!(a.hal().shutdown_calls, 1);
@@ -548,7 +572,7 @@ mod tests {
     /// - **前提**: `start(50.0)` で 5 周期運転
     /// - **手順**:
     ///   1. Fake の電流を −20 A にする
-    ///   2. 1 周期進める
+    ///   2. N = 3 周期進める
     /// - **期待値**:
     ///   - `state()` = `Fault`
     ///   - `shutdown_calls` = 1
@@ -559,7 +583,7 @@ mod tests {
         a.start(50.0);
         tick(&mut a, 5);
         a.hal_mut().current_a = -20.0;
-        tick(&mut a, 1);
+        tick(&mut a, N);
         assert_eq!(a.state(), InverterState::Fault);
         assert_eq!(a.hal().shutdown_calls, 1);
     }
@@ -571,7 +595,7 @@ mod tests {
     /// - **前提**: Stop、運転指令なし
     /// - **手順**:
     ///   1. Fake の電流を 16 A にする
-    ///   2. 1 周期進める
+    ///   2. N = 3 周期進める
     /// - **期待値**:
     ///   - `state()` = `Fault`
     ///   - `shutdown_calls` = 1
@@ -580,7 +604,7 @@ mod tests {
     fn overcurrent_in_stop_also_trips() {
         let mut a = app();
         a.hal_mut().current_a = 16.0;
-        tick(&mut a, 1);
+        tick(&mut a, N);
         assert_eq!(a.state(), InverterState::Fault);
         assert_eq!(a.hal().shutdown_calls, 1);
     }
@@ -608,7 +632,7 @@ mod tests {
     ///
     /// - **目的**: 異常リセットなしに再起動できないこと、Fault 中に PWM を出さず、遮断も重複して呼ばないことを確認する。
     /// - **技法**: 状態遷移テスト（T6: Fault → Fault、無効遷移: Fault 中の `start`）・デシジョンテーブル R2
-    /// - **前提**: 電流 20 A で 1 周期進めて Fault（`shutdown_calls` = 1）
+    /// - **前提**: 電流 20 A で N = 3 周期進めて Fault（`shutdown_calls` = 1）
     /// - **手順**:
     ///   1. Fake の電流を 0 A に戻す
     ///   2. `start(50.0)`
@@ -622,7 +646,7 @@ mod tests {
     fn fault_holds_output_off_and_ignores_start() {
         let mut a = app();
         a.hal_mut().current_a = 20.0;
-        tick(&mut a, 1);
+        tick(&mut a, N);
         a.hal_mut().current_a = 0.0;
 
         a.start(50.0);
@@ -637,7 +661,7 @@ mod tests {
     ///
     /// - **目的**: Fault → Stop の復帰と、復帰後にランプが 0 Hz から正常に再開することを確認する。
     /// - **技法**: 状態遷移テスト（T4 → T7 → T1 の遷移列）
-    /// - **前提**: 電流 20 A で 1 周期進めて Fault、その後電流を 0 A に戻す
+    /// - **前提**: 電流 20 A で N = 3 周期進めて Fault、その後電流を 0 A に戻す
     /// - **手順**:
     ///   1. `reset_fault()`
     ///   2. `start(50.0)` して 1 周期
@@ -649,7 +673,7 @@ mod tests {
     fn reset_fault_returns_to_stop() {
         let mut a = app();
         a.hal_mut().current_a = 20.0;
-        tick(&mut a, 1);
+        tick(&mut a, N);
         a.hal_mut().current_a = 0.0;
 
         a.reset_fault();
@@ -818,17 +842,17 @@ mod tests {
         assert_eq!(a.state(), InverterState::Run);
     }
 
-    /// UT-APP-20 電流が NaN になったら Fault になり、測れるようになれば復帰できる
+    /// UT-APP-20 電流が NaN の状態が N 周期続いたら Fault になり、測れるようになれば復帰できる
     ///
     /// - **目的**: 電流が分からないまま運転を続けないことと、NaN が内部に残らず復帰できることを確認する。
     /// - **技法**: 状態遷移テスト（T5: Run → Fault、T7 → T4: Stop → Fault、T7 → T1）
     /// - **前提**: `start(50.0)` で 10 周期運転、電流 0 A
     /// - **手順**:
-    ///   1. Fake の電流を NaN にして 1 周期進める
-    ///   2. 異常リセットだけを出して 1 周期進める
+    ///   1. Fake の電流を NaN にして N = 3 周期進める
+    ///   2. 異常リセットだけを出して N = 3 周期進める
     ///   3. 電流を 0 A に戻し、異常リセットと運転指令を出して 1 周期進める
     /// - **期待値**:
-    ///   - 手順 1: `Fault`、0 Hz・0 V、`gate_shutdown` の呼び出し 1 回、`set_pwm_voltage` の呼び出しは増えない（10 回）
+    ///   - 手順 1: `Fault`、0 Hz・0 V、`gate_shutdown` の呼び出し 1 回、`set_pwm_voltage` は N − 1 = 2 周期分だけ増える（12 回）
     ///   - 手順 2: `Fault`（Stop でも検出する）
     ///   - 手順 3: `Run`、周波数 = 0.5 Hz
     /// - **Verifies**: SPEC-PROT-010, SPEC-PROT-008
@@ -840,16 +864,16 @@ mod tests {
         assert_eq!(a.state(), InverterState::Run);
 
         a.hal_mut().current_a = f64::NAN;
-        tick(&mut a, 1);
+        tick(&mut a, N);
         assert_eq!(a.state(), InverterState::Fault);
         assert_close(a.freq_hz(), 0.0);
         assert_close(a.voltage_v(), 0.0);
         assert_eq!(a.hal().shutdown_calls, 1);
-        assert_eq!(a.hal().pwm_calls, 10);
+        assert_eq!(a.hal().pwm_calls, 10 + (N - 1));
 
         a.reset_fault();
         assert_eq!(a.state(), InverterState::Stop);
-        tick(&mut a, 1);
+        tick(&mut a, N);
         assert_eq!(a.state(), InverterState::Fault);
 
         a.hal_mut().current_a = 0.0;
@@ -858,5 +882,75 @@ mod tests {
         tick(&mut a, 1);
         assert_eq!(a.state(), InverterState::Run);
         assert_close(a.freq_hz(), 0.5);
+    }
+
+    // ---- 過電流の連続 N 回判定（ノイズでの誤トリップ防止） ----
+    /// UT-APP-21 途切れ途切れの過電流ではトリップしない
+    ///
+    /// - **目的**: 過電流が N − 1 周期続いた後に正常値に戻ると連続の数が 0 に戻り、計測ノイズで Fault にならないことを確認する。
+    /// - **技法**: 境界値分析（連続 N − 1 回）・状態遷移テスト（T2: Run → Run、T5: Run → Fault）・デシジョンテーブル R8
+    /// - **前提**: `start(50.0)` で 10 周期運転（5 Hz）
+    /// - **手順**:
+    ///   1. 20 A で N − 1 = 2 周期、0 A で 1 周期、20 A で N − 1 = 2 周期進める
+    ///   2. 20 A のまま 1 周期進める
+    /// - **期待値**:
+    ///   - 手順 1 の後: `Run` のまま、`shutdown_calls` = 0、`pwm_calls` は毎周期増える（計 15 回）
+    ///   - 手順 2 の後: `Fault`、`shutdown_calls` = 1
+    /// - **Verifies**: SPEC-PROT-011, SPEC-PROT-012
+    #[test]
+    fn intermittent_overcurrent_does_not_trip() {
+        let mut a = app();
+        a.start(50.0);
+        tick(&mut a, 10);
+
+        a.hal_mut().current_a = 20.0;
+        tick(&mut a, N - 1);
+        a.hal_mut().current_a = 0.0;
+        tick(&mut a, 1);
+        a.hal_mut().current_a = 20.0;
+        tick(&mut a, N - 1);
+        assert_eq!(a.state(), InverterState::Run);
+        assert_eq!(a.hal().shutdown_calls, 0);
+        assert_eq!(a.hal().pwm_calls, 10 + (N - 1) + 1 + (N - 1));
+
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Fault);
+        assert_eq!(a.hal().shutdown_calls, 1);
+    }
+
+    /// UT-APP-22 Fault への遷移で連続の数を 0 に戻し、リセット後は数え直す
+    ///
+    /// - **目的**: ハードウェアの遮断で Fault になったときも連続の数が残らず、異常リセット後の過電流は 1 から数え直すことを確認する。
+    /// - **技法**: 状態遷移テスト（T5: Run → Fault、T7: Fault → Stop、T4: Stop → Fault）
+    /// - **前提**: `start(50.0)` で 10 周期運転（5 Hz）
+    /// - **手順**:
+    ///   1. 20 A で N − 1 = 2 周期進め、遮断の記録を付けて 1 周期進める
+    ///   2. 異常リセットし、20 A のまま N − 1 = 2 周期進める
+    ///   3. 1 周期進める
+    /// - **期待値**:
+    ///   - 手順 1 の後: `Fault`（ハードウェアの遮断は連続を待たない）、`shutdown_calls` = 1
+    ///   - 手順 2 の後: `Stop` のまま（連続の数は 0 から数え直している）
+    ///   - 手順 3 の後: `Fault`、`shutdown_calls` = 2
+    /// - **Verifies**: SPEC-PROT-012, SPEC-PROT-009
+    #[test]
+    fn fault_transition_clears_overcurrent_count() {
+        let mut a = app();
+        a.start(50.0);
+        tick(&mut a, 10);
+
+        a.hal_mut().current_a = 20.0;
+        tick(&mut a, N - 1);
+        a.hal_mut().hw_latched = true;
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Fault);
+        assert_eq!(a.hal().shutdown_calls, 1);
+
+        a.reset_fault();
+        tick(&mut a, N - 1);
+        assert_eq!(a.state(), InverterState::Stop);
+
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Fault);
+        assert_eq!(a.hal().shutdown_calls, 2);
     }
 }

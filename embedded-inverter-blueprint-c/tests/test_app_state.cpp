@@ -1,6 +1,6 @@
 /**
  * @file test_app_state.cpp
- * @brief アプリ層（app_state）の単体テスト（UT-APP-01〜20）
+ * @brief アプリ層（app_state）の単体テスト（UT-APP-01〜22）
  *
  * @par テスト対象
  * app_state.h の状態遷移（STOP / RUN / FAULT）と制御周期処理 app_tick。
@@ -11,7 +11,8 @@
  * これにより「同じ周期に PWM を出さない」「遮断を重複して呼ばない」といった呼び出しの順序・回数まで検証する。
  *
  * @par 共通の前提条件
- * - パラメータ: v_per_hz = 4.0 V/Hz、max_voltage_v = 200 V、accel_rate_hz_s = 50 Hz/s、oc_threshold_a = 15 A
+ * - パラメータ: v_per_hz = 4.0 V/Hz、max_voltage_v = 200 V、accel_rate_hz_s = 50 Hz/s、oc_threshold_a = 15 A、
+ *   過電流でトリップする連続の周期数 kN = OC_TRIP_COUNT = 3
  * - 周期 kDt = 0.01 s（1 周期のランプ幅は 0.5 Hz）
  * - 各テストの開始時は STOP、電流 0 A、HAL の呼び出し回数 0
  * - 浮動小数の比較は EXPECT_FLOAT_EQ（4 ULP 以内）
@@ -32,6 +33,9 @@ namespace {
 
 /** @brief テストの制御周期 [s]（1 周期のランプ幅 = 0.5 Hz） */
 constexpr float kDt = 0.01f;
+
+/** @brief 過電流でトリップするのに要る連続の周期数（OC_TRIP_COUNT = 3） */
+constexpr int kN = static_cast<int>(OC_TRIP_COUNT);
 
 // ---- Fake HAL ----
 
@@ -319,30 +323,36 @@ TEST_F(AppStateTest, CanRestartAfterStop)
 // ---- 過電流トリップ ----
 
 /**
- * @test UT-APP-08 運転中の過電流で即座に FAULT になり、同じ周期に PWM を出さない
+ * @test UT-APP-08 運転中の過電流が N 周期続くと FAULT になり、その周期に PWM を出さない
  * @par 目的
- * 過電流を検出した周期のうちにゲートを遮断し、その周期に PWM 指令を出さないこと
+ * 過電流が N（= 3）周期続くまでは運転を続け、N 周期目のうちにゲートを遮断して、その周期に PWM 指令を出さないこと
  * （保護処理が状態別処理より優先されること、ADR-2）を確認する。安全上もっとも重要なケース。
- * @verifies SPEC-PROT-003 SPEC-PROT-004 SPEC-PROT-005
+ * @verifies SPEC-PROT-003 SPEC-PROT-004 SPEC-PROT-005 SPEC-PROT-011
  * @par 技法
- * 状態遷移テスト（T5: RUN → FAULT）・デシジョンテーブル R1
- * @pre app_start(50 Hz) で 10 周期運転（5 Hz）。この時点の PWM 呼び出し回数を記録
+ * 状態遷移テスト（T5: RUN → FAULT）・デシジョンテーブル R1、R8・境界値分析（連続 N − 1 回 / N 回）
+ * @pre app_start(50 Hz) で 10 周期運転（5 Hz）
  * @par 手順
- * -# Fake の電流を 20 A にする
- * -# 1 周期進める
+ * -# Fake の電流を 20 A にして N − 1 = 2 周期進める。この時点の PWM 呼び出し回数を記録
+ * -# 1 周期進める（連続 N 周期目）
  * @par 期待値
- * - 状態 = FAULT
+ * - 手順 1 の後: 状態 = RUN のまま、gate_shutdown の呼び出し 0 回、set_pwm_voltage は毎周期呼ばれる（計 12 回）
+ * - 手順 2 の後: 状態 = FAULT
  * - gate_shutdown の呼び出し 1 回
  * - set_pwm_voltage の呼び出し回数が増えていない
  * - 電圧 = 0.0 V、周波数 = 0.0 Hz（ランプはリセット）
  */
-TEST_F(AppStateTest, OvercurrentTripsImmediatelyWithGateShutdown)
+TEST_F(AppStateTest, OvercurrentTripsAfterNConsecutiveTicks)
 {
     app_start(&app_, 50.0f);
     Tick(10);
-    const int pwm_before = fake_.pwm_calls;
 
     fake_.current_a = 20.0f;
+    Tick(kN - 1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_RUN);
+    EXPECT_EQ(fake_.shutdown_calls, 0);
+    EXPECT_EQ(fake_.pwm_calls, 10 + (kN - 1));
+    const int pwm_before = fake_.pwm_calls;
+
     Tick(1);
     EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
     EXPECT_EQ(fake_.shutdown_calls, 1);
@@ -361,7 +371,7 @@ TEST_F(AppStateTest, OvercurrentTripsImmediatelyWithGateShutdown)
  * @pre app_start(50 Hz) で 5 周期運転
  * @par 手順
  * -# Fake の電流を −20 A にする
- * -# 1 周期進める
+ * -# N = 3 周期進める
  * @par 期待値
  * - 状態 = FAULT
  * - gate_shutdown の呼び出し 1 回
@@ -371,7 +381,7 @@ TEST_F(AppStateTest, NegativeOvercurrentAlsoTrips)
     app_start(&app_, 50.0f);
     Tick(5);
     fake_.current_a = -20.0f;
-    Tick(1);
+    Tick(kN);
     EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
     EXPECT_EQ(fake_.shutdown_calls, 1);
 }
@@ -386,7 +396,7 @@ TEST_F(AppStateTest, NegativeOvercurrentAlsoTrips)
  * @pre STOP、運転指令なし
  * @par 手順
  * -# Fake の電流を 16 A にする
- * -# 1 周期進める
+ * -# N = 3 周期進める
  * @par 期待値
  * - 状態 = FAULT
  * - gate_shutdown の呼び出し 1 回
@@ -394,7 +404,7 @@ TEST_F(AppStateTest, NegativeOvercurrentAlsoTrips)
 TEST_F(AppStateTest, OvercurrentInStopAlsoTrips)
 {
     fake_.current_a = 16.0f;
-    Tick(1);
+    Tick(kN);
     EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
     EXPECT_EQ(fake_.shutdown_calls, 1);
 }
@@ -406,7 +416,7 @@ TEST_F(AppStateTest, OvercurrentInStopAlsoTrips)
  * @verifies SPEC-PROT-006 SPEC-PROT-007
  * @par 技法
  * 状態遷移テスト（T6: FAULT → FAULT、無効遷移: FAULT 中の app_start）・デシジョンテーブル R2
- * @pre 電流 20 A で 1 周期進めて FAULT（遮断 1 回）
+ * @pre 電流 20 A で N = 3 周期進めて FAULT（遮断 1 回）
  * @par 手順
  * -# Fake の電流を 0 A に戻す
  * -# app_start(50 Hz)
@@ -419,7 +429,7 @@ TEST_F(AppStateTest, OvercurrentInStopAlsoTrips)
 TEST_F(AppStateTest, FaultHoldsOutputOffAndIgnoresStart)
 {
     fake_.current_a = 20.0f;
-    Tick(1);
+    Tick(kN);
     fake_.current_a = 0.0f;
 
     app_start(&app_, 50.0f);
@@ -438,7 +448,7 @@ TEST_F(AppStateTest, FaultHoldsOutputOffAndIgnoresStart)
  * @verifies SPEC-PROT-008
  * @par 技法
  * 状態遷移テスト（T4 → T7 → T1 の遷移列）
- * @pre 電流 20 A で 1 周期進めて FAULT、その後電流を 0 A に戻す
+ * @pre 電流 20 A で N = 3 周期進めて FAULT、その後電流を 0 A に戻す
  * @par 手順
  * -# app_reset_fault
  * -# app_start(50 Hz) して 1 周期
@@ -449,7 +459,7 @@ TEST_F(AppStateTest, FaultHoldsOutputOffAndIgnoresStart)
 TEST_F(AppStateTest, ResetFaultReturnsToStop)
 {
     fake_.current_a = 20.0f;
-    Tick(1);
+    Tick(kN);
     fake_.current_a = 0.0f;
 
     app_reset_fault(&app_);
@@ -570,7 +580,7 @@ TEST_F(AppStateTest, StopIsIgnoredInStop)
 // ---- 過電流の境界値 ----
 
 /**
- * @test UT-APP-17 しきい値ちょうど（15.0 A）では運転を続け、少し超えるとトリップする
+ * @test UT-APP-17 しきい値ちょうど（15.0 A）では運転を続け、少し超えた状態が N 周期続くとトリップする
  * @par 目的
  * 判定が「>」であることをアプリ層の結合でも確認し、運転中にしきい値ちょうどで誤トリップしないことを確かめる。
  * @verifies SPEC-PROT-002
@@ -579,10 +589,10 @@ TEST_F(AppStateTest, StopIsIgnoredInStop)
  * @pre app_start(50 Hz) して 1 周期進めた RUN、電流 0 A
  * @par 手順
  * -# Fake の電流を 15.0 A にして 5 周期進める
- * -# Fake の電流を 15.01 A にして 1 周期進める
+ * -# Fake の電流を 15.01 A にして N = 3 周期進める
  * @par 期待値
  * - 手順 1 の後: 状態 = RUN のまま、gate_shutdown の呼び出し 0 回、set_pwm_voltage は毎周期呼ばれる（計 6 回）
- * - 手順 2 の後: 状態 = FAULT、gate_shutdown の呼び出し 1 回、set_pwm_voltage の呼び出しは増えない
+ * - 手順 2 の後: 状態 = FAULT、gate_shutdown の呼び出し 1 回、set_pwm_voltage は N − 1 = 2 周期分だけ増える（計 8 回）
  */
 TEST_F(AppStateTest, CurrentAtThresholdDoesNotTripInRun)
 {
@@ -597,10 +607,10 @@ TEST_F(AppStateTest, CurrentAtThresholdDoesNotTripInRun)
     EXPECT_EQ(fake_.pwm_calls, 6);
 
     fake_.current_a = 15.01f;
-    Tick(1);
+    Tick(kN);
     EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
     EXPECT_EQ(fake_.shutdown_calls, 1);
-    EXPECT_EQ(fake_.pwm_calls, 6);
+    EXPECT_EQ(fake_.pwm_calls, 6 + (kN - 1));
 }
 
 // ---- ハードウェアによる遮断 ----
@@ -679,7 +689,7 @@ TEST_F(AppStateTest, HardwareTripPersistsUntilCauseIsRemoved)
 // ---- 電流が分からないとき ----
 
 /**
- * @test UT-APP-20 電流が NaN になったら FAULT になり、測れるようになれば復帰できる
+ * @test UT-APP-20 電流が NaN の状態が N 周期続いたら FAULT になり、測れるようになれば復帰できる
  * @par 目的
  * 電流が分からないまま運転を続けないことと、NaN が内部に残らず復帰できることを確認する。
  * @verifies SPEC-PROT-010 SPEC-PROT-008
@@ -687,11 +697,11 @@ TEST_F(AppStateTest, HardwareTripPersistsUntilCauseIsRemoved)
  * 状態遷移テスト（T5: RUN → FAULT、T7 → T4: STOP → FAULT、T7 → T1）
  * @pre app_start(50 Hz) で 10 周期運転、電流 0 A
  * @par 手順
- * -# Fake の電流を NaN にして 1 周期進める
- * -# 異常リセットだけを出して 1 周期進める
+ * -# Fake の電流を NaN にして N = 3 周期進める
+ * -# 異常リセットだけを出して N = 3 周期進める
  * -# 電流を 0 A に戻し、異常リセットと運転指令を出して 1 周期進める
  * @par 期待値
- * - 手順 1: 状態 = FAULT、0 Hz・0 V、gate_shutdown の呼び出し 1 回、set_pwm_voltage の呼び出しは増えない（10 回）
+ * - 手順 1: 状態 = FAULT、0 Hz・0 V、gate_shutdown の呼び出し 1 回、set_pwm_voltage は N − 1 = 2 周期分だけ増える（12 回）
  * - 手順 2: 状態 = FAULT（STOP でも検出する）
  * - 手順 3: 状態 = RUN、周波数 = 0.5 Hz
  */
@@ -702,16 +712,16 @@ TEST_F(AppStateTest, NanCurrentCausesFaultAndCanRecover)
     ASSERT_EQ(app_get_state(&app_), INV_STATE_RUN);
 
     fake_.current_a = std::numeric_limits<float>::quiet_NaN();
-    Tick(1);
+    Tick(kN);
     EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
     EXPECT_FLOAT_EQ(app_get_freq_hz(&app_), 0.0f);
     EXPECT_FLOAT_EQ(app_get_voltage_v(&app_), 0.0f);
     EXPECT_EQ(fake_.shutdown_calls, 1);
-    EXPECT_EQ(fake_.pwm_calls, 10);
+    EXPECT_EQ(fake_.pwm_calls, 10 + (kN - 1));
 
     app_reset_fault(&app_);
     ASSERT_EQ(app_get_state(&app_), INV_STATE_STOP);
-    Tick(1);
+    Tick(kN);
     EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
 
     fake_.current_a = 0.0f;
@@ -720,6 +730,81 @@ TEST_F(AppStateTest, NanCurrentCausesFaultAndCanRecover)
     Tick(1);
     EXPECT_EQ(app_get_state(&app_), INV_STATE_RUN);
     EXPECT_FLOAT_EQ(app_get_freq_hz(&app_), 0.5f);
+}
+
+// ---- 過電流の連続 N 回判定（ノイズでの誤トリップ防止） ----
+
+/**
+ * @test UT-APP-21 途切れ途切れの過電流ではトリップしない
+ * @par 目的
+ * 過電流が N − 1 周期続いた後に正常値に戻ると連続の数が 0 に戻り、計測ノイズで FAULT にならないことを確認する。
+ * @verifies SPEC-PROT-011 SPEC-PROT-012
+ * @par 技法
+ * 境界値分析（連続 N − 1 回）・状態遷移テスト（T2: RUN → RUN、T5: RUN → FAULT）・デシジョンテーブル R8
+ * @pre app_start(50 Hz) で 10 周期運転（5 Hz）
+ * @par 手順
+ * -# 20 A で N − 1 = 2 周期、0 A で 1 周期、20 A で N − 1 = 2 周期進める
+ * -# 20 A のまま 1 周期進める
+ * @par 期待値
+ * - 手順 1 の後: 状態 = RUN のまま、gate_shutdown の呼び出し 0 回、set_pwm_voltage は毎周期呼ばれる（計 15 回）
+ * - 手順 2 の後: 状態 = FAULT、gate_shutdown の呼び出し 1 回
+ */
+TEST_F(AppStateTest, IntermittentOvercurrentDoesNotTrip)
+{
+    app_start(&app_, 50.0f);
+    Tick(10);
+
+    fake_.current_a = 20.0f;
+    Tick(kN - 1);
+    fake_.current_a = 0.0f;
+    Tick(1);
+    fake_.current_a = 20.0f;
+    Tick(kN - 1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_RUN);
+    EXPECT_EQ(fake_.shutdown_calls, 0);
+    EXPECT_EQ(fake_.pwm_calls, 10 + (kN - 1) + 1 + (kN - 1));
+
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+    EXPECT_EQ(fake_.shutdown_calls, 1);
+}
+
+/**
+ * @test UT-APP-22 FAULT への遷移で連続の数を 0 に戻し、リセット後は数え直す
+ * @par 目的
+ * ハードウェアの遮断で FAULT になったときも連続の数が残らず、異常リセット後の過電流は 1 から数え直すことを確認する。
+ * @verifies SPEC-PROT-012 SPEC-PROT-009
+ * @par 技法
+ * 状態遷移テスト（T5: RUN → FAULT、T7: FAULT → STOP、T4: STOP → FAULT）
+ * @pre app_start(50 Hz) で 10 周期運転（5 Hz）
+ * @par 手順
+ * -# 20 A で N − 1 = 2 周期進め、遮断の記録を付けて 1 周期進める
+ * -# 異常リセットし、20 A のまま N − 1 = 2 周期進める
+ * -# 1 周期進める
+ * @par 期待値
+ * - 手順 1 の後: 状態 = FAULT（ハードウェアの遮断は連続を待たない）、gate_shutdown の呼び出し 1 回
+ * - 手順 2 の後: 状態 = STOP のまま（連続の数は 0 から数え直している）
+ * - 手順 3 の後: 状態 = FAULT、gate_shutdown の呼び出し 2 回
+ */
+TEST_F(AppStateTest, FaultTransitionClearsOvercurrentCount)
+{
+    app_start(&app_, 50.0f);
+    Tick(10);
+
+    fake_.current_a = 20.0f;
+    Tick(kN - 1);
+    fake_.hw_latched = true;
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+    EXPECT_EQ(fake_.shutdown_calls, 1);
+
+    app_reset_fault(&app_);
+    Tick(kN - 1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_STOP);
+
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+    EXPECT_EQ(fake_.shutdown_calls, 2);
 }
 
 }  // namespace

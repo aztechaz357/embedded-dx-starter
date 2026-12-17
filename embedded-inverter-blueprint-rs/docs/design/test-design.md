@@ -28,10 +28,10 @@ flowchart LR
         A3["ファームウェアの<br/>STM32G474 向けリンク"]
     end
     subgraph UT["単体テスト（#[test]）"]
-        U1["inv_middleware<br/>20 件"]
+        U1["inv_middleware<br/>24 件"]
         U8["inv_middleware::vector<br/>ベクトル制御 16 件"]
         U9["inv_driver_sim::pmsm<br/>仮想 PMSM 7 件"]
-        U2["inv_app<br/>20 件（FakeHal）"]
+        U2["inv_app<br/>22 件（FakeHal）"]
         U10["inv_app::vector<br/>ベクトル制御のアプリ 8 件（FakeVecHal）"]
         U7["inv_app::control_task<br/>割り込みと共有 7 件"]
         U3["inv_driver_sim<br/>3 件"]
@@ -132,6 +132,7 @@ sequenceDiagram
 | 対象 | 同値クラス | 代表値 / 境界値 | ケース |
 |---|---|---|---|
 | 過電流判定 `\|I\| > 15` | 負の過電流 / 正常 / 正の過電流 / 無効（NaN） | −15.1、**−15.0**、−14.9、14.9、**15.0**、15.1、NaN | UT-MW-12〜15、UT-APP-11、UT-APP-20 |
+| 過電流の連続の数（`OcFilter`、N = 3） | トリップしない（連続 0〜N − 1）/ トリップ（連続 N 以上）/ 途切れて 0 に戻る | 連続 **2** 回 / **3** 回・4 回（飽和）/ 2 回 → 正常 1 回 → 2 回 | UT-MW-16〜19、UT-APP-08、21、22 |
 | 電圧クリップ | 負の周波数 / 比例領域 / 上限超え | −10 Hz → 0 V、25 Hz → 100 V、**50 Hz → 200 V**、80 Hz → 200 V | UT-MW-09〜11 |
 | ランプ（加速） | 残差 > 1 周期の幅 / 残差 < 1 周期の幅 | 目標 50 Hz（0.5 ずつ）/ 目標 0.3 Hz | UT-MW-03、04 |
 | ランプ（減速） | 残差 > 1 周期の幅 / 残差 < 1 周期の幅 | 10 → 9.5 Hz / 0.2 → 0 Hz | UT-MW-06、07 |
@@ -146,10 +147,10 @@ stateDiagram-v2
     [*] --> Stop
     Stop --> Stop : T0 指令なし・15.0 A ちょうど（UT-APP-02, 11, 16, 17）
     Stop --> Run : T1 run_cmd（UT-APP-03, 07, 13, 16）
-    Run --> Run : T2 ランプ・V/f（UT-APP-04, 06, 14）
+    Run --> Run : T2 ランプ・V/f、過電流 1〜2 周期（UT-APP-04, 06, 08, 14, 21）
     Run --> Stop : T3 0 Hz 到達（UT-APP-06, 07）
-    Stop --> Fault : T4 過電流・ハードウェア遮断（UT-APP-10, 12, 13, 18, 19, 20）
-    Run --> Fault : T5 過電流・ハードウェア遮断（UT-APP-08, 09, 18, 20）
+    Stop --> Fault : T4 過電流 3 周期連続・ハードウェア遮断（UT-APP-10, 12, 13, 18, 19, 20, 22）
+    Run --> Fault : T5 過電流 3 周期連続・ハードウェア遮断（UT-APP-08, 09, 18, 20, 21, 22）
     Fault --> Fault : T6 出力停止維持（UT-APP-12）
     Fault --> Stop : T7 reset_fault（UT-APP-13）
 ```
@@ -161,26 +162,29 @@ stateDiagram-v2
 | 無効 | Run 中の `reset_fault()` | UT-APP-14 | ✅ |
 | 無効 | Stop 中の `reset_fault()` | UT-APP-16 | ✅ |
 | 無効 | Stop 中の `stop()` | UT-APP-17 | ✅ |
+| 無効 | 過電流が 1〜2 周期で途切れたときの Run → Fault | UT-APP-21 | ✅ |
+| 無効 | 異常リセット直後、前の連続の数が残っての Stop → Fault | UT-APP-22 | ✅ |
 | 範囲外の状態値 | C 言語版の `"UNKNOWN"` に相当 | — | 対象外。`enum` と網羅的な `match` により、範囲外の値は型として存在しない |
 
 ### 4.3 デシジョンテーブル（`InverterApp::tick`）
 
-| 条件 / 動作 | R1 | R2 | R3 | R4 | R5 | R6 | R7 |
-|---|---|---|---|---|---|---|---|
-| 状態 | Stop/Run | Fault | Stop | Stop | Run | Run | Run |
-| `is_overcurrent` またはハードウェアの遮断 | true | — | false | false | false | false | false |
-| `run_cmd` | — | — | false | true | true | false | false |
-| ランプ後 freq ≤ 0 | — | — | — | false | false | false | true |
-| **→ 遷移** | Fault | なし | なし | Run | なし | なし | Stop |
-| **→ `gate_shutdown`** | ✔ | | | | | | ✔ |
-| **→ `set_pwm_voltage`** | | | | ✔ | ✔ | ✔ | |
-| ケース | UT-APP-08〜10、18、19 | UT-APP-12 | UT-APP-02、11、16、17 | UT-APP-03、16 | UT-APP-04 | UT-APP-06（減速中） | UT-APP-06（停止） |
+| 条件 / 動作 | R1 | R2 | R3 | R4 | R5 | R6 | R7 | R8 |
+|---|---|---|---|---|---|---|---|---|
+| 状態 | Stop/Run | Fault | Stop | Stop | Run | Run | Run | Run |
+| `is_overcurrent` が 3 周期連続（`OcFilter::update` が true）、またはハードウェアの遮断 | true | — | false | false | false | false | false | false |
+| `is_overcurrent` が 1〜2 周期連続 | — | — | false | false | false | false | false | true |
+| `run_cmd` | — | — | false | true | true | false | false | true |
+| ランプ後 freq ≤ 0 | — | — | — | false | false | false | true | false |
+| **→ 遷移** | Fault | なし | なし | Run | なし | なし | Stop | なし |
+| **→ `gate_shutdown`** | ✔ | | | | | | ✔ | |
+| **→ `set_pwm_voltage`** | | | | ✔ | ✔ | ✔ | | ✔ |
+| ケース | UT-APP-08〜10、18、19、21、22 | UT-APP-12 | UT-APP-02、11、16、17 | UT-APP-03、16 | UT-APP-04 | UT-APP-06（減速中） | UT-APP-06（停止） | UT-APP-08、21 |
 
 ## 5. テストケース
 
 単体テストの表（5.1〜）は、テストコードのコメント（`@test` / `@verifies` など）から `spec/tools/trace.py` で自動生成する。ケースを変更するときはテストコードのコメントを直す。
 
-### 5.1 ミドルウェア層 `inv_middleware::tests`（15 件）
+### 5.1 ミドルウェア層 `inv_middleware::tests`（19 件）
 
 <!-- usdm:test-cases:rs:UT-MW:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -200,6 +204,10 @@ stateDiagram-v2
 | UT-MW-13 | `overcurrent_negative`<br>負方向の過電流も検出する | 1. `is_overcurrent(&cfg(), -15.1)` を呼ぶ | ・`true` | SPEC-PROT-002 |
 | UT-MW-14 | `no_overcurrent_within_threshold`<br>しきい値以内（しきい値ちょうどを含む）は過電流ではない | 1. `is_overcurrent` を 14.9、−14.9、15.0、−15.0 A で呼ぶ | ・すべて `false` | SPEC-PROT-002 |
 | UT-MW-15 | `nan_current_is_overcurrent`<br>電流が NaN のときは過電流と判定する | 1. `is_overcurrent(&cfg(), f64::NAN)` を呼ぶ | ・`true` | SPEC-PROT-010 |
+| UT-MW-16 | `oc_filter_does_not_trip_before_n_consecutive`<br>過電流が N − 1 回連続してもトリップしない | 前提: `OcFilter::new()` 直後（連続の数 0）<br>1. `update(true)` を 2 回呼ぶ | ・どちらの戻り値も `false`<br>・`count()` = 2 | SPEC-PROT-011 |
+| UT-MW-17 | `oc_filter_trips_on_n_consecutive_and_saturates`<br>過電流が N 回連続したらトリップし、続けて入れてもトリップを保つ | 前提: `OcFilter::new()` 直後（連続の数 0）<br>1. `update(true)` を 3 回呼ぶ<br>2. さらに 1 回呼ぶ | ・手順 1: 3 回目の戻り値 = `true`、`count()` = 3<br>・手順 2: 戻り値 = `true`、`count()` = 3 のまま（飽和） | SPEC-PROT-011 |
+| UT-MW-18 | `oc_filter_normal_sample_resets_count`<br>途中で正常値に戻ると連続の数が 0 に戻る | 前提: `OcFilter::new()` 直後（連続の数 0）<br>1. 過電流を 2 回、正常を 1 回入れる<br>2. 過電流を 2 回入れる<br>3. 過電流を 1 回入れる | ・手順 1: 戻り値 = `false`、`count()` = 0<br>・手順 2: 戻り値 = `false`、`count()` = 2（過電流は計 4 回でも、連続していない）<br>・手順 3: 戻り値 = `true` | SPEC-PROT-011<br>SPEC-PROT-012 |
+| UT-MW-19 | `oc_filter_reset_clears_count`<br>リセットで連続の数が 0 に戻り、数え直す | 前提: 過電流を 3 回入れてトリップした状態<br>1. `reset()` を呼ぶ<br>2. 過電流を 1 回入れる | ・手順 1: `count()` = 0<br>・手順 2: 戻り値 = `false`、`count()` = 1 | SPEC-PROT-012 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-MW:end -->
@@ -224,7 +232,7 @@ stateDiagram-v2
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-PBT:end -->
 
-### 5.2 アプリ層 `inv_app::tests`（20 件）
+### 5.2 アプリ層 `inv_app::tests`（22 件）
 
 <!-- usdm:test-cases:rs:UT-APP:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -236,19 +244,21 @@ stateDiagram-v2
 | UT-APP-05 | `current_is_sampled_every_tick`<br>電流は毎周期 HAL から読み出される | 前提: Stop、Fake の電流 = 3.5 A<br>1. 1 周期進める | ・`current_a()` = 3.5 A | SPEC-PROT-001<br>SPEC-CMD-007 |
 | UT-APP-06 | `stop_command_decelerates_then_stops_with_gate_shutdown`<br>停止指令で減速し、0 Hz 到達で Stop になってゲートを遮断する | 前提: `start(10.0)` で 20 周期運転し、10 Hz に到達済み<br>1. `stop()`<br>2. 1 周期進める（減速中の確認）<br>3. さらに 19 周期進める（10 Hz ÷ 0.5 Hz = 20 周期で 0 Hz） | ・手順 2 の後: `Run`、9.5 Hz、`shutdown_calls` = 0<br>・手順 3 の後: `Stop`、0.0 Hz、`voltage_v()` = 0.0 V、`shutdown_calls` = 1 | SPEC-CMD-005<br>SPEC-CMD-006 |
 | UT-APP-07 | `can_restart_after_stop`<br>停止後に再び運転を開始できる | 前提: `start(1.0)` で 2 周期（1.0 Hz）<br>1. `stop()` して 2 周期（0 Hz に到達し Stop）<br>2. `start(1.0)` して 1 周期 | ・手順 1 の後: `Stop`<br>・手順 2 の後: `Run` | SPEC-CMD-002<br>SPEC-CMD-006 |
-| UT-APP-08 | `overcurrent_trips_immediately_with_gate_shutdown`<br>運転中の過電流で即座に Fault になり、同じ周期に PWM を出さない | 前提: `start(50.0)` で 10 周期運転（5 Hz）。この時点の `pwm_calls` を記録<br>1. Fake の電流を 20 A にする<br>2. 1 周期進める | ・`state()` = `Fault`<br>・`shutdown_calls` = 1<br>・`pwm_calls` が増えていない<br>・`voltage_v()` = 0.0 V、`freq_hz()` = 0.0 Hz（ランプはリセット） | SPEC-PROT-003<br>SPEC-PROT-004<br>SPEC-PROT-005 |
-| UT-APP-09 | `negative_overcurrent_also_trips`<br>負方向の過電流でもトリップする | 前提: `start(50.0)` で 5 周期運転<br>1. Fake の電流を −20 A にする<br>2. 1 周期進める | ・`state()` = `Fault`<br>・`shutdown_calls` = 1 | SPEC-PROT-002<br>SPEC-PROT-003 |
-| UT-APP-10 | `overcurrent_in_stop_also_trips`<br>停止中の過電流でもトリップする | 前提: Stop、運転指令なし<br>1. Fake の電流を 16 A にする<br>2. 1 周期進める | ・`state()` = `Fault`<br>・`shutdown_calls` = 1 | SPEC-PROT-003 |
+| UT-APP-08 | `overcurrent_trips_after_n_consecutive_ticks`<br>運転中の過電流が N 周期続くと Fault になり、その周期に PWM を出さない | 前提: `start(50.0)` で 10 周期運転（5 Hz）<br>1. Fake の電流を 20 A にして N − 1 = 2 周期進める。この時点の `pwm_calls` を記録<br>2. 1 周期進める（連続 N 周期目） | ・手順 1 の後: `Run` のまま、`shutdown_calls` = 0、`pwm_calls` は毎周期増える（計 12 回）<br>・手順 2 の後: `state()` = `Fault`<br>・`shutdown_calls` = 1<br>・`pwm_calls` が増えていない<br>・`voltage_v()` = 0.0 V、`freq_hz()` = 0.0 Hz（ランプはリセット） | SPEC-PROT-003<br>SPEC-PROT-004<br>SPEC-PROT-005<br>SPEC-PROT-011 |
+| UT-APP-09 | `negative_overcurrent_also_trips`<br>負方向の過電流でもトリップする | 前提: `start(50.0)` で 5 周期運転<br>1. Fake の電流を −20 A にする<br>2. N = 3 周期進める | ・`state()` = `Fault`<br>・`shutdown_calls` = 1 | SPEC-PROT-002<br>SPEC-PROT-003 |
+| UT-APP-10 | `overcurrent_in_stop_also_trips`<br>停止中の過電流でもトリップする | 前提: Stop、運転指令なし<br>1. Fake の電流を 16 A にする<br>2. N = 3 周期進める | ・`state()` = `Fault`<br>・`shutdown_calls` = 1 | SPEC-PROT-003 |
 | UT-APP-11 | `current_at_threshold_does_not_trip`<br>しきい値ちょうど（15.0 A）ではトリップしない | 前提: Stop、運転指令なし<br>1. Fake の電流を 15.0 A にする<br>2. 1 周期進める | ・`state()` = `Stop` のまま | SPEC-PROT-002 |
-| UT-APP-12 | `fault_holds_output_off_and_ignores_start`<br>Fault 中は運転指令を無視し、出力停止を維持する | 前提: 電流 20 A で 1 周期進めて Fault（`shutdown_calls` = 1）<br>1. Fake の電流を 0 A に戻す<br>2. `start(50.0)`<br>3. 10 周期進める | ・`state()` = `Fault` のまま<br>・`pwm_calls` = 0<br>・`shutdown_calls` = 1 のまま（重複して呼ばない） | SPEC-PROT-006<br>SPEC-PROT-007 |
-| UT-APP-13 | `reset_fault_returns_to_stop`<br>異常リセットで Stop に戻り、再び運転できる | 前提: 電流 20 A で 1 周期進めて Fault、その後電流を 0 A に戻す<br>1. `reset_fault()`<br>2. `start(50.0)` して 1 周期 | ・手順 1 の後: `Stop`<br>・手順 2 の後: `Run`、0.5 Hz（0 Hz から再加速） | SPEC-PROT-008 |
+| UT-APP-12 | `fault_holds_output_off_and_ignores_start`<br>Fault 中は運転指令を無視し、出力停止を維持する | 前提: 電流 20 A で N = 3 周期進めて Fault（`shutdown_calls` = 1）<br>1. Fake の電流を 0 A に戻す<br>2. `start(50.0)`<br>3. 10 周期進める | ・`state()` = `Fault` のまま<br>・`pwm_calls` = 0<br>・`shutdown_calls` = 1 のまま（重複して呼ばない） | SPEC-PROT-006<br>SPEC-PROT-007 |
+| UT-APP-13 | `reset_fault_returns_to_stop`<br>異常リセットで Stop に戻り、再び運転できる | 前提: 電流 20 A で N = 3 周期進めて Fault、その後電流を 0 A に戻す<br>1. `reset_fault()`<br>2. `start(50.0)` して 1 周期 | ・手順 1 の後: `Stop`<br>・手順 2 の後: `Run`、0.5 Hz（0 Hz から再加速） | SPEC-PROT-008 |
 | UT-APP-14 | `reset_fault_is_ignored_when_not_faulted`<br>Fault 以外での異常リセットは何もしない | 前提: `start(50.0)` で 10 周期運転（5 Hz）<br>1. `reset_fault()` | ・`state()` = `Run` のまま<br>・`freq_hz()` = 5.0 Hz のまま（ランプがリセットされない） | SPEC-PROT-008 |
 | UT-APP-15 | `state_names_match_c_version`<br>状態名は C 言語版と同じ表記 | 1. `as_str()` を `Stop`、`Run`、`Fault` で呼ぶ | ・`"STOP"`、`"RUN"`、`"FAULT"` | SPEC-CMD-008 |
 | UT-APP-16 | `reset_fault_is_ignored_in_stop`<br>Stop 中の異常リセットは何もしない | 前提: Stop、電流 0 A、運転指令なし<br>1. `reset_fault()` して 5 周期進める<br>2. `start(50.0)` の直後（まだ Stop）に `reset_fault()` して 1 周期進める | ・手順 1 の後: `Stop` のまま、`freq_hz()` = 0.0 Hz、`voltage_v()` = 0.0 V、`pwm_calls` = 0、`shutdown_calls` = 0<br>・手順 2 の後: `Run`、0.5 Hz（運転指令が残っている） | SPEC-PROT-008 |
 | UT-APP-17 | `stop_is_ignored_in_stop`<br>Stop 中の停止指令は何もしない | 前提: Stop、電流 0 A、運転指令なし<br>1. `stop()`<br>2. 5 周期進める | ・`state()` = `Stop` のまま<br>・`freq_hz()` = 0.0 Hz、`voltage_v()` = 0.0 V<br>・`pwm_calls` = 0、`shutdown_calls` = 0 | SPEC-CMD-004 |
 | UT-APP-18 | `hardware_trip_causes_fault`<br>ハードウェアが遮断したら、電流によらず Fault になる | 前提: 電流 0 A。遮断信号はすぐに戻り、記録だけが残っている<br>1. Stop で遮断を記録し、1 周期進める<br>2. 別のインスタンスを `start(50.0)` で 10 周期運転してから遮断を記録し、1 周期進める | ・どちらも `Fault`、`shutdown_calls` = 1、`freq_hz()` = 0.0 Hz、`voltage_v()` = 0.0 V<br>・手順 2 の最後の周期に PWM を出さない | SPEC-PROT-009 |
 | UT-APP-19 | `hardware_trip_persists_until_cause_is_removed`<br>原因が続いている間は、異常リセットをしても Fault に戻る | 前提: 遮断信号が続いていて Fault<br>1. `reset_fault()`、`start(50.0)` の後、1 周期進める<br>2. 遮断信号を戻して 1 周期進めてから、`reset_fault()`、`start(50.0)`、1 周期進める | ・手順 1: `Fault`、`pwm_calls` = 0<br>・手順 2: `Run`（Fault 中に記録が消えている） | SPEC-PROT-009 |
-| UT-APP-20 | `nan_current_causes_fault_and_can_recover`<br>電流が NaN になったら Fault になり、測れるようになれば復帰できる | 前提: `start(50.0)` で 10 周期運転、電流 0 A<br>1. Fake の電流を NaN にして 1 周期進める<br>2. 異常リセットだけを出して 1 周期進める<br>3. 電流を 0 A に戻し、異常リセットと運転指令を出して 1 周期進める | ・手順 1: `Fault`、0 Hz・0 V、`gate_shutdown` の呼び出し 1 回、`set_pwm_voltage` の呼び出しは増えない（10 回）<br>・手順 2: `Fault`（Stop でも検出する）<br>・手順 3: `Run`、周波数 = 0.5 Hz | SPEC-PROT-010<br>SPEC-PROT-008 |
+| UT-APP-20 | `nan_current_causes_fault_and_can_recover`<br>電流が NaN の状態が N 周期続いたら Fault になり、測れるようになれば復帰できる | 前提: `start(50.0)` で 10 周期運転、電流 0 A<br>1. Fake の電流を NaN にして N = 3 周期進める<br>2. 異常リセットだけを出して N = 3 周期進める<br>3. 電流を 0 A に戻し、異常リセットと運転指令を出して 1 周期進める | ・手順 1: `Fault`、0 Hz・0 V、`gate_shutdown` の呼び出し 1 回、`set_pwm_voltage` は N − 1 = 2 周期分だけ増える（12 回）<br>・手順 2: `Fault`（Stop でも検出する）<br>・手順 3: `Run`、周波数 = 0.5 Hz | SPEC-PROT-010<br>SPEC-PROT-008 |
+| UT-APP-21 | `intermittent_overcurrent_does_not_trip`<br>途切れ途切れの過電流ではトリップしない | 前提: `start(50.0)` で 10 周期運転（5 Hz）<br>1. 20 A で N − 1 = 2 周期、0 A で 1 周期、20 A で N − 1 = 2 周期進める<br>2. 20 A のまま 1 周期進める | ・手順 1 の後: `Run` のまま、`shutdown_calls` = 0、`pwm_calls` は毎周期増える（計 15 回）<br>・手順 2 の後: `Fault`、`shutdown_calls` = 1 | SPEC-PROT-011<br>SPEC-PROT-012 |
+| UT-APP-22 | `fault_transition_clears_overcurrent_count`<br>Fault への遷移で連続の数を 0 に戻し、リセット後は数え直す | 前提: `start(50.0)` で 10 周期運転（5 Hz）<br>1. 20 A で N − 1 = 2 周期進め、遮断の記録を付けて 1 周期進める<br>2. 異常リセットし、20 A のまま N − 1 = 2 周期進める<br>3. 1 周期進める | ・手順 1 の後: `Fault`（ハードウェアの遮断は連続を待たない）、`shutdown_calls` = 1<br>・手順 2 の後: `Stop` のまま（連続の数は 0 から数え直している）<br>・手順 3 の後: `Fault`、`shutdown_calls` = 2 | SPEC-PROT-012<br>SPEC-PROT-009 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-APP:end -->
@@ -345,9 +355,9 @@ C 言語版にはドライバ層の単体テストがない。Rust 版では、�
 | ST-01 | `stops_before_run_command`<br>起動から運転指令の前までは STOP で出力しない | 1. `sim_inv`（オプションなし）を実行し、出力を期待値 CSV と比べる | ・ヘッダは time_s,state,freq_hz,voltage_v,current_a<br>・0.00〜0.09 s の 10 行が期待値と一致する（0.00 s は STOP,0.00,0.00,0.000） | SPEC-CMD-001<br>SPEC-SIM-002<br>SPEC-SIM-003 |
 | ST-02 | `accelerates_after_run_command`<br>0.10 s の運転指令で RUN になり V/f で加速する | 1. `sim_inv`（オプションなし）を実行し、出力を期待値 CSV と比べる | ・0.10〜1.08 s の 99 行が期待値と一致する（0.10 s は RUN,0.50,2.00,0.000） | SPEC-CMD-002<br>SPEC-CMD-003<br>SPEC-VF-001<br>SPEC-VF-005<br>SPEC-SIM-001<br>SPEC-SIM-002 |
 | ST-03 | `holds_target_and_settles`<br>50 Hz・200 V に到達し、電流が 10 A に収束する | 1. `sim_inv`（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.09〜1.50 s の 42 行が期待値と一致する（1.09 s で RUN,50.00,200.00、1.50 s の電流は 10.000 A） | SPEC-VF-002<br>SPEC-VF-007<br>SPEC-SIM-001 |
-| ST-04 | `keeps_running_below_threshold`<br>負荷急変の次の周期は 13 A で、しきい値以下なので RUN のまま | 1. `sim_inv`（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.51 s の行が期待値と一致する（RUN,50.00,200.00,13.000） | SPEC-PROT-002<br>SPEC-SIM-001<br>SPEC-SIM-002 |
-| ST-05 | `trips_on_overcurrent`<br>15 A を超えた周期のうちに FAULT になり出力を止める | 1. `sim_inv`（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.52 s の行が期待値と一致する（FAULT,0.00,0.00,15.700） | SPEC-PROT-002<br>SPEC-PROT-003<br>SPEC-PROT-005 |
-| ST-06 | `holds_fault_while_current_decays`<br>FAULT を保ち、電流が 0.9 倍ずつ減って 2.50 s で終わる | 1. `sim_inv`（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.53〜2.50 s の 98 行が期待値と一致する（1.53 s は FAULT,0.00,0.00,14.130）<br>・行はヘッダ ＋ 251 行で終わる | SPEC-PROT-007<br>SPEC-SIM-001<br>SPEC-SIM-002 |
+| ST-04 | `keeps_running_until_overcurrent_persists`<br>負荷急変の後、15 A を超えても 2 周期までは RUN のまま | 1. `sim_inv`（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.51〜1.53 s の 3 行が期待値と一致する（1.51 s は RUN,50.00,200.00,13.000、1.53 s は RUN,50.00,200.00,18.130） | SPEC-PROT-002<br>SPEC-PROT-011<br>SPEC-SIM-001<br>SPEC-SIM-002 |
+| ST-05 | `trips_on_overcurrent`<br>15 A を超えた状態が 3 周期続いた周期のうちに FAULT になり出力を止める | 1. `sim_inv`（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.54 s の行が期待値と一致する（FAULT,0.00,0.00,20.317） | SPEC-PROT-002<br>SPEC-PROT-003<br>SPEC-PROT-005<br>SPEC-PROT-011 |
+| ST-06 | `holds_fault_while_current_decays`<br>FAULT を保ち、電流が 0.9 倍ずつ減って 2.50 s で終わる | 1. `sim_inv`（オプションなし）を実行し、出力を期待値 CSV と比べる | ・1.55〜2.50 s の 96 行が期待値と一致する（1.55 s は FAULT,0.00,0.00,18.285）<br>・行はヘッダ ＋ 251 行で終わる | SPEC-PROT-007<br>SPEC-SIM-001<br>SPEC-SIM-002 |
 | ST-07 | `standard_scenario_accelerates`<br>ベクトル制御の標準シナリオで、速度の目標まで加速する | 1. `sim_inv --control vector` を実行する | ・ヘッダは time_s,state,freq_hz,voltage_v,current_a,speed_hz,id_a,iq_a で、0.00〜2.50 s の 251 行<br>・0.09 s までは STOP で電圧 0 V、0.10 s から RUN<br>・速度の目標は 50 Hz/s で上がり、1.10 s で 50.00 Hz<br>・1.10 s の速度は 50 Hz の 1% 以内（加速に遅れずに追従する）<br>・すべての行で d 軸電流の絶対値は 0.005 A 以下、電流の大きさは q 軸電流の上限 10 A 以下 | SPEC-VEC-015<br>SPEC-VEC-017<br>SPEC-VEC-009<br>SPEC-VEC-012 |
 | ST-08 | `recovers_speed_after_load_step`<br>負荷をかけると速度が一度下がり、定常の速度・電流がモータの式の値に戻る | 1. `sim_inv --control vector` を実行する（1.5 s で負荷 1 N·m） | ・1.5〜2.0 s の速度の最小は 49.0 Hz 未満（負荷が効いている）<br>・2.50 s の速度 = 50 Hz（誤差 0.05 Hz 以内）<br>・2.50 s の q 軸電流 = (1 + B × 50π) ÷ 0.6 ≒ 1.9285 A（誤差 0.002 A 以内）、d 軸電流 = 0 A（誤差 0.002 A 以内）<br>・2.50 s の電圧 = √((ω_e L iq)² + (R iq + ω_e × 0.2)²) ≒ 63.87 V（誤差 0.05 V 以内。ω_e = 100π rad/s） | SPEC-VEC-021<br>SPEC-VEC-013<br>SPEC-VEC-020<br>SPEC-VEC-023 |
 | ST-09 | `stops_and_restarts_with_commands`<br>停止指令で減速して STOP になり、負荷で止まった後に再び運転できる | 1. `sim_inv --control vector --commands scenarios/vector-torque-stop.txt --duration 4` を実行する（0.10 s run 30、1.00 s torque 2、1.60 s stop、2.50 s torque 0、2.60 s run 20、3.50 s quit） | ・1.60 s の速度 = 30 Hz（誤差 0.2 Hz 以内）、q 軸電流 = 負荷 2 N·m の定常値（誤差 0.02 A 以内）<br>・速度の目標が 0 Hz に達した 2.20 s に STOP になり、2.21 s 以降は電流 0 A・電圧 0 V<br>・2.50 s の速度の絶対値は 0.05 Hz 以下（負荷で止まり、逆向きには回らない）<br>・2.60 s から RUN、3.40 s の速度 = 20 Hz（誤差 0.2 Hz 以内）。quit で 3.49 s の行（350 行）で終わる | SPEC-VEC-014<br>SPEC-VEC-019<br>SPEC-VEC-023<br>SPEC-CMD-006 |
@@ -394,8 +404,8 @@ PWM・ゲートの端子・ADC・遮断の記録を模擬に差し替え、書�
 | UT-STM-08 | `read_current_converts_adc_counts`<br>ADC の値を電流に換算する | 1. (U, V) = (0, 0)、(12, -6)、(3, -14)、(8, 8) A にあたる ADC 値を設定し、電流を読む | ・0、12、-14、-16 A（誤差 0.001 A 以内） | SPEC-HW-007 |
 | UT-STM-09 | `invalid_command_outputs_zero_voltage`<br>異常な指令では 0 V になる | 1. 200 V・50 Hz で 30 回更新してから、異常な電圧または周波数を指令して 1 回更新する<br>2. 200 V・5000 Hz（上限ちょうど）を指令して 1 回更新する | ・手順 1: 三相のデューティ比が等しい（線間電圧 0 V）<br>・手順 2: 三相のデューティ比が異なる（指令として受け付ける） | SPEC-HW-011 |
 | UT-STM-10 | `init_failure_keeps_gate_off`<br>組み立てに失敗したら、ゲートは遮断のまま | 前提: 直前までゲートが有効だった状態から始める<br>1. 標準の設定から 1 項目だけを範囲外の値に変えて組み立てる<br>2. PWM の周期が 99 カウント、電流計測の失敗、PWM の故障のそれぞれで組み立てる | ・すべて対応する `InitError` を返し、ゲートは遮断のまま | SPEC-HW-013 |
-| UT-STM-11 | `hardware_failure_trips_app`<br>運転中に周辺回路が故障したら、app 層が FAULT で止まる | 前提: app 層に注入し、50 Hz の運転中<br>1. 電流計測・PWM（U・V・W 相のそれぞれ）・ゲートの遮断のどれか 1 つを故障させ、更新割り込みの処理と `tick` を行う<br>2. PWM とゲートの故障では、故障が直ったことにして `reset_fault`・`start`・`tick` を行う | ・手順 1: `Fault` になり、ドライバはゲートを遮断する（遮断の操作ができないときは、線間電圧を 0 V にする）<br>・手順 2: 再び `Fault` になり、運転を再開しない | SPEC-HW-014<br>SPEC-HW-017 |
-| UT-STM-12 | `works_with_app_layer`<br>app 層と組み合わせて、運転・過電流トリップ・遮断ができる | 1. `start(50.0)` の後、`tick` と `set_frequency` を 10 回行う<br>2. 電流を U = 16 A（しきい値 15 A）にして `tick` を 1 回行う | ・手順 1: `Run` になり、ゲートが有効で、線間電圧が出ている<br>・手順 2: `Fault` になり、ゲートが遮断され、線間電圧が 0 V になる | SPEC-HW-001<br>SPEC-HW-008 |
+| UT-STM-11 | `hardware_failure_trips_app`<br>運転中に周辺回路が故障したら、app 層が FAULT で止まる | 前提: app 層に注入し、50 Hz の運転中<br>1. 電流計測・PWM（U・V・W 相のそれぞれ）・ゲートの遮断のどれか 1 つを故障させ、更新割り込みの処理と `tick` を行う（故障は電流を測れない＝過電流として app 層に伝わるため、`tick` は `OC_TRIP_COUNT`（3）回行う）<br>2. PWM とゲートの故障では、故障が直ったことにして `reset_fault`・`start`・`tick`（`OC_TRIP_COUNT` 回）を行う | ・手順 1: `Fault` になり、ドライバはゲートを遮断する（遮断の操作ができないときは、線間電圧を 0 V にする）。PWM の故障では `tick` を待たずに遮断する<br>・手順 2: 再び `Fault` になり、その間もゲートを有効にしない（運転を再開しない） | SPEC-HW-014<br>SPEC-HW-017 |
+| UT-STM-12 | `works_with_app_layer`<br>app 層と組み合わせて、運転・過電流トリップ・遮断ができる | 1. `start(50.0)` の後、`tick` と `set_frequency` を 10 回行う<br>2. 電流を U = 16 A（しきい値 15 A）にして `tick` を `OC_TRIP_COUNT`（3）回行う | ・手順 1: `Run` になり、ゲートが有効で、線間電圧が出ている<br>・手順 2: `Fault` になり、ゲートが遮断され、線間電圧が 0 V になる | SPEC-HW-001<br>SPEC-HW-008 |
 | UT-STM-13 | `command_does_not_override_hardware_trip`<br>ハードウェアが遮断したら、電圧の指令ではゲートを有効に戻さない | 1. 運転中に遮断信号を入れ、電圧を指令する<br>2. ゲートの遮断を指示してから、電圧を指令する<br>3. 遮断信号が続いたまま記録を 2 回読み、電圧を指令する<br>4. 遮断信号を戻して記録を 2 回読み、電圧を指令する | ・手順 1〜3: ゲートは遮断のまま。手順 3 で読んだ記録は 2 回とも遮断あり<br>・手順 4: 記録は 1 回目だけ遮断あり。指令でゲートが有効になる | SPEC-HW-016 |
 | UT-STM-14 | `hardware_trip_causes_fault_and_can_recover`<br>ハードウェアの遮断で app 層が Fault になり、原因がなくなれば復帰できる | 前提: app 層に注入し、50 Hz に向けて運転中（電流 0 A）<br>1. 遮断信号を入れて `tick` を 1 回行う<br>2. 遮断信号が続いたまま、`reset_fault`・`start`・`tick` を行う<br>3. 遮断信号を戻して `tick`・`reset_fault`・`start`・`tick` を行う | ・手順 1・2: `Fault`、ゲートは遮断のまま<br>・手順 3: `Run`、ゲートが有効 | SPEC-HW-016<br>SPEC-PROT-009 |
 | UT-STM-15 | `dead_time_is_never_shorter_than_requested`<br>デッドタイムは指定より短くならない | 1. 1 GHz（1 カウント = 1 ns）で 1〜1008 ns を変換し、設定値をカウントに戻す<br>2. 0 ns と 1009 ns を変換する<br>3. 170 MHz で 1000 ns を変換する | ・手順 1: 指定以上で、指定より 16 カウント以上は長くならない<br>・手順 2: `None`<br>・手順 3: 0x95（170 カウント） | SPEC-HW-004 |
@@ -410,7 +420,7 @@ PWM・ゲートの端子・ADC・遮断の記録を模擬に差し替え、書�
 <!-- usdm:test-cases:rs:UT-TASK:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
 |---|---|---|---|---|
-| UT-TASK-01 | `one_interrupt_runs_one_tick`<br>割り込み 1 回で制御周期の処理を 1 回行う | 1. 50 Hz の運転指令を出す<br>2. 割り込みを 3 回起こす<br>3. 電流を 20 A にして割り込みを起こす | ・手順 1: `Stop` のまま、PWM の指令 0 回<br>・手順 2: `Run`、1.5 Hz・6 V、PWM の指令 3 回、ドライバの周波数 1.5 Hz<br>・手順 3: `Fault`、ドライバの電圧 0 V | SPEC-TASK-001 |
+| UT-TASK-01 | `one_interrupt_runs_one_tick`<br>割り込み 1 回で制御周期の処理を 1 回行う | 1. 50 Hz の運転指令を出す<br>2. 割り込みを 3 回起こす<br>3. 電流を 20 A にして割り込みを `OC_TRIP_COUNT`（3）回起こす | ・手順 1: `Stop` のまま、PWM の指令 0 回<br>・手順 2: `Run`、1.5 Hz・6 V、PWM の指令 3 回、ドライバの周波数 1.5 Hz<br>・手順 3: `Fault`、ドライバの電圧 0 V | SPEC-TASK-001 |
 | UT-TASK-02 | `does_nothing_until_installed`<br>アプリケーションを登録するまでは何もしない | 1. 登録する前に割り込みを 2 回起こし、`with` を呼ぶ<br>2. 登録してから割り込みを 1 回起こす<br>3. もう一度登録する | ・手順 1: `with` は `None` を返し、計測結果もない<br>・手順 2: 登録する前の割り込みからの間隔は数えない<br>・手順 3: 前のアプリケーションが返る | SPEC-TASK-005 |
 | UT-TASK-03 | `measures_jitter_and_execution_time`<br>割り込みの間隔のずれと処理時間を計測する | 1. 1 回目の割り込みを起こす（処理時間 40）<br>2. 間隔 1000・1030・950・1000 カウントで割り込みを起こす（処理時間 40）<br>3. 間隔 1000 で割り込みを起こす（処理時間 25） | ・手順 1: 計測結果はまだない<br>・手順 3: 間隔は最小 950・最大 1030、ジッタ 50、処理時間の最大 40 | SPEC-TASK-002 |
 | UT-TASK-04 | `counter_wraps_around`<br>カウンタが一周しても正しく計測する | 1. カウンタが一周する 400 カウント前と、その 1000 カウント後に割り込みを起こす（1 回目は処理中に一周する） | ・間隔は最小・最大とも 1000、ジッタ 0、処理時間 500 | SPEC-TASK-002 |
@@ -481,7 +491,7 @@ C 言語版の `test_app_vec` と同じケースで、`FakeVecHal` を注入し�
 | UT-AVEC-01 | `init_starts_stopped`<br>初期化すると STOP で、運転指令がなければ電圧を出さない | 1. `VectorApp::new` の直後の状態を見る<br>2. 指令なしで 10 周期進める | ・`Stop`、速度の目標 0 Hz、速度 0 Hz、電圧 0 V、電流 0 A<br>・`set_phase_voltages`・`gate_shutdown` は呼ばれない | SPEC-CMD-001 |
 | UT-AVEC-02 | `run_outputs_q_axis_voltage`<br>運転指令で RUN になり、q 軸に電圧を出す（d 軸電流の目標は 0 A） | 1. 運転指令 10 Hz を与え、1 周期進める | ・`Run`、速度の目標 = 50 Hz/s × 100 µs = 0.005 Hz<br>・q 軸電流の目標 = 0.8 × 0.005 = 0.004 A、電圧 = 6.0 × 0.004 = 0.024 V（q 軸だけ）<br>・三相の電圧: U 相 0 V、V 相 = √3/2 × 0.024 V、W 相 = −√3/2 × 0.024 V（誤差 1e-7 V 以内）<br>・`set_phase_voltages` の呼び出し 1 回 | SPEC-CMD-002<br>SPEC-VEC-009<br>SPEC-VEC-010<br>SPEC-VEC-012 |
 | UT-AVEC-03 | `measures_dq_current_and_speed_while_stopped`<br>三相の電流と機械角から、dq 軸の電流と速度を毎周期求める（STOP 中も） | 前提: `Stop`（運転指令なし）<br>1. 機械角 0.3 rad で 1 周期進める<br>2. 三相の電流を d 軸 1 A・q 軸 2 A に当たる値にし、機械角を 0.301 rad にして 1 周期進める | ・手順 2: dq 軸の電流 = (1, 2) A、電流の大きさ = √5 A（誤差 1e-5 A 以内）<br>・手順 2: 速度 = 2 × 0.001 rad ÷ (2π × 100 µs) ≒ 3.183 Hz（誤差 0.01 Hz 以内）<br>・`Stop` のまま、`set_phase_voltages` は呼ばれない | SPEC-VEC-010<br>SPEC-VEC-011<br>SPEC-VEC-017 |
-| UT-AVEC-04 | `overcurrent_on_any_phase_trips`<br>三相のどれか 1 つでも過電流なら FAULT にしてゲートを遮断する | 前提: 運転指令 10 Hz で 10 周期運転（`Run`）<br>1. W 相だけ −15 A（ちょうど）、ほかは 7.5 A にして 1 周期進める<br>2. W 相を −15.01 A にして 1 周期進める<br>3. リセットし、V 相だけ NaN にして 1 周期進める（STOP 中）<br>4. リセットし、U 相だけ 16 A にして 1 周期進める（STOP 中） | ・手順 1: `Run` のまま<br>・手順 2: `Fault`、速度の目標 0 Hz、電圧 0 V、`gate_shutdown` の呼び出し 1 回、この周期は電圧を出さない<br>・手順 3: `Fault`、`gate_shutdown` の呼び出し 2 回<br>・手順 4: `Fault`、`gate_shutdown` の呼び出し 3 回 | SPEC-VEC-016<br>SPEC-PROT-001<br>SPEC-PROT-003<br>SPEC-PROT-010 |
+| UT-AVEC-04 | `overcurrent_on_any_phase_trips`<br>三相のどれか 1 つでも過電流の周期が N 回続いたら FAULT にしてゲートを遮断する | 前提: 運転指令 10 Hz で 10 周期運転（`Run`）<br>1. W 相だけ −15 A（ちょうど）、ほかは 7.5 A にして 1 周期進める<br>2. W 相を −15.01 A にして N − 1 = 2 周期進める<br>3. さらに 1 周期進める<br>4. リセットし、V 相だけ NaN にして N = 3 周期進める（STOP 中）<br>5. リセットし、U 相だけ 16 A にして N = 3 周期進める（STOP 中） | ・手順 1: `Run` のまま<br>・手順 2: `Run` のまま、毎周期電圧を出す<br>・手順 3: `Fault`、速度の目標 0 Hz、電圧 0 V、`gate_shutdown` の呼び出し 1 回、この周期は電圧を出さない<br>・手順 4: `Fault`、`gate_shutdown` の呼び出し 2 回<br>・手順 5: `Fault`、`gate_shutdown` の呼び出し 3 回 | SPEC-VEC-016<br>SPEC-PROT-001<br>SPEC-PROT-003<br>SPEC-PROT-010<br>SPEC-PROT-011 |
 | UT-AVEC-05 | `hw_trip_causes_fault`<br>ハードウェア遮断の記録で FAULT にする | 前提: 運転指令 10 Hz で 10 周期運転（`Run`）<br>1. `poll_hw_trip` が `true` を返すようにして 1 周期進める | ・`Fault`、`gate_shutdown` の呼び出し 1 回 | SPEC-PROT-009 |
 | UT-AVEC-06 | `stop_ramps_down_then_gate_off`<br>停止指令で速度の目標を下げ、0 Hz に達したら STOP にしてゲートを遮断する | 前提: 運転指令 1 Hz で 300 周期運転（速度の目標が 1 Hz に達する）<br>1. 停止指令を与え、STOP になるまで 1 周期ずつ進める | ・200 周期（= 1 Hz ÷ 0.005 Hz）か、単精度の丸めで 1 周期遅れて 201 周期で STOP になる。それまでは RUN で、`gate_shutdown` は呼ばれない<br>・STOP になった周期: 速度の目標 0 Hz、電圧 0 V、`gate_shutdown` の呼び出し 1 回、この周期は電圧を出さない | SPEC-CMD-005<br>SPEC-CMD-006<br>SPEC-VEC-014 |
 | UT-AVEC-07 | `fault_ignores_start_and_restart_clears_integrals`<br>FAULT 中は運転指令を無視し、リセット後の運転は積分項を消してから始める | 前提: 運転指令 10 Hz で 100 周期運転し（積分項がたまる）、ハードウェア遮断で `Fault`<br>1. 運転指令 10 Hz を与えて 1 周期進める<br>2. リセットし、運転指令 10 Hz を与えて 1 周期進める | ・手順 1: `Fault` のまま、電圧を出さない<br>・手順 2: `Run`、電圧は初めての運転の 1 周期目と同じ 0.024 V（誤差 1e-7 V 以内） | SPEC-PROT-006<br>SPEC-PROT-008<br>SPEC-VEC-005 |
@@ -555,14 +565,16 @@ C 言語版の `test_app_vec` と同じケースで、`FakeVecHal` を注入し�
 | REQ-VEC-05 | SPEC-VEC-021 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる | — | ST-08, UT-PMSM-05 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-001 出力電流を制御周期ごとに（状態によらず）計測する | `InverterApp::tick`, `VectorApp::tick` | UT-APP-05, UT-AVEC-04 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-002 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | `is_overcurrent` | ST-04, ST-05, UT-APP-09, UT-APP-11, UT-MW-12, UT-MW-13, UT-MW-14, UT-PBT-06 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流を検出した制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `InverterApp::shutdown_output`, `InverterApp::tick`, `VectorApp::shutdown_output`, `VectorApp::tick` | ST-05, UT-APP-08, UT-APP-09, UT-APP-10, UT-AVEC-04 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流を検出した制御周期には PWM 出力を指令しない | `InverterApp::tick`, `VectorApp::tick` | UT-APP-08 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流でトリップする（SPEC-PROT-011）制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `InverterApp::shutdown_output`, `InverterApp::tick`, `VectorApp::shutdown_output`, `VectorApp::tick` | ST-05, UT-APP-08, UT-APP-09, UT-APP-10, UT-AVEC-04 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流でトリップする制御周期には PWM 出力を指令しない | `InverterApp::tick`, `VectorApp::tick` | UT-APP-08 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `ControlVf::reset`, `InverterApp::tick`, `VectorApp::tick` | ST-05, UT-APP-08, UT-MW-02 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-009 ハードウェアがゲートを遮断したかを制御周期ごとに確かめ、STOP・RUN のどちらでも、遮断していれば 電流の計測値によらず過電流と同じ処理で FAULT へ遷移する。原因が続いている間は、異常リセットをしても FAULT に戻る | `InverterApp::tick`, `VectorApp::tick`, `poll_hw_trip` | UT-APP-18, UT-APP-19, UT-AVEC-05, UT-STM-14 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-009 ハードウェアがゲートを遮断したかを制御周期ごとに確かめ、STOP・RUN のどちらでも、遮断していれば 電流の計測値によらず過電流と同じ処理で FAULT へ遷移する。原因が続いている間は、異常リセットをしても FAULT に戻る | `InverterApp::tick`, `VectorApp::tick`, `poll_hw_trip` | UT-APP-18, UT-APP-19, UT-APP-22, UT-AVEC-05, UT-STM-14 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-010 計測電流が数値でない（NaN）ときは、過電流と判定する | `is_overcurrent` | UT-APP-20, UT-AVEC-04, UT-MW-15 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `InverterApp::start`, `VectorApp::start` | UT-APP-12, UT-AVEC-07 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `InverterApp::tick`, `VectorApp::tick` | ST-06, UT-APP-12 | ✅ |
 | REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `InverterApp::reset_fault`, `VectorApp::reset_fault` | UT-APP-13, UT-APP-14, UT-APP-16, UT-APP-20, UT-AVEC-07 | ✅ |
+| REQ-PROT-03 | SPEC-PROT-011 過電流の判定（SPEC-PROT-002・SPEC-PROT-010）が oc_trip_count 周期連続したときにトリップする。連続が oc_trip_count − 1 周期まではトリップせず、過電流でないときと同じく運転を続ける | `InverterApp::tick`, `OcFilter::count`, `OcFilter::update`, `VectorApp::tick` | ST-04, ST-05, UT-APP-08, UT-APP-21, UT-AVEC-04, UT-MW-16, UT-MW-17, UT-MW-18 | ✅ |
+| REQ-PROT-03 | SPEC-PROT-012 過電流でない周期があれば、連続の数を 0 に戻す。初期化のときと、FAULT へ遷移するとき（ハードウェアの遮断によるものを含む）にも 0 に戻す | `InverterApp::new`, `InverterApp::tick`, `OcFilter::new`, `OcFilter::reset`, `OcFilter::update`, `VectorApp::new`, `VectorApp::tick` | UT-APP-21, UT-APP-22, UT-MW-18, UT-MW-19 | ✅ |
 | REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る | `HalInverter`, `HalVectorInverter`, `impl HalInverter for SimMotor`, `impl HalVectorInverter for SimPmsm` | テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-002 層の依存方向を app → middleware、app → hal、driver → hal に限り、違反はビルドエラーにする | `Cargo.toml` | レビュー・確認 | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-003 上位 3 層（app・middleware・hal）は OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std） | `01_app (crate)`, `02_middleware (crate)`, `03_hal (crate)` | just nostd | ✅ |

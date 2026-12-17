@@ -12,8 +12,8 @@
  *     STOP --> RUN : app_start() 運転指令
  *     RUN --> RUN : ランプ加減速 / V/f 出力
  *     RUN --> STOP : 停止指令後 周波数 0 Hz 到達 / gate_shutdown()
- *     STOP --> FAULT : 過電流検出 / gate_shutdown()
- *     RUN --> FAULT : 過電流検出（最優先）/ gate_shutdown()
+ *     STOP --> FAULT : 過電流が OC_TRIP_COUNT 周期連続 またはハードウェア遮断 / gate_shutdown()
+ *     RUN --> FAULT : 過電流が OC_TRIP_COUNT 周期連続 またはハードウェア遮断（最優先）/ gate_shutdown()
  *     FAULT --> STOP : app_reset_fault()
  * @endmermaid
  */
@@ -40,6 +40,7 @@ typedef enum InvState {
 typedef struct AppContext {
     const HalInverter *hal; /**< 注入された HAL */
     VfController vf;        /**< V/f 制御器 */
+    OcFilter oc_filter;     /**< 過電流の連続 N 回判定器 */
     InvState state;         /**< 現在の状態 */
     bool run_cmd;           /**< 運転指令 */
     float current_a;        /**< 直近の計測電流 [A] */
@@ -51,7 +52,7 @@ typedef struct AppContext {
  * @param app アプリケーションコンテキスト
  * @param hal 注入する HAL（呼び出し側が寿命を管理する）
  * @param cfg V/f 制御パラメータ
- * @trace SPEC-CMD-001
+ * @trace SPEC-CMD-001 SPEC-PROT-012
  */
 void app_init(AppContext *app, const HalInverter *hal, const VfConfig *cfg);
 
@@ -78,7 +79,7 @@ void app_stop(AppContext *app);
 void app_reset_fault(AppContext *app);
 
 /**
- * @brief 制御周期ごとの処理（電流計測 → 過電流とハードウェア遮断の判定 → 状態別処理）
+ * @brief 制御周期ごとの処理（電流計測 → 過電流（連続 N 回）とハードウェア遮断の判定 → 状態別処理）
  * @param app  アプリケーションコンテキスト
  * @param dt_s 制御周期 [s]
  *
@@ -95,7 +96,10 @@ void app_reset_fault(AppContext *app);
  *     App->>HAL: poll_hw_trip()
  *     HAL-->>App: hw_tripped
  *     App->>VF: vf_is_overcurrent(current_a)
- *     alt 過電流またはハードウェア遮断 (最優先)
+ *     App->>VF: oc_filter_update(過電流か)
+ *     VF-->>App: oc_tripped（OC_TRIP_COUNT 周期連続で true）
+ *     alt oc_tripped またはハードウェア遮断 (最優先)
+ *         App->>VF: oc_filter_reset()
  *         App->>HAL: gate_shutdown()
  *         Note over App: state = FAULT
  *     else RUN 状態
@@ -111,7 +115,7 @@ void app_reset_fault(AppContext *app);
  *         end
  *     end
  * @endmermaid
- * @trace SPEC-CMD-002 SPEC-CMD-003 SPEC-CMD-004 SPEC-PROT-001 SPEC-PROT-003 SPEC-PROT-004 SPEC-PROT-005 SPEC-PROT-007 SPEC-PROT-009
+ * @trace SPEC-CMD-002 SPEC-CMD-003 SPEC-CMD-004 SPEC-PROT-001 SPEC-PROT-003 SPEC-PROT-004 SPEC-PROT-005 SPEC-PROT-007 SPEC-PROT-009 SPEC-PROT-011 SPEC-PROT-012
  */
 void app_tick(AppContext *app, float dt_s);
 

@@ -53,6 +53,7 @@ void vec_app_init(VecAppContext *app, const HalVectorInverter *hal, const VfConf
     app->hal = hal;
     vf_init(&app->ramp, ramp_cfg);
     vec_init(&app->vec, vec_cfg);
+    oc_filter_reset(&app->oc_filter);
     app->state = INV_STATE_STOP;
     app->run_cmd = false;
     app->speed_hz = 0.0f;
@@ -114,13 +115,18 @@ void vec_app_tick(VecAppContext *app, float dt_s)
                   vf_is_overcurrent(&app->ramp.cfg, i_abc.v) ||
                   vf_is_overcurrent(&app->ramp.cfg, i_abc.w);
 
-    /* 過電流保護は全状態に優先する */
-    if ((app->state != INV_STATE_FAULT) && (hw_tripped || overcurrent)) {
-        app->state = INV_STATE_FAULT;
-        app->run_cmd = false;
-        vf_reset(&app->ramp);
-        vec_app_shutdown_output(app);
-        return;
+    /* 過電流保護は全状態に優先する（FAULT 中は判定を繰り返さない） */
+    if (app->state != INV_STATE_FAULT) {
+        /* 過電流が OC_TRIP_COUNT 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ */
+        const bool oc_tripped = oc_filter_update(&app->oc_filter, overcurrent);
+        if (hw_tripped || oc_tripped) {
+            app->state = INV_STATE_FAULT;
+            app->run_cmd = false;
+            vf_reset(&app->ramp);
+            oc_filter_reset(&app->oc_filter);
+            vec_app_shutdown_output(app);
+            return;
+        }
     }
 
     switch (app->state) {

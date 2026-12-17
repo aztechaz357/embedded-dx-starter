@@ -1,6 +1,6 @@
 /**
  * @file control_vf.h
- * @brief [ミドルウェア層] V/f 一定制御・加減速ランプ・過電流保護ロジック
+ * @brief [ミドルウェア層] V/f 一定制御・加減速ランプ・過電流保護ロジック（連続 N 回の判定器を含む）
  *
  * 他層に一切依存しない純粋ロジック（ハードウェア・標準ライブラリ非依存）。
  * 単体テストは tests/test_middleware_vf.cpp を参照。
@@ -21,6 +21,17 @@ typedef struct VfConfig {
     float accel_rate_hz_s; /**< 加減速レート [Hz/s]（加速・減速共通） */
     float oc_threshold_a;  /**< 過電流しきい値 [A]（絶対値で判定） */
 } VfConfig;
+
+/**
+ * @brief 過電流でトリップするのに要る、過電流の判定が連続した制御周期の数（oc_trip_count）
+ * @trace SPEC-PROT-011
+ */
+#define OC_TRIP_COUNT 3U
+
+/** @brief 過電流の連続 N 回判定器（N = OC_TRIP_COUNT） */
+typedef struct OcFilter {
+    unsigned int count; /**< 過電流の判定が連続した制御周期の数（OC_TRIP_COUNT で飽和する） */
+} OcFilter;
 
 /** @brief V/f 制御器の状態 */
 typedef struct VfController {
@@ -82,6 +93,32 @@ float vf_calc_voltage(const VfConfig *cfg, float freq_hz);
  * @trace SPEC-PROT-002 SPEC-PROT-010
  */
 bool vf_is_overcurrent(const VfConfig *cfg, float current_a);
+
+/**
+ * @brief 判定器の連続の数を 0 に戻す（初期化と FAULT への遷移で呼ぶ）
+ * @param filter 判定器
+ * @trace SPEC-PROT-012
+ */
+void oc_filter_reset(OcFilter *filter);
+
+/**
+ * @brief 1 制御周期分の過電流の判定を入れ、トリップするかを返す
+ *
+ * 過電流なら連続の数を 1 増やし（OC_TRIP_COUNT で飽和）、過電流でなければ 0 に戻す。
+ * @param filter      判定器
+ * @param overcurrent この周期の過電流の判定（vf_is_overcurrent の結果）
+ * @return 連続の数が OC_TRIP_COUNT に達したら true
+ * @trace SPEC-PROT-011 SPEC-PROT-012
+ */
+bool oc_filter_update(OcFilter *filter, bool overcurrent);
+
+/**
+ * @brief 判定器の連続の数を取得する
+ * @param filter 判定器
+ * @return 過電流の判定が連続した制御周期の数（0〜OC_TRIP_COUNT）
+ * @trace SPEC-PROT-011
+ */
+unsigned int oc_filter_get_count(const OcFilter *filter);
 
 /**
  * @brief 現在の出力周波数を取得する

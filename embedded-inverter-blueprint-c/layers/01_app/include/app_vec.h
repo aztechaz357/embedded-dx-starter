@@ -19,8 +19,8 @@
  *     Main->>App: vec_app_tick(dt)
  *     App->>HAL: read_phase_currents() / read_rotor_angle_rad() / poll_hw_trip()
  *     App->>VEC: vec_update_speed → vec_sincos → vec_clarke → vec_park
- *     App->>VF: vf_is_overcurrent(各相の電流)
- *     alt 過電流またはハードウェア遮断 (最優先)
+ *     App->>VF: vf_is_overcurrent(各相の電流) → oc_filter_update
+ *     alt 過電流が OC_TRIP_COUNT 周期連続 またはハードウェア遮断 (最優先)
  *         App->>HAL: gate_shutdown()
  *         Note over App: state = FAULT
  *     else RUN 状態
@@ -55,13 +55,14 @@ typedef struct VecAppContext {
     const HalVectorInverter *hal; /**< 注入された HAL */
     VfController
         ramp; /**< 速度の目標のランプと過電流しきい値（V/f 制御と共通。v_per_hz は使わない） */
-    VecController vec; /**< 電流制御・速度制御 */
-    InvState state;    /**< 現在の状態 */
-    bool run_cmd;      /**< 運転指令 */
-    float speed_hz;    /**< 直近に計測した回転速度（電気角の周波数）[Hz] */
-    VecDq current_dq;  /**< 直近に計測した dq 軸の電流 [A] */
-    float current_a;   /**< 直近に計測した電流ベクトルの大きさ [A] */
-    float voltage_v;   /**< 直近に出力した電圧ベクトルの大きさ [V] */
+    VecController vec;  /**< 電流制御・速度制御 */
+    OcFilter oc_filter; /**< 過電流の連続 N 回判定器（V/f 制御と共通） */
+    InvState state;     /**< 現在の状態 */
+    bool run_cmd;       /**< 運転指令 */
+    float speed_hz;     /**< 直近に計測した回転速度（電気角の周波数）[Hz] */
+    VecDq current_dq;   /**< 直近に計測した dq 軸の電流 [A] */
+    float current_a;    /**< 直近に計測した電流ベクトルの大きさ [A] */
+    float voltage_v;    /**< 直近に出力した電圧ベクトルの大きさ [V] */
 } VecAppContext;
 
 /**
@@ -70,7 +71,7 @@ typedef struct VecAppContext {
  * @param hal      注入する HAL（呼び出し側が寿命を管理する）
  * @param ramp_cfg 速度の目標のランプ（accel_rate_hz_s）と過電流しきい値（oc_threshold_a）
  * @param vec_cfg  電流制御・速度制御のパラメータ
- * @trace SPEC-CMD-001 SPEC-VEC-005
+ * @trace SPEC-CMD-001 SPEC-VEC-005 SPEC-PROT-012
  */
 void vec_app_init(VecAppContext *app, const HalVectorInverter *hal, const VfConfig *ramp_cfg,
                   const VecConfig *vec_cfg);
@@ -101,14 +102,14 @@ void vec_app_reset_fault(VecAppContext *app);
  * @brief 制御周期ごとの処理（計測 → 過電流とハードウェア遮断の判定 → 状態別処理）
  *
  * - 三相の電流と機械角は、状態によらず毎周期計測し、速度と dq 軸の電流を求める
- * - 三相のどれか 1 つでも過電流（絶対値がしきい値を超える、または NaN）なら FAULT にする
+ * - 三相のどれか 1 つでも過電流（絶対値がしきい値を超える、または NaN）である周期が OC_TRIP_COUNT 回続いたら FAULT にする
  * - STOP から RUN に移るときは、前の運転の積分項を消す（vec_reset）
  * - RUN では、速度の目標を V/f 制御と同じランプで変え、0 Hz に達したら STOP にする。
  *   それ以外は q 軸電流の目標を速度制御で、d 軸電流の目標を 0 A として、電圧を三相で指令する
  *
  * @param app  アプリケーションコンテキスト
  * @param dt_s 制御周期 [s]
- * @trace SPEC-CMD-002 SPEC-CMD-003 SPEC-CMD-004 SPEC-PROT-001 SPEC-PROT-003 SPEC-PROT-004 SPEC-PROT-005 SPEC-PROT-007 SPEC-PROT-009 SPEC-VEC-009 SPEC-VEC-010 SPEC-VEC-016
+ * @trace SPEC-CMD-002 SPEC-CMD-003 SPEC-CMD-004 SPEC-PROT-001 SPEC-PROT-003 SPEC-PROT-004 SPEC-PROT-005 SPEC-PROT-007 SPEC-PROT-009 SPEC-PROT-011 SPEC-PROT-012 SPEC-VEC-009 SPEC-VEC-010 SPEC-VEC-016
  */
 void vec_app_tick(VecAppContext *app, float dt_s);
 

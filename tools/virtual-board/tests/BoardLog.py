@@ -69,16 +69,22 @@ class BoardLog:
         if worst > float(step_hz) + 0.001:
             raise AssertionError(f"frequency changed by {worst} Hz in one period")
 
-    def trip_row_should_be_first_above(self, threshold_a: str) -> None:
-        """計測した電流がしきい値を初めて超えた行で、すでに FAULT・0 V になっている."""
+    def trip_row_should_follow_consecutive_above(self, threshold_a: str, count: str) -> None:
+        """計測した電流がしきい値を超えた（または NaN の）行が count 行続いた、その count 行目で FAULT・0 V になっている.
+
+        count 行続くまでは FAULT にならないこと（ノイズで誤トリップしないこと、SPEC-PROT-011）も確かめる。
+        """
+        consecutive = 0
         for row in self._rows():
-            if abs(row[4]) > float(threshold_a):
-                if row[1] != "FAULT" or row[3] != 0.0:
-                    raise AssertionError(f"not shut down in the same period: {row}")
-                return
+            above = not abs(row[4]) <= float(threshold_a)
+            consecutive = consecutive + 1 if above else 0
             if row[1] == "FAULT":
-                raise AssertionError(f"tripped below the threshold: {row}")
-        raise AssertionError("current never exceeded the threshold")
+                if consecutive != int(count) or row[3] != 0.0:
+                    raise AssertionError(f"tripped after {consecutive} rows above the threshold, expected {count}: {row}")
+                return
+            if consecutive >= int(count):
+                raise AssertionError(f"not shut down after {count} rows above the threshold: {row}")
+        raise AssertionError("never tripped")
 
     def timing_interval_should_be_within(self, nominal: str, tolerance: str) -> None:
         """`# timing:` の行の間隔の最小・最大が、nominal ± tolerance [サイクル] に入る."""

@@ -173,7 +173,7 @@ TEST_F(ControlTaskTest, OneInterruptRunsOneTick)
  * @par 技法
  * 異常系
  * @par 手順
- * -# 運転中に電流を 20 A にして割り込みを起こす
+ * -# 運転中に電流を 20 A にして、割り込みを OC_TRIP_COUNT（3）回起こす
  * -# 電流を 0 A に戻し、リセットする
  * @par 期待値
  * - 手順 1: FAULT、電流 20 A、電圧 0 V
@@ -184,7 +184,9 @@ TEST_F(ControlTaskTest, OvercurrentAndReset)
     control_task_start(&task_, 50.0f);
     InterruptAt(0U);
     g_current_a = 20.0f;
-    InterruptAt(kPeriod);
+    for (unsigned int k = 1U; k <= OC_TRIP_COUNT; ++k) {
+        InterruptAt(k * kPeriod);
+    }
     const ControlStatus s = control_task_get_status(&task_);
     EXPECT_EQ(s.state, INV_STATE_FAULT);
     EXPECT_FLOAT_EQ(s.current_a, 20.0f);
