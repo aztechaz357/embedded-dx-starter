@@ -1,0 +1,173 @@
+# USDM: ベクトル制御（制御方式 vector）
+group: VEC
+title: ベクトル制御
+control_modes: [vector]
+summary: >-
+  モータの電流を、回転子に固定した d 軸（磁束の向き）と q 軸（トルクを生む向き）に分けて制御する方式。
+  対象は位置センサ付きの表面磁石型永久磁石同期モータ（SPMSM）とし、d 軸電流を 0 にして q 軸電流でトルクを決める。
+  運転指令の周波数は回転速度の目標とし、速度制御で q 軸電流の目標を決める。
+
+parameters:
+  - name: vec_control_period_s
+    value: 0.0001
+    unit: s
+    text: ベクトル制御の制御周期（電流制御・速度制御とも。キャリア周波数 10 kHz に合わせる）
+  - name: vec_max_voltage_v
+    value: 200.0
+    unit: V
+    text: 出力電圧ベクトルの大きさの上限（相電圧の振幅。V/f の max_voltage_v と同じ値）
+  - name: current_kp
+    value: 6.28
+    unit: V/A
+    text: 電流制御の比例ゲイン（応答の帯域 200 Hz × インダクタンス 5 mH）
+  - name: current_ki
+    value: 628.0
+    unit: V/(A·s)
+    text: 電流制御の積分ゲイン（応答の帯域 200 Hz × 巻線抵抗 0.5 Ω）
+  - name: speed_kp
+    value: 0.8
+    unit: A/Hz
+    text: 速度制御の比例ゲイン（速度は電気角の周波数で表す）
+  - name: speed_ki
+    value: 5.0
+    unit: A/(Hz·s)
+    text: 速度制御の積分ゲイン
+  - name: iq_max_a
+    value: 10.0
+    unit: A
+    text: q 軸電流の目標の上限（過電流しきい値 15 A より小さくし、加速や負荷でトリップしないようにする）
+  - name: pmsm_pole_pairs
+    value: 2
+    unit: ―
+    text: 仮想 PMSM の極対数（電気角 = 極対数 × 機械角）
+  - name: pmsm_r_ohm
+    value: 0.5
+    unit: Ω
+    text: 仮想 PMSM の巻線抵抗（1 相あたり）
+  - name: pmsm_l_h
+    value: 0.005
+    unit: H
+    text: 仮想 PMSM の d 軸・q 軸のインダクタンス（表面磁石型なので等しい）
+  - name: pmsm_flux_wb
+    value: 0.2
+    unit: Wb
+    text: 仮想 PMSM の磁石による鎖交磁束（相電圧の振幅 = 電気角速度 × 鎖交磁束）
+  - name: pmsm_inertia_kgm2
+    value: 0.005
+    unit: kg·m²
+    text: 仮想 PMSM と負荷を合わせた慣性モーメント
+  - name: pmsm_friction_nms
+    value: 0.001
+    unit: N·m·s
+    text: 仮想 PMSM の粘性摩擦係数
+
+requirements:
+  - id: REQ-VEC-01
+    text: 三相の電流と電圧を、回転子に固定した d 軸・q 軸の量に変換し、元に戻せること
+    reason: >-
+      回転子から見ると、定常運転中の電流と電圧は直流の量になる。直流の量なら、PI 制御で誤差なく目標に追従できるため
+    description: >-
+      変換は振幅を保つ形（三相の振幅と d 軸・q 軸の大きさが等しい）とする。
+      角度 θ は電気角で、U 相の巻線の向きから回転の向きに測る。
+    status: planned
+    since: 0.9.0
+    specs:
+      - id: SPEC-VEC-001
+        text: 三相の量 (u, v, w) を α = (2u − v − w) / 3、β = (v − w) / √3 で静止座標の αβ 軸の量に変換する（Clarke 変換）
+      - id: SPEC-VEC-002
+        text: αβ 軸の量を d = α cos θ + β sin θ、q = −α sin θ + β cos θ で dq 軸の量に変換する（Park 変換）
+      - id: SPEC-VEC-003
+        text: dq 軸の量を Park 変換の逆で αβ 軸に、αβ 軸の量を u = α、v = −α/2 + (√3/2)β、w = −α/2 − (√3/2)β で三相に戻す
+      - id: SPEC-VEC-004
+        text: >-
+          正弦・余弦・平方根は、標準ライブラリを使わずに計算する（SPEC-ARCH-003）。
+          正弦・余弦の誤差は、どの角度でも 1e-5 以下とする
+        note: C 版と Rust 版で同じ順序で計算し、CSV の一致（SPEC-SIM-004）を保つ
+
+  - id: REQ-VEC-02
+    text: d 軸・q 軸の電流を、それぞれの目標に追従させること
+    reason: q 軸電流はトルクに比例するので、電流を制御すれば、負荷が変わっても必要なトルクをすぐに出せるため
+    status: planned
+    since: 0.9.0
+    specs:
+      - id: SPEC-VEC-005
+        text: >-
+          制御周期ごとに、d 軸・q 軸それぞれで、電圧 = current_kp × 誤差 + 積分項 を計算し、
+          積分項に current_ki × 誤差 × 制御周期 を足す（誤差 = 目標 − 計測した電流）
+        params: [current_kp, current_ki, vec_control_period_s]
+      - id: SPEC-VEC-006
+        text: >-
+          d 軸と q 軸の干渉を打ち消すため、d 軸の電圧から ω × L × q 軸電流 を引き、
+          q 軸の電圧に ω × (L × d 軸電流 + 鎖交磁束) を足す（ω は電気角速度）
+        params: [pmsm_l_h, pmsm_flux_wb]
+      - id: SPEC-VEC-007
+        text: 電圧ベクトルの大きさが vec_max_voltage_v を超えるときは、向きを保ったまま大きさを vec_max_voltage_v にする
+        params: [vec_max_voltage_v]
+      - id: SPEC-VEC-008
+        text: 電圧ベクトルを制限した周期は、d 軸・q 軸とも積分項を更新しない（積分の蓄積で応答が遅れるのを防ぐ）
+      - id: SPEC-VEC-009
+        text: d 軸電流の目標は 0 A とする
+      - id: SPEC-VEC-010
+        text: RUN 中は、制御周期ごとに三相の電流と回転子の角度を計測し、算出した電圧を三相の電圧指令として PWM へ指令する
+
+  - id: REQ-VEC-03
+    text: 回転速度を運転指令の周波数に追従させること
+    reason: 負荷が変わっても速度を保てることが、V/f 制御に対するベクトル制御の利点であるため
+    status: planned
+    since: 0.9.0
+    specs:
+      - id: SPEC-VEC-011
+        text: >-
+          回転子の角度の変化 ÷ 制御周期 から回転速度を求め、電気角の周波数 [Hz] で表す。
+          角度が 2π から 0 に戻るときも、変化を −π〜π の範囲で扱って正しく求める
+        params: [pmsm_pole_pairs]
+      - id: SPEC-VEC-012
+        text: 速度の目標は、運転指令の周波数へ V/f 制御と同じランプで加減速させる（SPEC-VF-005〜008）
+      - id: SPEC-VEC-013
+        text: >-
+          q 軸電流の目標 = speed_kp × 速度の誤差 + 積分項 とし、積分項に speed_ki × 誤差 × 制御周期 を足す。
+          目標は ±iq_max_a に制限し、制限した周期は積分項を更新しない
+        params: [speed_kp, speed_ki, iq_max_a]
+      - id: SPEC-VEC-014
+        text: 停止指令で速度の目標が 0 Hz に達したら、V/f 制御と同じく STOP に遷移してゲートを遮断する（SPEC-CMD-006）
+
+  - id: REQ-VEC-04
+    text: 制御方式を V/f 制御とベクトル制御から選べ、保護と状態遷移は同じものを使うこと
+    reason: 方式ごとに保護を作り直すと、確かめ済みの安全機能に漏れが出るため
+    status: planned
+    since: 0.9.0
+    specs:
+      - id: SPEC-VEC-015
+        text: シミュレータの起動オプション --control vf|vector で制御方式を選ぶ。既定は vf とし、vf の出力は今までと同じにする
+      - id: SPEC-VEC-016
+        text: ベクトル制御では、三相の電流のうち絶対値が最大のものを過電流の判定（SPEC-PROT-002・SPEC-PROT-010）に使う
+      - id: SPEC-VEC-017
+        text: >-
+          ベクトル制御では vec_control_period_s の周期で計算し、CSV は 0.01 s ごとに 1 行出す。
+          列は SPEC-SIM-003 の 5 列に speed_hz,id_a,iq_a を加え、voltage_v と current_a には電圧・電流ベクトルの大きさを出す
+        params: [vec_control_period_s]
+
+  - id: REQ-VEC-05
+    text: ベクトル制御を、PC 上の仮想モータと組み合わせて閉ループで確かめられること
+    reason: 実機のモータを用意する前に、電流・速度の応答と保護を確かめるため
+    status: planned
+    since: 0.9.0
+    specs:
+      - id: SPEC-VEC-018
+        text: >-
+          仮想 PMSM は dq 軸の電圧方程式と運動方程式を前進オイラー法で vec_control_period_s ごとに積分する。
+          三相の電圧指令を受け取り、三相の電流と機械角を返す
+        params: [pmsm_r_ohm, pmsm_l_h, pmsm_flux_wb, pmsm_inertia_kgm2, pmsm_friction_nms, pmsm_pole_pairs]
+      - id: SPEC-VEC-019
+        text: ゲート遮断中は電流を 0 A とし、モータは摩擦と負荷で減速する（還流ダイオードを通る電流は扱わない）
+      - id: SPEC-VEC-020
+        text: シミュレータの指令 torque <N·m> で負荷トルクを変える。負荷トルクは正の向きに回っている間だけ働く
+      - id: SPEC-VEC-021
+        text: 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる
+      - id: SPEC-VEC-022
+        text: ベクトル制御の標準シナリオでも、C 版と Rust 版の CSV がバイト単位で一致する（SPEC-SIM-004）
+        kind: constraint
+        verification:
+          - method: test
+            by: just parity（ベクトル制御のシナリオを加える）
+            targets: [c]

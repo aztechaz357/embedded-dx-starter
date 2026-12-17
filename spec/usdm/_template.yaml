@@ -1,6 +1,6 @@
 # USDM の雛形（ファイル名が "_" で始まるので trace.py は読み込まない）
 # 使い方: このファイルを NN_<名前>.yaml にコピーし、XXX をグループ ID（英大文字）に置き換える。
-# 例: ベクトル制御 → 60_vector_control.yaml、group: VEC、control_modes: [vector]
+# 例: ベクトル制御 → 25_vector_control.yaml、group: VEC、control_modes: [vector]
 
 group: XXX                  # 要求・仕様 ID の中ほどに入る（REQ-XXX-01、SPEC-XXX-001）
 title: 要求グループの名前

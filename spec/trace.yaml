@@ -10,9 +10,8 @@ control_modes:
     name: 共通
   - id: vf
     name: V/f 制御
-  # ベクトル制御を追加するときの例（spec/README.md の「制御方式を追加する」を参照）
-  # - id: vector
-  #   name: ベクトル制御
+  - id: vector
+    name: ベクトル制御
 
 # トレース対象の実装。ソース中の @trace / @verifies（Rust は Trace: / Verifies:）タグを収集する
 targets:
