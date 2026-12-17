@@ -16,5 +16,9 @@ inv_app = { path = "../01_app" }
 inv_command = { path = "../command" }
 inv_driver_sim = { path = "../04_driver_sim" }
 
+[dev-dependencies]
+# テストで仮想 PMSM に HAL の操作（電圧の指令）を直接行う
+inv_hal = { path = "../03_hal" }
+
 [lints]
 workspace = true

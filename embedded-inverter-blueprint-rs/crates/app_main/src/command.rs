@@ -6,14 +6,16 @@
 //! `#` で始まる行と空の行は読み飛ばす。時刻は前の行と同じか後でなければならない。
 //! 指令は、時刻 ÷ 制御周期を四捨五入した番号の周期の始めに反映する。
 
+use inv_app::vector::VectorApp;
 use inv_app::InverterApp;
 pub use inv_command::{parse_command, Command};
+use inv_driver_sim::pmsm::SimPmsm;
 use inv_driver_sim::SimMotor;
 
 /// 指令ファイルの 1 行の最大の長さ \[byte\]（改行を含まない。C 言語版の読み込みバッファに合わせる）
 const MAX_SCRIPT_LINE: usize = 158;
 
-/// 指令を制御ソフトとシミュレーションに反映する（`Quit` は何もしない。呼び出し側で終える）
+/// 指令を V/f 制御のソフトとシミュレーションに反映する（`Quit` と `Torque` は何もしない。`Quit` は呼び出し側で終える）
 ///
 /// Trace: SPEC-SIM-007
 pub fn apply(cmd: Command, app: &mut InverterApp<SimMotor>) {
@@ -22,8 +24,29 @@ pub fn apply(cmd: Command, app: &mut InverterApp<SimMotor>) {
         Command::Stop => app.stop(),
         Command::Reset => app.reset_fault(),
         Command::Load(ohm) => app.hal_mut().set_resistance(ohm),
-        Command::Quit => {}
+        // V/f 制御の模擬モータに負荷トルクはない
+        Command::Torque(_) | Command::Quit => {}
     }
+}
+
+/// 指令をベクトル制御のソフトと仮想 PMSM に反映する（`Quit` と `Load` は何もしない。`Quit` は呼び出し側で終える）
+///
+/// Trace: SPEC-SIM-007, SPEC-VEC-023
+pub fn apply_vec(cmd: Command, app: &mut VectorApp<SimPmsm>) {
+    match cmd {
+        Command::Run(hz) => app.start(hz),
+        Command::Stop => app.stop(),
+        Command::Reset => app.reset_fault(),
+        Command::Torque(nm) => app.hal_mut().set_load_torque(to_f32(nm)),
+        // 仮想 PMSM に負荷抵抗はない
+        Command::Load(_) | Command::Quit => {}
+    }
+}
+
+/// 倍精度の値を単精度に丸める（C 言語版の `(float)` と同じく最も近い値）
+#[allow(clippy::cast_possible_truncation)]
+const fn to_f32(x: f64) -> f32 {
+    x as f32
 }
 
 /// 時刻付きの指令の列（周期の番号の順）
@@ -125,7 +148,7 @@ pub fn load_script(text: &str, dt_s: f64) -> Result<Script, String> {
 
 #[cfg(test)]
 mod tests {
-    //! `sim_inv` への指令の単体テスト（UT-SCMD-04〜07、C 言語版 `tests/test_sim_command.cpp` と同じケース）
+    //! `sim_inv` への指令の単体テスト（UT-SCMD-04〜07・10、C 言語版 `tests/test_sim_command.cpp` と同じケース）
 
     use super::*;
     use inv_app::{ControlConfig, InverterState};
@@ -266,5 +289,84 @@ mod tests {
         let mut s = load_script("# nothing\n", 0.01).expect("ok");
         assert!(s.is_empty());
         assert_eq!(s.next(0), None);
+    }
+
+    /// UT-SCMD-10 ベクトル制御では指令を `VectorApp` と仮想 PMSM に反映し、load は無視する
+    ///
+    /// - **目的**: 制御方式ごとに、指令が正しい相手に届くことと、そのモータにない量を変える指令を無視することを確認する。
+    /// - **技法**: 状態遷移（Stop → Run → Fault → Stop）と同値分割（使える指令 / 無視する指令）
+    /// - **前提**: 本物の App 層（`VectorApp`）に仮想 PMSM を DI でつなぐ（`sim_inv --control vector` と同じ構成）。
+    ///   比べるために、V/f 制御の App 層と模擬モータ（20 Ω）も用意する
+    /// - **手順**:
+    ///   1. run 20、torque 1.5 をベクトル制御に反映して 1 周期進める
+    ///   2. load 1 をベクトル制御に、torque 3 を V/f 制御に反映する
+    ///   3. 仮想 PMSM に大きな電圧を直接加えて電流を 15 A より大きくし、1 周期進めてから reset を反映する
+    ///   4. run 30、続けて stop、quit を反映する
+    /// - **期待値**:
+    ///   - 手順 1: Run、仮想 PMSM の負荷トルク 1.5 N·m
+    ///   - 手順 2: 仮想 PMSM の負荷トルクは 1.5 N·m のまま、模擬モータの抵抗は 20 Ω のまま
+    ///   - 手順 3: Fault の後、Stop
+    ///   - 手順 4: 運転指令が取り消され、状態は Stop のまま
+    /// - **Verifies**: SPEC-SIM-007, SPEC-VEC-023
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn applies_commands_to_vector_app_and_pmsm() {
+        use inv_app::vector::VecConfig;
+        use inv_driver_sim::pmsm::PmsmConfig;
+        use inv_hal::HalVectorInverter;
+        let cfg = ControlConfig {
+            v_per_hz: 4.0,
+            max_voltage_v: 200.0,
+            accel_rate_hz_s: 50.0,
+            oc_threshold_a: 15.0,
+        };
+        let vec_cfg = VecConfig {
+            current_kp: 6.0,
+            current_ki: 600.0,
+            speed_kp: 0.8,
+            speed_ki: 5.0,
+            iq_max_a: 10.0,
+            max_voltage_v: 200.0,
+            l_h: 0.005,
+            flux_wb: 0.2,
+            pole_pairs: 2.0,
+        };
+        let pmsm_cfg = PmsmConfig {
+            r_ohm: 0.5,
+            l_h: 0.005,
+            flux_wb: 0.2,
+            inertia_kgm2: 0.005,
+            friction_nms: 0.001,
+            pole_pairs: 2.0,
+        };
+        let mut vapp = VectorApp::new(SimPmsm::new(pmsm_cfg), cfg, vec_cfg);
+        let mut app = InverterApp::new(SimMotor::new(20.0, 0.5), cfg);
+        apply_vec(Command::Run(20.0), &mut vapp);
+        apply_vec(Command::Torque(1.5), &mut vapp);
+        vapp.tick(1e-4);
+        assert_eq!(vapp.state(), InverterState::Run);
+        assert_eq!(vapp.hal().load_nm(), 1.5);
+
+        apply_vec(Command::Load(1.0), &mut vapp);
+        assert_eq!(vapp.hal().load_nm(), 1.5);
+        apply(Command::Torque(3.0), &mut app);
+        assert_eq!(app.hal().resistance_ohm(), 20.0);
+
+        // 大きな電圧を直接加えて、電流を 15 A より大きくする
+        vapp.hal_mut().set_phase_voltages(200.0, -100.0, -100.0);
+        for _ in 0..10 {
+            vapp.hal_mut().step(1e-4);
+        }
+        vapp.tick(1e-4);
+        assert_eq!(vapp.state(), InverterState::Fault);
+        apply_vec(Command::Reset, &mut vapp);
+        assert_eq!(vapp.state(), InverterState::Stop);
+
+        apply_vec(Command::Run(30.0), &mut vapp);
+        assert!(vapp.run_cmd());
+        apply_vec(Command::Stop, &mut vapp);
+        assert!(!vapp.run_cmd());
+        apply_vec(Command::Quit, &mut vapp);
+        assert_eq!(vapp.state(), InverterState::Stop);
     }
 }

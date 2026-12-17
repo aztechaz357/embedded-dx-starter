@@ -1,0 +1,8 @@
+# ベクトル制御: 運転 → 負荷トルク → 減速停止（惰性で止まる）→ 負荷を外して再運転 → 終了
+# sim_inv --control vector --commands scenarios/vector-torque-stop.txt --duration 4
+0.10 run 30
+1.00 torque 2
+1.60 stop
+2.50 torque 0
+2.60 run 20
+3.50 quit

@@ -13,7 +13,7 @@
 本書は、C 言語版と同じ仕様の汎用インバータ模擬ソフトウェアを Rust で実装した `embedded-inverter-blueprint-rs` について、構造と振る舞いを定義する。
 対象は Cargo Workspace の 6 クレートである。
 
-- `inv_app`（制御周期の割り込みを扱う `control_task` を含む。4.3 節）
+- `inv_app`（制御周期の割り込みを扱う `control_task`（4.3 節）と、ベクトル制御の `vector`（`VectorApp`）を含む）
 - `inv_middleware`（ベクトル制御 `vector` を含む。作成中）
 - `inv_hal`
 - `inv_driver_sim`（PC 用の模擬モータと、ベクトル制御用の仮想 PMSM `pmsm`。作成中）
@@ -24,7 +24,7 @@
 
 ## 2. 要求事項
 
-要求と仕様は C 言語版と共通で、USDM 形式で `spec/usdm/*.yaml` に書いている。Rust 版での実現方法が C 言語版と異なるのは、REQ-ARCH-02（上位 3 クレートを `no_std` とする。10 章）と REQ-SIM-02（CSV が C 言語版とバイト単位で一致する。テスト設計書の ST-07）である。SPEC-CMD-009（範囲外の状態値）は、Rust では列挙型の値が範囲外にならないため対象外とする。
+要求と仕様は C 言語版と共通で、USDM 形式で `spec/usdm/*.yaml` に書いている。Rust 版での実現方法が C 言語版と異なるのは、REQ-ARCH-02（上位 3 クレートを `no_std` とする。10 章）と REQ-SIM-02（CSV が C 言語版とバイト単位で一致する。テスト設計書の ST-10・ST-11）である。SPEC-CMD-009（範囲外の状態値）は、Rust では列挙型の値が範囲外にならないため対象外とする。
 
 <!-- usdm:requirements:start -->
 | ID | 要求 | 仕様 | 状態 |
@@ -38,7 +38,7 @@
 | REQ-VEC-01 | 三相の電流と電圧を、回転子に固定した d 軸・q 軸の量に変換し、元に戻せること | SPEC-VEC-001, SPEC-VEC-002, SPEC-VEC-003, SPEC-VEC-004 | ✅ 実装済 0.9.0 |
 | REQ-VEC-02 | d 軸・q 軸の電流を、それぞれの目標に追従させること | SPEC-VEC-005, SPEC-VEC-006, SPEC-VEC-007, SPEC-VEC-008 | ✅ 実装済 0.9.0 |
 | REQ-VEC-03 | 回転速度を運転指令の周波数に追従させること | SPEC-VEC-011, SPEC-VEC-013 | ✅ 実装済 0.9.0 |
-| REQ-VEC-04 | 制御方式を V/f 制御とベクトル制御から選べ、保護と状態遷移は同じものを使うこと | SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-012, SPEC-VEC-014, SPEC-VEC-015, SPEC-VEC-016, SPEC-VEC-017, SPEC-VEC-023, SPEC-VEC-022 | 📝 計画 0.9.0 |
+| REQ-VEC-04 | 制御方式を V/f 制御とベクトル制御から選べ、保護と状態遷移は同じものを使うこと | SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-012, SPEC-VEC-014, SPEC-VEC-015, SPEC-VEC-016, SPEC-VEC-017, SPEC-VEC-023, SPEC-VEC-022 | ✅ 実装済 0.9.0 |
 | REQ-VEC-05 | ベクトル制御を、PC 上の仮想モータと組み合わせて閉ループで確かめられること | SPEC-VEC-018, SPEC-VEC-019, SPEC-VEC-020, SPEC-VEC-021 | ✅ 実装済 0.9.0 |
 | REQ-PROT-01 | 過電流からインバータとモータを保護すること | SPEC-PROT-001, SPEC-PROT-002, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-009, SPEC-PROT-010 | ✅ 実装済 0.1.0 |
 | REQ-PROT-02 | 異常停止の後、意図せず運転を再開しないこと | — | ✅ 実装済 0.1.0 |
@@ -89,6 +89,7 @@ flowchart TB
     end
     subgraph L1["crates/01_app : inv_app（no_std）"]
         APP["InverterApp&lt;H&gt;<br/>Stop / Run / Fault"]
+        AVEC["VectorApp&lt;H&gt;<br/>ベクトル制御の制御周期（100 µs）"]
     end
     subgraph L2["crates/02_middleware : inv_middleware（no_std）"]
         VF["ControlVf / ControlConfig<br/>ランプ / V/f / 過電流判定"]
@@ -109,6 +110,9 @@ flowchart TB
     CMD["crates/command : inv_command（no_std）<br/>指令の解析"]
     APP -->|uses| VF
     APP -->|トレイト境界| HAL
+    AVEC -->|uses| VEC
+    AVEC -->|ランプ・過電流判定| VF
+    AVEC -->|トレイト境界| HAL
     SIM -.->|impl HalInverter| HAL
     STM -.->|impl HalInverter| HAL
     MAIN -->|"InverterApp::new(SimMotor, cfg)"| APP
@@ -121,12 +125,12 @@ flowchart TB
 
 | クレート | `[dependencies]` | `no_std` | 責務 |
 |---|---|---|---|
-| `inv_app` | `inv_middleware`, `inv_hal` | ✅ | 状態遷移と制御周期処理の統括。`ControlConfig` を再エクスポートする |
+| `inv_app` | `inv_middleware`, `inv_hal` | ✅ | 状態遷移と制御周期処理の統括（V/f 制御の `InverterApp`、ベクトル制御の `vector::VectorApp`）。`ControlConfig`・`VecConfig` を再エクスポートする |
 | `inv_middleware` | なし | ✅ | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御（`vector`。座標変換・電流制御・速度制御） |
 | `inv_hal` | なし | ✅ | `trait HalInverter` の定義 |
 | `inv_driver_sim` | `inv_hal` | — | RL 模擬モータ（`impl HalInverter`）、仮想 PMSM（`impl HalVectorInverter`） |
 | `inv_driver_stm32` | `inv_hal`, `embedded-hal`, `libm` | ✅ | 実機の三相 PWM・電流計測・ゲート遮断（`impl HalInverter`） |
-| `inv_command` | なし | ✅ | 指令（`run 50` など）の解析。PC と実機で共用する |
+| `inv_command` | なし | ✅ | 指令（`run 50`・`torque 1` など）の解析。PC と実機で共用する（`load`・`torque` は PC だけで効く） |
 | `app_main` | `inv_app`, `inv_driver_sim`, `inv_command` | — | DI とシナリオの実行 |
 | `inv_firmware` | `inv_app`, `inv_driver_stm32`, `inv_command`, `stm32g4xx-hal` ほか | ✅ | NUCLEO-G474RE のボードの初期化、DI、UART での操作と記録（4.4 節） |
 

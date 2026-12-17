@@ -255,4 +255,40 @@ TEST_F(SimOptionsTest, RejectsInvalidCommandsAndManual)
     EXPECT_NE(std::string(err_).find("--manual"), std::string::npos);
 }
 
+/**
+ * @test UT-OPT-10 --control で制御方式を選び、既定は V/f 制御
+ * @par 目的
+ * オプションを書かなければ今までどおり V/f 制御で動き、2 つの書き方でベクトル制御を選べることを確認する。
+ * @verifies SPEC-VEC-015
+ * @par 技法
+ * 同値分割（なし / vf / vector / 不明な名前 / 値なし）
+ * @par 手順
+ * -# オプションなし、--control vf、--control vector、--control=vector で解析する
+ * -# --control vector に --realtime を加えて解析する
+ * -# --control dq、--control（値なし）で解析する
+ * @par 期待値
+ * - 手順 1: SIM_OPT_OK。制御方式は vf、vf、vector、vector
+ * - 手順 2: SIM_OPT_OK。vector で実時間モード
+ * - 手順 3: SIM_OPT_ERROR。理由に "--control" を含む
+ */
+TEST_F(SimOptionsTest, SelectsControlMode)
+{
+    ASSERT_EQ(Parse({}), SIM_OPT_OK);
+    EXPECT_EQ(opt_.control, SIM_CONTROL_VF);
+    ASSERT_EQ(Parse({"--control", "vf"}), SIM_OPT_OK);
+    EXPECT_EQ(opt_.control, SIM_CONTROL_VF);
+    ASSERT_EQ(Parse({"--control", "vector"}), SIM_OPT_OK);
+    EXPECT_EQ(opt_.control, SIM_CONTROL_VECTOR);
+    ASSERT_EQ(Parse({"--control=vector"}), SIM_OPT_OK);
+    EXPECT_EQ(opt_.control, SIM_CONTROL_VECTOR);
+    ASSERT_EQ(Parse({"--control", "vector", "--realtime"}), SIM_OPT_OK);
+    EXPECT_EQ(opt_.control, SIM_CONTROL_VECTOR);
+    EXPECT_TRUE(opt_.realtime);
+
+    ASSERT_EQ(Parse({"--control", "dq"}), SIM_OPT_ERROR);
+    EXPECT_NE(std::string(err_).find("--control"), std::string::npos);
+    ASSERT_EQ(Parse({"--control"}), SIM_OPT_ERROR);
+    EXPECT_NE(std::string(err_).find("--control"), std::string::npos);
+}
+
 }  // namespace

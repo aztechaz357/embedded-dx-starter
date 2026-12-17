@@ -88,7 +88,7 @@ stm32:
     cargo build --release -p inv_firmware --features stm32g474 --target thumbv7em-none-eabihf
 
 # C 言語版と Rust 版のシミュレーション CSV が 1 バイト残らず一致することを確認
-# Verifies: SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-004, SPEC-SIM-008
+# Verifies: SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-004, SPEC-SIM-008, SPEC-VEC-022
 parity: build
     cmake -S ../embedded-inverter-blueprint-c -B target/c-parity -DCMAKE_BUILD_TYPE=Release
     cmake --build target/c-parity --target sim_inv
@@ -99,7 +99,14 @@ parity: build
     cargo run -q --bin sim_inv -- --commands ../embedded-inverter-blueprint-c/scenarios/overload-recovery.txt --duration 5 > target/sim_rs_cmd.csv
     {{ if os_family() == "windows" { "target/c-parity/bin/sim_inv.exe" } else { "target/c-parity/bin/sim_inv" } }} --commands ../embedded-inverter-blueprint-c/scenarios/overload-recovery.txt --duration 5 > target/sim_c_cmd.csv
     git diff --no-index --exit-code target/sim_c_cmd.csv target/sim_rs_cmd.csv
-    @echo "parity OK: C と Rust の CSV は完全一致（標準シナリオ・指令ファイル）"
+    # ベクトル制御（仮想 PMSM）の標準シナリオと指令ファイルでも同じ CSV を出すことを確かめる（SPEC-VEC-022）
+    cargo run -q --bin sim_inv -- --control vector > target/sim_rs_vec.csv
+    {{ if os_family() == "windows" { "target/c-parity/bin/sim_inv.exe" } else { "target/c-parity/bin/sim_inv" } }} --control vector > target/sim_c_vec.csv
+    git diff --no-index --exit-code target/sim_c_vec.csv target/sim_rs_vec.csv
+    cargo run -q --bin sim_inv -- --control vector --commands ../embedded-inverter-blueprint-c/scenarios/vector-torque-stop.txt --duration 4 > target/sim_rs_vec_cmd.csv
+    {{ if os_family() == "windows" { "target/c-parity/bin/sim_inv.exe" } else { "target/c-parity/bin/sim_inv" } }} --control vector --commands ../embedded-inverter-blueprint-c/scenarios/vector-torque-stop.txt --duration 4 > target/sim_c_vec_cmd.csv
+    git diff --no-index --exit-code target/sim_c_vec_cmd.csv target/sim_rs_vec_cmd.csv
+    @echo "parity OK: C と Rust の CSV は完全一致（V/f 制御とベクトル制御の標準シナリオ・指令ファイル）"
 
 # fmt-check → lint → test → cov → wave → docs を一括実行
 all: fmt-check lint test cov wave docs

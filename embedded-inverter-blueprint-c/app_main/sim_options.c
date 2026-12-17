@@ -53,6 +53,7 @@ SimOptResult sim_parse_options(int argc, const char *const argv[], SimOptions *o
 {
     static const char kDurationEq[] = "--duration=";
     static const char kCommandsEq[] = "--commands=";
+    static const char kControlEq[] = "--control=";
     bool has_duration = false;
     int i;
 
@@ -60,6 +61,7 @@ SimOptResult sim_parse_options(int argc, const char *const argv[], SimOptions *o
     out->duration_s = SIM_DEFAULT_DURATION_S;
     out->commands_path = NULL;
     out->manual = false;
+    out->control = SIM_CONTROL_VF;
     if (err != NULL && errlen > 0U) {
         err[0] = '\0';
     }
@@ -86,6 +88,24 @@ SimOptResult sim_parse_options(int argc, const char *const argv[], SimOptions *o
             out->commands_path = a + (sizeof kCommandsEq - 1U);
             if (*out->commands_path == '\0') {
                 return fail(err, errlen, "--commands にファイルがありません", NULL);
+            }
+            continue;
+        } else if ((strcmp(a, "--control") == 0) ||
+                   (strncmp(a, kControlEq, sizeof kControlEq - 1U) == 0)) {
+            const char *name = NULL;
+            if (a[sizeof kControlEq - 2U] == '=') {
+                name = a + (sizeof kControlEq - 1U);
+            } else if (i + 1 < argc) {
+                name = argv[++i];
+            } else {
+                return fail(err, errlen, "--control に制御方式（vf か vector）がありません", NULL);
+            }
+            if (strcmp(name, "vf") == 0) {
+                out->control = SIM_CONTROL_VF;
+            } else if (strcmp(name, "vector") == 0) {
+                out->control = SIM_CONTROL_VECTOR;
+            } else {
+                return fail(err, errlen, "--control は vf か vector です", name);
             }
             continue;
         } else if (strcmp(a, "--duration") == 0) {
@@ -128,8 +148,13 @@ long sim_options_last_step(const SimOptions *opt)
 
 const char *sim_options_usage(void)
 {
-    return "usage: sim_inv [--realtime [--manual]] [--commands <ファイル>] [--duration <秒>]\n"
+    return "usage: sim_inv [--control vf|vector] [--realtime [--manual]] [--commands <ファイル>]\n"
+           "               [--duration <秒>]\n"
            "  (なし)          標準シナリオ（0〜2.5 s）を一気に計算して CSV を標準出力に出す\n"
+           "  --control vf|vector\n"
+           "                  制御方式（既定 vf）。vector は仮想 PMSM をベクトル制御（100 µs "
+           "ごと）で動かし、\n"
+           "                  CSV に speed_hz,id_a,iq_a を加える\n"
            "  --realtime      制御周期（10 ms）ごとに実時間に合わせて 1 行ずつ出力する\n"
            "  --duration <秒> 実行時間（既定 2.5。実時間モードの 0 は止められるまで続ける）\n"
            "  --manual        実時間モードで標準シナリオを使わない（標準入力の指令だけで動かす）\n"
@@ -137,5 +162,7 @@ const char *sim_options_usage(void)
            "                  標準シナリオの代わりに、時刻付きの指令（例: 0.10 run 50）を使う\n"
            "  -h, --help      この使い方を表示する\n"
            "実時間モードでは、標準入力から 1 行 1 指令を受け付ける:\n"
-           "  run <Hz> / stop / reset / load <Ω> / quit（次の制御周期の始めに反映する）\n";
+           "  run <Hz> / stop / reset / load <Ω> / torque <N·m> / "
+           "quit（次の制御周期の始めに反映する）\n"
+           "  load は vf、torque は vector のときだけ効く\n";
 }

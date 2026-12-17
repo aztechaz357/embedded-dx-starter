@@ -9,6 +9,7 @@ dependencies = [
  "inv_app",
  "inv_command",
  "inv_driver_sim",
+ "inv_hal",
 ]
 
 [[package]]
