@@ -182,6 +182,8 @@ static float vec_sqrtf(float x)
             g = 0.5f * (g + (m / g));
         }
         result = s * g;
+    } else {
+        /* 0 以下と NaN は 0 のまま */
     }
     return result;
 }
