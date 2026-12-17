@@ -3,7 +3,7 @@
  * @brief ミドルウェア層（control_vec）の単体テスト（UT-VEC-01〜08）
  *
  * @par テスト対象
- * control_vec.h の数学関数（vec_sin・vec_cos・vec_sqrt）と座標変換（Clarke / Park と逆変換）。
+ * control_vec.h の数学関数（vec_sincos・vec_magnitude）と座標変換（Clarke / Park と逆変換）。
  * 他層に依存しない純粋ロジックのため、テストダブルは使わない。
  *
  * @par 共通の前提条件
@@ -55,10 +55,9 @@ VecAbc Balanced(double amp, double theta)
  * @par 技法
  * 範囲の全体を細かく刻んだ網羅（折り返しの境界 ±π/2・±π を含む）
  * @par 手順
- * -# −4π〜4π を 0.001 rad 刻みで、vec_sin・vec_cos・vec_sincos を呼ぶ
+ * -# −4π〜4π を 0.001 rad 刻みで vec_sincos を呼ぶ
  * @par 期待値
  * - std::sin・std::cos との差がすべて 1e-5 以下
- * - vec_sincos の値が vec_sin・vec_cos と同じ
  */
 TEST(VecMathTest, SinCosAreAccurateWithinFourPi)
 {
@@ -66,11 +65,9 @@ TEST(VecMathTest, SinCosAreAccurateWithinFourPi)
     for (double x = -4.0 * kPi; x <= 4.0 * kPi; x += 0.001) {
         const float xf = static_cast<float>(x);
         const VecSinCos sc = vec_sincos(xf);
-        const double es = std::fabs(static_cast<double>(vec_sin(xf)) - std::sin(static_cast<double>(xf)));
-        const double ec = std::fabs(static_cast<double>(vec_cos(xf)) - std::cos(static_cast<double>(xf)));
+        const double es = std::fabs(static_cast<double>(sc.sin_v) - std::sin(static_cast<double>(xf)));
+        const double ec = std::fabs(static_cast<double>(sc.cos_v) - std::cos(static_cast<double>(xf)));
         worst = std::fmax(worst, std::fmax(es, ec));
-        EXPECT_EQ(sc.sin_v, vec_sin(xf));
-        EXPECT_EQ(sc.cos_v, vec_cos(xf));
     }
     EXPECT_LE(worst, 1e-5);
 }
@@ -78,55 +75,70 @@ TEST(VecMathTest, SinCosAreAccurateWithinFourPi)
 /**
  * @test UT-VEC-02 範囲外の角度と NaN では 0 を返し、上限ちょうどは計算する
  * @par 目的
- * 角度を −π〜π に戻す繰り返しが、異常な入力で長く続いたり NaN を出したりしないことを確認する。
+ * 角度を −π〜π に戻す処理が、異常な入力で整数に収まらない商を作ったり NaN を出したりしないことを確認する。
  * @verifies SPEC-VEC-004
  * @par 技法
  * 境界値分析（上限 1024 rad ちょうど・上限超え）と無効な入力クラス（NaN・無限大）
  * @par 手順
- * -# vec_sin・vec_cos を ±1024、±1025、NaN、±∞ で呼ぶ
+ * -# vec_sincos を ±1024、±1025、NaN、±∞ で呼ぶ
  * @par 期待値
  * - ±1024 rad: std::sin・std::cos との差が 1e-3 以下（大きな角度は float の丸めで精度が落ちる）
- * - ±1025 rad・NaN・±∞: 0
+ * - ±1025 rad・NaN・±∞: 正弦・余弦とも 0
  */
 TEST(VecMathTest, OutOfRangeAngleReturnsZero)
 {
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();
     for (const float x : {1024.0f, -1024.0f}) {
-        EXPECT_NEAR(vec_sin(x), std::sin(static_cast<double>(x)), 1e-3);
-        EXPECT_NEAR(vec_cos(x), std::cos(static_cast<double>(x)), 1e-3);
+        const VecSinCos sc = vec_sincos(x);
+        EXPECT_NEAR(sc.sin_v, std::sin(static_cast<double>(x)), 1e-3);
+        EXPECT_NEAR(sc.cos_v, std::cos(static_cast<double>(x)), 1e-3);
     }
     for (const float x : {1025.0f, -1025.0f, nan, inf, -inf}) {
-        EXPECT_EQ(vec_sin(x), 0.0f);
-        EXPECT_EQ(vec_cos(x), 0.0f);
+        const VecSinCos sc = vec_sincos(x);
+        EXPECT_EQ(sc.sin_v, 0.0f);
+        EXPECT_EQ(sc.cos_v, 0.0f);
     }
 }
 
 /**
- * @test UT-VEC-03 平方根を相対誤差 1e-6 以下で求め、0 以下と NaN では 0 を返す
+ * @test UT-VEC-03 ベクトルの大きさを相対誤差 1e-6 以下で求め、NaN では 0、範囲を超えると無限大を返す
  * @par 目的
- * 電圧・電流ベクトルの大きさの計算に使う平方根が、小さな値から float の最大値まで正しく求まることを確認する。
+ * 電圧・電流ベクトルの大きさが、小さな値から float の最大値付近まで正しく求まることを確認する
+ * （平方根の前に値を 1〜4 に移す、すべての分岐を通る値を選ぶ）。
  * @verifies SPEC-VEC-004
  * @par 技法
- * 同値分割（1 未満・1 以上）と境界値分析（0・最大値）、無効な入力クラス（負・NaN）
+ * 同値分割（2 乗の和が 1 以上 / 1 未満 / 0.25 未満）と境界値分析（float の最大値付近・最小の正規化数付近・0）、
+ * 無効な入力クラス（NaN・範囲超え）
  * @par 手順
- * -# vec_sqrt を 1e-6、0.25、1、2、4、40000、float の最大値で呼ぶ
- * -# vec_sqrt を 0、−4、NaN で呼ぶ
+ * -# vec_magnitude を (3, 4)、(0, 200)、(0.4472, 0)、(1e-3, 0)、(1.1e-19, 0)、(1.8e19, 0)、(1.2e19, 1.2e19) で呼ぶ
+ * -# vec_magnitude を (0, 0)、(NaN, 1)、(1e20, 0) で呼ぶ
  * @par 期待値
- * - 正の値: std::sqrt との相対誤差が 1e-6 以下（4 → 2、40000 → 200 はちょうど）
- * - 0・負・NaN: 0
+ * - 手順 1: std::hypot との相対誤差が 1e-6 以下（(3, 4) → 5、(0, 200) → 200 はちょうど）
+ * - 手順 2: 0、0、無限大
  */
-TEST(VecMathTest, SqrtIsAccurateAndZeroForInvalid)
+TEST(VecMathTest, MagnitudeIsAccurate)
 {
-    for (const float x : {1e-6f, 0.25f, 1.0f, 2.0f, 4.0f, 40000.0f, std::numeric_limits<float>::max()}) {
-        const double expected = std::sqrt(static_cast<double>(x));
-        EXPECT_LE(std::fabs(static_cast<double>(vec_sqrt(x)) - expected) / expected, 1e-6) << x;
+    const VecDq inputs[] = {
+        {3.0f, 4.0f},     {0.0f, 200.0f},   {0.4472f, 0.0f},      {1e-3f, 0.0f},
+        {1.1e-19f, 0.0f}, {1.8e19f, 0.0f},  {1.2e19f, 1.2e19f},
+    };
+    for (const VecDq &v : inputs) {
+        const double expected = std::hypot(static_cast<double>(v.d), static_cast<double>(v.q));
+        EXPECT_LE(std::fabs(static_cast<double>(vec_magnitude(&v)) - expected) / expected, 1e-6)
+            << v.d << " " << v.q;
     }
-    EXPECT_EQ(vec_sqrt(4.0f), 2.0f);
-    EXPECT_EQ(vec_sqrt(40000.0f), 200.0f);
-    EXPECT_EQ(vec_sqrt(0.0f), 0.0f);
-    EXPECT_EQ(vec_sqrt(-4.0f), 0.0f);
-    EXPECT_EQ(vec_sqrt(std::numeric_limits<float>::quiet_NaN()), 0.0f);
+    const VecDq v345{3.0f, 4.0f};
+    const VecDq v200{0.0f, 200.0f};
+    EXPECT_EQ(vec_magnitude(&v345), 5.0f);
+    EXPECT_EQ(vec_magnitude(&v200), 200.0f);
+
+    const VecDq zero{0.0f, 0.0f};
+    const VecDq nan{std::numeric_limits<float>::quiet_NaN(), 1.0f};
+    const VecDq huge{1e20f, 0.0f};
+    EXPECT_EQ(vec_magnitude(&zero), 0.0f);
+    EXPECT_EQ(vec_magnitude(&nan), 0.0f);
+    EXPECT_EQ(vec_magnitude(&huge), std::numeric_limits<float>::infinity());
 }
 
 // ---- 座標変換 ----

@@ -21,7 +21,7 @@ extern "C" {
 /** @brief 円周率 π */
 #define VEC_PI 3.1415927f
 
-/** @brief vec_sin / vec_cos が受け付ける角度の絶対値の上限 [rad]（これを超える角度と NaN では 0 を返す） */
+/** @brief vec_sincos が受け付ける角度の絶対値の上限 [rad]（これを超える角度と NaN では正弦・余弦とも 0 を返す） */
 #define VEC_ANGLE_LIMIT_RAD 1024.0f
 
 /** @brief 三相の量（U・V・W 相） */
@@ -50,40 +50,27 @@ typedef struct VecSinCos {
 } VecSinCos;
 
 /**
- * @brief 正弦を計算する
- *
- * 角度を −π〜π に戻し、さらに −π/2〜π/2 に折り返してから、11 次までの多項式で計算する。
- * |x| ≤ 4π での誤差は 1e-5 以下。
- *
- * @param x 角度 [rad]
- * @return sin x。|x| が VEC_ANGLE_LIMIT_RAD を超えるときと NaN のときは 0
- * @trace SPEC-VEC-004
- */
-float vec_sin(float x);
-
-/**
- * @brief 余弦を計算する（cos x = sin(x + π/2)）
- * @param x 角度 [rad]
- * @return cos x。|x| が VEC_ANGLE_LIMIT_RAD を超えるときと NaN のときは 0
- * @trace SPEC-VEC-004
- */
-float vec_cos(float x);
-
-/**
  * @brief 正弦と余弦をまとめて計算する
+ *
+ * 角度を −π〜π に戻し、さらに −π/2〜π/2 に折り返してから、11 次までの多項式で計算する
+ * （余弦は cos θ = sin(θ + π/2)）。−4π〜4π での誤差は 1e-5 以下。
+ *
  * @param theta 角度 [rad]
- * @return sin θ と cos θ
+ * @return sin θ と cos θ。|θ| が VEC_ANGLE_LIMIT_RAD を超えるときと NaN のときは、どちらも 0
  * @trace SPEC-VEC-004
  */
 VecSinCos vec_sincos(float theta);
 
 /**
- * @brief 平方根を計算する（ニュートン法。値が減らなくなるまで繰り返す）
- * @param x 値
- * @return √x。x が 0 以下のときと NaN のときは 0
+ * @brief dq 軸のベクトルの大きさ √(d² + q²) を計算する
+ *
+ * 平方根は、2 の偶数乗をかけて値を 1〜4 に移してから、ニュートン法を 5 回行って求める（繰り返しの回数は一定）。
+ *
+ * @param v dq 軸の量
+ * @return ベクトルの大きさ。d・q のどちらかが NaN のときは 0、2 乗の和が float の範囲を超えるときは無限大
  * @trace SPEC-VEC-004
  */
-float vec_sqrt(float x);
+float vec_magnitude(const VecDq *v);
 
 /**
  * @brief 三相の量を αβ 軸の量に変換する（Clarke 変換）

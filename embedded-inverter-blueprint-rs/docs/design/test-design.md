@@ -421,9 +421,9 @@ C 言語版の `test_middleware_vec` と同じケースである。期待値は 
 <!-- usdm:test-cases:rs:UT-VEC:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
 |---|---|---|---|---|
-| UT-VEC-01 | `sin_cos_are_accurate_within_four_pi`<br>正弦・余弦の誤差は −4π〜4π で 1e-5 以下 | 1. −4π〜4π を 0.001 rad 刻みで、`sin`・`cos`・`SinCos::new` を呼ぶ | ・`f64::sin`・`f64::cos` との差がすべて 1e-5 以下<br>・`SinCos::new` の値が `sin`・`cos` と同じ | SPEC-VEC-004 |
-| UT-VEC-02 | `out_of_range_angle_returns_zero`<br>範囲外の角度と NaN では 0 を返し、上限ちょうどは計算する | 1. `sin`・`cos` を ±1024、±1025、NaN、±∞ で呼ぶ | ・±1024 rad: `f64::sin`・`f64::cos` との差が 1e-3 以下（大きな角度は f32 の丸めで精度が落ちる）<br>・±1025 rad・NaN・±∞: 0 | SPEC-VEC-004 |
-| UT-VEC-03 | `sqrt_is_accurate_and_zero_for_invalid`<br>平方根を相対誤差 1e-6 以下で求め、0 以下と NaN では 0 を返す | 1. `sqrt` を 1e-6、0.25、1、2、4、40000、f32 の最大値で呼ぶ<br>2. `sqrt` を 0、−4、NaN で呼ぶ | ・正の値: `f64::sqrt` との相対誤差が 1e-6 以下（4 → 2、40000 → 200 はちょうど）<br>・0・負・NaN: 0 | SPEC-VEC-004 |
+| UT-VEC-01 | `sin_cos_are_accurate_within_four_pi`<br>正弦・余弦の誤差は −4π〜4π で 1e-5 以下 | 1. −4π〜4π を 0.001 rad 刻みで `SinCos::new` を呼ぶ | ・`f64::sin`・`f64::cos` との差がすべて 1e-5 以下 | SPEC-VEC-004 |
+| UT-VEC-02 | `out_of_range_angle_returns_zero`<br>範囲外の角度と NaN では 0 を返し、上限ちょうどは計算する | 1. `SinCos::new` を ±1024、±1025、NaN、±∞ で呼ぶ | ・±1024 rad: `f64::sin`・`f64::cos` との差が 1e-3 以下（大きな角度は f32 の丸めで精度が落ちる）<br>・±1025 rad・NaN・±∞: 正弦・余弦とも 0 | SPEC-VEC-004 |
+| UT-VEC-03 | `magnitude_is_accurate`<br>ベクトルの大きさを相対誤差 1e-6 以下で求め、NaN では 0、範囲を超えると無限大を返す | 1. `magnitude` を (3, 4)、(0, 200)、(0.4472, 0)、(1e-3, 0)、(1.1e-19, 0)、(1.8e19, 0)、(1.2e19, 1.2e19) で呼ぶ<br>2. `magnitude` を (0, 0)、(NaN, 1)、(1e20, 0) で呼ぶ | ・手順 1: `f64::hypot` との相対誤差が 1e-6 以下（(3, 4) → 5、(0, 200) → 200 はちょうど）<br>・手順 2: 0、0、無限大 | SPEC-VEC-004 |
 | UT-VEC-04 | `clarke_keeps_amplitude`<br>Clarke 変換は三相平衡の量を振幅を保って αβ 軸に移す | 1. 位相 0°（u = 1、v = w = −0.5）を `clarke` で変換する<br>2. 振幅 10・位相 90° の三相平衡の量を `clarke` で変換する | ・0°: α = 1、β = 0<br>・90°: α = 0、β = 10（振幅を保つ） | SPEC-VEC-001 |
 | UT-VEC-05 | `inverse_clarke_restores_phases`<br>Clarke 変換の逆は αβ 軸の量を三相に戻す | 1. (α, β) = (1, 0) と (0, 1) を `inv_clarke` で変換する | ・(1, 0): u = 1、v = w = −0.5<br>・(0, 1): u = 0、v = √3/2、w = −√3/2 | SPEC-VEC-003 |
 | UT-VEC-06 | `park_makes_synchronous_vector_dc`<br>回転子と同じ向きのベクトルは、どの角度でも d 軸だけの量になる | 1. 振幅 5・位相 θ の三相平衡の量を Clarke 変換し、角度 θ で `park` に渡す<br>2. 同じ量を角度 θ − π/2 で `park` に渡す（回転子が 90° 遅れている） | ・角度 θ: d = 5、q = 0<br>・角度 θ − π/2: d = 0、q = 5（電流が回転子より 90° 進むと q 軸になる） | SPEC-VEC-002 |
@@ -439,8 +439,8 @@ C 言語版の `test_middleware_vec` と同じケースである。期待値は 
 |---|---|---|
 | テスト結果 | 103 件（単体: middleware 15 ＋ ベクトル制御 8 ＋ 性質ベース 6 ＋ app 20 ＋ 割り込みとの共有 7 ＋ driver 3 ＋ 実機ドライバ 15 ＋ 起動オプション 9 ＋ 指令 8、標準シナリオ 6、実時間モード・指令 6）がすべて成功 | ✅ 103/103 |
 | ファームウェア | 仮想評価ボードのテスト 15 件がすべて成功（実機は未確認） | ✅ 15/15 |
-| カバレッジ（inv_app ＋ inv_middleware ＋ inv_driver_stm32、cargo-llvm-cov） | リージョン・関数・行すべて 100%（行が届かなければ `just cov` が失敗） | ✅ リージョン 1595/1595、関数 170/170、行 1151/1151 |
-| 分岐カバレッジ（inv_app ＋ inv_middleware ＋ inv_driver_stm32、nightly の cargo-llvm-cov） | 100%（CI の `rust-branch-cov` ジョブで、届かなければ失敗） | ✅ 120/120 |
+| カバレッジ（inv_app ＋ inv_middleware ＋ inv_driver_stm32、cargo-llvm-cov） | リージョン・関数・行すべて 100%（行が届かなければ `just cov` が失敗） | ✅ リージョン 1614/1614、関数 171/171、行 1183/1183 |
+| 分岐カバレッジ（inv_app ＋ inv_middleware ＋ inv_driver_stm32、nightly の cargo-llvm-cov） | 100%（CI の `rust-branch-cov` ジョブで、届かなければ失敗） | ✅ 122/122 |
 | 静的検査 | rustfmt の差分 0、clippy の警告 0 | ✅ |
 | no_std | Cortex-M4F 向けビルドが成功 | ✅ |
 | C 言語版との一致 | `just parity` で差分 0 | ✅ |
@@ -477,7 +477,7 @@ C 言語版の `test_middleware_vec` と同じケースである。期待値は 
 | REQ-VEC-01 | SPEC-VEC-001 三相の量 (u, v, w) を α = (2u − v − w) / 3、β = (v − w) / √3 で静止座標の αβ 軸の量に変換する（Clarke 変換） | `clarke` | UT-VEC-04, UT-VEC-08 | ✅ |
 | REQ-VEC-01 | SPEC-VEC-002 αβ 軸の量を d = α cos θ + β sin θ、q = −α sin θ + β cos θ で dq 軸の量に変換する（Park 変換） | `park` | UT-VEC-06, UT-VEC-08 | ✅ |
 | REQ-VEC-01 | SPEC-VEC-003 dq 軸の量を Park 変換の逆で αβ 軸に、αβ 軸の量を u = α、v = −α/2 + (√3/2)β、w = −α/2 − (√3/2)β で三相に戻す | `inv_clarke`, `inv_park` | UT-VEC-05, UT-VEC-07, UT-VEC-08 | ✅ |
-| REQ-VEC-01 | SPEC-VEC-004 正弦・余弦・平方根は、標準ライブラリを使わずに計算する（SPEC-ARCH-003）。 正弦・余弦の誤差は −4π〜4π の角度で 1e-5 以下とし、絶対値が 1024 rad を超える角度と NaN では 0 を返す | `SinCos::new`, `cos`, `sin`, `sqrt` | UT-VEC-01, UT-VEC-02, UT-VEC-03 | ✅ |
+| REQ-VEC-01 | SPEC-VEC-004 正弦・余弦・平方根は、標準ライブラリを使わずに計算する（SPEC-ARCH-003）。 正弦・余弦の誤差は −4π〜4π の角度で 1e-5 以下とし、絶対値が 1024 rad を超える角度と NaN では 0 を返す | `SinCos::new`, `magnitude` | UT-VEC-01, UT-VEC-02, UT-VEC-03 | ✅ |
 | REQ-VEC-02 | SPEC-VEC-005 制御周期ごとに、d 軸・q 軸それぞれで、電圧 = current_kp × 誤差 + 積分項 を計算し、 積分項に current_ki × 誤差 × 制御周期 を足す（誤差 = 目標 − 計測した電流） | ❌ | ❌ | 📝 |
 | REQ-VEC-02 | SPEC-VEC-006 d 軸と q 軸の干渉を打ち消すため、d 軸の電圧から ω × L × q 軸電流 を引き、 q 軸の電圧に ω × (L × d 軸電流 + 鎖交磁束) を足す（ω は電気角速度） | ❌ | ❌ | 📝 |
 | REQ-VEC-02 | SPEC-VEC-007 電圧ベクトルの大きさが vec_max_voltage_v を超えるときは、向きを保ったまま大きさを vec_max_voltage_v にする | ❌ | ❌ | 📝 |

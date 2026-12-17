@@ -16,8 +16,10 @@ const HALF_PI: f32 = core::f32::consts::FRAC_PI_2;
 const INV_SQRT3: f32 = 0.577_350_26;
 /// √3/2
 const SQRT3_HALF: f32 = 0.866_025_4;
+/// 1/(2π)（C 版の 0.15915494f と同じ値）
+const INV_TWO_PI: f32 = 0.159_154_94;
 
-/// [`sin`] / [`cos`] が受け付ける角度の絶対値の上限 \[rad\]（これを超える角度と NaN では 0 を返す）
+/// [`SinCos::new`] が受け付ける角度の絶対値の上限 \[rad\]（これを超える角度と NaN では正弦・余弦とも 0 にする）
 pub const ANGLE_LIMIT_RAD: f32 = 1024.0;
 
 /// 三相の量（U・V・W 相）
@@ -61,11 +63,21 @@ pub struct SinCos {
 impl SinCos {
     /// 角度 `theta` \[rad\] の正弦と余弦をまとめて計算する
     ///
+    /// 角度を −π〜π に戻し、さらに −π/2〜π/2 に折り返してから、11 次までの多項式で計算する
+    /// （余弦は cos θ = sin(θ + π/2)）。−4π〜4π での誤差は 1e-5 以下。
+    /// |θ| が [`ANGLE_LIMIT_RAD`] を超えるときと NaN のときは、どちらも 0 にする。
+    ///
     /// Trace: SPEC-VEC-004
     pub fn new(theta: f32) -> Self {
+        // θ が上限ちょうどのとき、θ + π/2 が上限を超えて 0 になるのを防ぐため、先に −π〜π に戻す
+        let cos = if absf(theta) <= ANGLE_LIMIT_RAD {
+            sin(wrap_pi(theta) + HALF_PI)
+        } else {
+            0.0
+        };
         Self {
             sin: sin(theta),
-            cos: cos(theta),
+            cos,
         }
     }
 }
@@ -93,25 +105,26 @@ fn sin_poly(r: f32) -> f32 {
     p * r
 }
 
-/// −π〜π に戻す（|x| ≤ 4π なら 2 回以内）
+/// 角度を −π〜π に戻す
+///
+/// 2π で割った商を 0 に向けて整数に切り捨て、その回数だけ 2π を引いてから（−2π〜2π になる）、
+/// 外れた側に 2π を 1 回足すか引く。`x` は |x| ≤ [`ANGLE_LIMIT_RAD`] であること（C 版で商を int に収めるため）。
 fn wrap_pi(x: f32) -> f32 {
-    let mut r = x;
-    while r > PI {
+    let turns = x * INV_TWO_PI;
+    let n = turns as i32;
+    let mut r = x - ((n as f32) * TWO_PI);
+    if r > PI {
         r -= TWO_PI;
-    }
-    while r < -PI {
+    } else if r < -PI {
         r += TWO_PI;
     }
     r
 }
 
-/// 正弦
+/// 正弦（−π〜π に戻し、−π/2〜π/2 に折り返してから多項式で計算する）
 ///
-/// 角度を −π〜π に戻し、さらに −π/2〜π/2 に折り返してから、多項式で計算する。
-/// |x| ≤ 4π での誤差は 1e-5 以下。|x| が [`ANGLE_LIMIT_RAD`] を超えるときと NaN のときは 0 を返す。
-///
-/// Trace: SPEC-VEC-004
-pub fn sin(x: f32) -> f32 {
+/// |x| が [`ANGLE_LIMIT_RAD`] を超えるときと NaN のときは 0 を返す。
+fn sin(x: f32) -> f32 {
     // 範囲外と NaN は 0（比較が偽になる NaN もここで除く）
     if absf(x) <= ANGLE_LIMIT_RAD {
         let mut r = wrap_pi(x);
@@ -127,38 +140,74 @@ pub fn sin(x: f32) -> f32 {
     }
 }
 
-/// 余弦（cos x = sin(x + π/2)）
+/// 平方根
 ///
-/// |x| が [`ANGLE_LIMIT_RAD`] を超えるときと NaN のときは 0 を返す。
-///
-/// Trace: SPEC-VEC-004
-pub fn cos(x: f32) -> f32 {
-    // x が上限ちょうどのとき、x + π/2 が上限を超えて 0 になるのを防ぐため、先に判定する
-    if absf(x) <= ANGLE_LIMIT_RAD {
-        sin(wrap_pi(x) + HALF_PI)
+/// 2 の偶数乗をかけて値 m を 1〜4 に移し（√x = s × √m。2 のべき乗をかけるので誤差は出ない）、
+/// √m 以上の値 (m + 1) / 2 から始めてニュートン法を 5 回行う（繰り返しの回数は一定）。
+/// `x` が 0 以下のときと NaN のときは 0、無限大のときは無限大を返す。
+fn sqrt(x: f32) -> f32 {
+    if x > f32::MAX {
+        x // 無限大
+    } else if x > 0.0 {
+        sqrt_positive(x)
     } else {
         0.0
     }
 }
 
-/// 平方根（ニュートン法。値が減らなくなるまで繰り返す）
-///
-/// `x` が 0 以下のときと NaN のときは 0 を返す。
-///
-/// Trace: SPEC-VEC-004
-pub fn sqrt(x: f32) -> f32 {
-    let mut g = 0.0;
-    if x > 0.0 {
-        // √x 以上の値から始めると、ニュートン法の値は √x まで単調に減る。
-        // 減らなくなったら止める（f32 の値は有限個なので、必ず止まる）
-        g = if x > 1.0 { x } else { 1.0 };
-        let mut next = 0.5 * (g + (x / g));
-        while next < g {
-            g = next;
-            next = 0.5 * (g + (x / g));
+/// 正の有限な値の平方根（[`sqrt`] の本体）
+fn sqrt_positive(x: f32) -> f32 {
+    let mut m = x;
+    let mut s: f32 = 1.0;
+    // 大きな値を 4 未満に移す（2^64 ・ 2^32 ・…・ 2^2 で割る）
+    for (big, inv_big, root) in BIG_STEPS {
+        if m >= big {
+            m *= inv_big;
+            s *= root;
         }
     }
-    g
+    // 小さな値を 1 以上に移す（2^64 ・ 2^32 ・…・ 2^2 をかけ、最後にもう一度 4 をかける）
+    for (small, inv_small, inv_root) in SMALL_STEPS {
+        if m < small {
+            m *= inv_small;
+            s *= inv_root;
+        }
+    }
+    let mut g = 0.5 * (m + 1.0);
+    for _ in 0..5 {
+        g = 0.5 * (g + (m / g));
+    }
+    s * g
+}
+
+/// 平方根の前に値を移す段（しきい値、かける値、√x にかける値）。C 版の `vec_sqrtf` の 6 つの `if` と同じ順
+const BIG_STEPS: [(f32, f32, f32); 6] = [
+    (1.844_674_4e19, 5.421_011e-20, 4_294_967_296.0),
+    (4_294_967_296.0, 2.328_306_4e-10, 65_536.0),
+    (65_536.0, 1.525_878_9e-5, 256.0),
+    (256.0, 0.003_906_25, 16.0),
+    (16.0, 0.062_5, 4.0),
+    (4.0, 0.25, 2.0),
+];
+
+/// 小さな値を移す段（しきい値、かける値、√x にかける値）。C 版の `vec_sqrtf` の 7 つの `if` と同じ順
+const SMALL_STEPS: [(f32, f32, f32); 7] = [
+    (5.421_011e-20, 1.844_674_4e19, 2.328_306_4e-10),
+    (2.328_306_4e-10, 4_294_967_296.0, 1.525_878_9e-5),
+    (1.525_878_9e-5, 65_536.0, 0.003_906_25),
+    (0.003_906_25, 256.0, 0.062_5),
+    (0.062_5, 16.0, 0.25),
+    (0.25, 4.0, 0.5),
+    (1.0, 4.0, 0.5),
+];
+
+/// dq 軸のベクトルの大きさ √(d² + q²)
+///
+/// d・q のどちらかが NaN のときは 0、2 乗の和が f32 の範囲を超えるときは無限大を返す。
+///
+/// Trace: SPEC-VEC-004
+pub fn magnitude(v: &Dq) -> f32 {
+    sqrt((v.d * v.d) + (v.q * v.q))
 }
 
 /// 三相の量を αβ 軸の量に変換する（Clarke 変換）: α = (2u − v − w) / 3、β = (v − w) / √3
@@ -249,10 +298,9 @@ mod tests {
     /// - **目的**: `std` を使わずに計算した正弦・余弦が、ベクトル制御で使う角度の範囲（電気角 0〜4π と負の角度）で十分正確なことを確認する。
     /// - **技法**: 範囲の全体を細かく刻んだ網羅（折り返しの境界 ±π/2・±π を含む）
     /// - **手順**:
-    ///   1. −4π〜4π を 0.001 rad 刻みで、`sin`・`cos`・`SinCos::new` を呼ぶ
+    ///   1. −4π〜4π を 0.001 rad 刻みで `SinCos::new` を呼ぶ
     /// - **期待値**:
     ///   - `f64::sin`・`f64::cos` との差がすべて 1e-5 以下
-    ///   - `SinCos::new` の値が `sin`・`cos` と同じ
     /// - **Verifies**: SPEC-VEC-004
     #[test]
     fn sin_cos_are_accurate_within_four_pi() {
@@ -261,11 +309,9 @@ mod tests {
         while x <= 4.0 * PI64 {
             let xf = f32_of(x);
             let sc = SinCos::new(xf);
-            let es = (f64::from(sin(xf)) - f64::from(xf).sin()).abs();
-            let ec = (f64::from(cos(xf)) - f64::from(xf).cos()).abs();
+            let es = (f64::from(sc.sin) - f64::from(xf).sin()).abs();
+            let ec = (f64::from(sc.cos) - f64::from(xf).cos()).abs();
             worst = worst.max(es).max(ec);
-            assert_eq!(sc.sin.to_bits(), sin(xf).to_bits());
-            assert_eq!(sc.cos.to_bits(), cos(xf).to_bits());
             x += 0.001;
         }
         assert!(worst <= 1e-5, "worst error {worst}");
@@ -273,19 +319,20 @@ mod tests {
 
     /// UT-VEC-02 範囲外の角度と NaN では 0 を返し、上限ちょうどは計算する
     ///
-    /// - **目的**: 角度を −π〜π に戻す繰り返しが、異常な入力で長く続いたり NaN を出したりしないことを確認する。
+    /// - **目的**: 角度を −π〜π に戻す処理が、異常な入力で整数に収まらない商を作ったり NaN を出したりしないことを確認する。
     /// - **技法**: 境界値分析（上限 1024 rad ちょうど・上限超え）と無効な入力クラス（NaN・無限大）
     /// - **手順**:
-    ///   1. `sin`・`cos` を ±1024、±1025、NaN、±∞ で呼ぶ
+    ///   1. `SinCos::new` を ±1024、±1025、NaN、±∞ で呼ぶ
     /// - **期待値**:
     ///   - ±1024 rad: `f64::sin`・`f64::cos` との差が 1e-3 以下（大きな角度は f32 の丸めで精度が落ちる）
-    ///   - ±1025 rad・NaN・±∞: 0
+    ///   - ±1025 rad・NaN・±∞: 正弦・余弦とも 0
     /// - **Verifies**: SPEC-VEC-004
     #[test]
     fn out_of_range_angle_returns_zero() {
         for x in [1024.0_f32, -1024.0] {
-            assert_near(sin(x), f64::from(x).sin(), 1e-3);
-            assert_near(cos(x), f64::from(x).cos(), 1e-3);
+            let sc = SinCos::new(x);
+            assert_near(sc.sin, f64::from(x).sin(), 1e-3);
+            assert_near(sc.cos, f64::from(x).cos(), 1e-3);
         }
         for x in [
             1025.0_f32,
@@ -294,35 +341,51 @@ mod tests {
             f32::INFINITY,
             f32::NEG_INFINITY,
         ] {
-            assert_eq!(sin(x).to_bits(), 0.0_f32.to_bits());
-            assert_eq!(cos(x).to_bits(), 0.0_f32.to_bits());
+            let sc = SinCos::new(x);
+            assert_eq!(sc.sin.to_bits(), 0.0_f32.to_bits());
+            assert_eq!(sc.cos.to_bits(), 0.0_f32.to_bits());
         }
     }
 
-    /// UT-VEC-03 平方根を相対誤差 1e-6 以下で求め、0 以下と NaN では 0 を返す
+    /// UT-VEC-03 ベクトルの大きさを相対誤差 1e-6 以下で求め、NaN では 0、範囲を超えると無限大を返す
     ///
-    /// - **目的**: 電圧・電流ベクトルの大きさの計算に使う平方根が、小さな値から f32 の最大値まで正しく求まることを確認する。
-    /// - **技法**: 同値分割（1 未満・1 以上）と境界値分析（0・最大値）、無効な入力クラス（負・NaN）
+    /// - **目的**: 電圧・電流ベクトルの大きさが、小さな値から f32 の最大値付近まで正しく求まることを確認する（平方根の前に値を 1〜4 に移す、すべての分岐を通る値を選ぶ）。
+    /// - **技法**: 同値分割（2 乗の和が 1 以上 / 1 未満 / 0.25 未満）と境界値分析（f32 の最大値付近・最小の正規化数付近・0）、無効な入力クラス（NaN・範囲超え）
     /// - **手順**:
-    ///   1. `sqrt` を 1e-6、0.25、1、2、4、40000、f32 の最大値で呼ぶ
-    ///   2. `sqrt` を 0、−4、NaN で呼ぶ
+    ///   1. `magnitude` を (3, 4)、(0, 200)、(0.4472, 0)、(1e-3, 0)、(1.1e-19, 0)、(1.8e19, 0)、(1.2e19, 1.2e19) で呼ぶ
+    ///   2. `magnitude` を (0, 0)、(NaN, 1)、(1e20, 0) で呼ぶ
     /// - **期待値**:
-    ///   - 正の値: `f64::sqrt` との相対誤差が 1e-6 以下（4 → 2、40000 → 200 はちょうど）
-    ///   - 0・負・NaN: 0
+    ///   - 手順 1: `f64::hypot` との相対誤差が 1e-6 以下（(3, 4) → 5、(0, 200) → 200 はちょうど）
+    ///   - 手順 2: 0、0、無限大
     /// - **Verifies**: SPEC-VEC-004
     #[test]
     #[allow(clippy::float_cmp)]
-    fn sqrt_is_accurate_and_zero_for_invalid() {
-        for x in [1e-6_f32, 0.25, 1.0, 2.0, 4.0, 40000.0, f32::MAX] {
-            let expected = f64::from(x).sqrt();
-            let rel = (f64::from(sqrt(x)) - expected).abs() / expected;
-            assert!(rel <= 1e-6, "sqrt({x}): relative error {rel}");
+    fn magnitude_is_accurate() {
+        let inputs = [
+            (3.0_f32, 4.0_f32),
+            (0.0, 200.0),
+            (0.4472, 0.0),
+            (1e-3, 0.0),
+            (1.1e-19, 0.0),
+            (1.8e19, 0.0),
+            (1.2e19, 1.2e19),
+        ];
+        for (d, q) in inputs {
+            let expected = f64::from(d).hypot(f64::from(q));
+            let rel = (f64::from(magnitude(&Dq { d, q })) - expected).abs() / expected;
+            assert!(rel <= 1e-6, "magnitude({d}, {q}): relative error {rel}");
         }
-        assert_eq!(sqrt(4.0), 2.0);
-        assert_eq!(sqrt(40000.0), 200.0);
-        assert_eq!(sqrt(0.0), 0.0);
-        assert_eq!(sqrt(-4.0), 0.0);
-        assert_eq!(sqrt(f32::NAN), 0.0);
+        assert_eq!(magnitude(&Dq { d: 3.0, q: 4.0 }), 5.0);
+        assert_eq!(magnitude(&Dq { d: 0.0, q: 200.0 }), 200.0);
+        assert_eq!(magnitude(&Dq { d: 0.0, q: 0.0 }), 0.0);
+        assert_eq!(
+            magnitude(&Dq {
+                d: f32::NAN,
+                q: 1.0
+            }),
+            0.0
+        );
+        assert_eq!(magnitude(&Dq { d: 1e20, q: 0.0 }), f32::INFINITY);
     }
 
     /// UT-VEC-04 Clarke 変換は三相平衡の量を振幅を保って αβ 軸に移す
