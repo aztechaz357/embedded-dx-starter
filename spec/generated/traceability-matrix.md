@@ -12,11 +12,11 @@
 
 | 実装 | 対象の仕様（実装済） | 実装へのトレースあり | 検証ありの仕様 | 未トレース |
 |---|---:|---:|---:|---:|
-| C 言語版 | 67 | 60 / 60 | 67 / 67 | ✅ 0 |
-| Rust 版 | 69 | 62 / 62 | 69 / 69 | ✅ 0 |
+| C 言語版 | 73 | 66 / 66 | 73 / 73 | ✅ 0 |
+| Rust 版 | 75 | 68 / 68 | 75 / 75 | ✅ 0 |
 | 波形表示ツール（Python） | 14 | 12 / 12 | 14 / 14 | ✅ 0 |
 
-計画中（未実装）の仕様: 18 件。
+計画中（未実装）の仕様: 12 件。
 
 ## 2. 縦のトレース（要求 → 仕様 → 実装 → 検証）
 
@@ -58,16 +58,16 @@
 | REQ-VEC-01 | **SPEC-VEC-002** αβ 軸の量を d = α cos θ + β sin θ、q = −α sin θ + β cos θ で dq 軸の量に変換する（Park 変換） | [vec_park](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | [UT-VEC-06](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp)<br>[UT-VEC-08](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | [park](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | [UT-VEC-06](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs)<br>[UT-VEC-08](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | 対象外 | 対象外 | ✅ |
 | REQ-VEC-01 | **SPEC-VEC-003** dq 軸の量を Park 変換の逆で αβ 軸に、αβ 軸の量を u = α、v = −α/2 + (√3/2)β、w = −α/2 − (√3/2)β で三相に戻す | [vec_inv_clarke](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h)<br>[vec_inv_park](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | [UT-VEC-05](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp)<br>[UT-VEC-07](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp)<br>[UT-VEC-08](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | [inv_clarke](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs)<br>[inv_park](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | [UT-VEC-05](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs)<br>[UT-VEC-07](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs)<br>[UT-VEC-08](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | 対象外 | 対象外 | ✅ |
 | REQ-VEC-01 | **SPEC-VEC-004** 正弦・余弦・平方根は、標準ライブラリを使わずに計算する（SPEC-ARCH-003）。 正弦・余弦の誤差は −4π〜4π の角度で 1e-5 以下とし、絶対値が 1024 rad を超える角度と NaN では 0 を返す | [vec_sincos](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h)<br>[vec_magnitude](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | [UT-VEC-01](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp)<br>[UT-VEC-02](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp)<br>[UT-VEC-03](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | [SinCos::new](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs)<br>[magnitude](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | [UT-VEC-01](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs)<br>[UT-VEC-02](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs)<br>[UT-VEC-03](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | 対象外 | 対象外 | ✅ |
-| REQ-VEC-02 | **SPEC-VEC-005** 制御周期ごとに、d 軸・q 軸それぞれで、電圧 = current_kp × 誤差 + 積分項 を計算し、 積分項に current_ki × 誤差 × 制御周期 を足す（誤差 = 目標 − 計測した電流） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-02 | **SPEC-VEC-006** d 軸と q 軸の干渉を打ち消すため、d 軸の電圧から ω × L × q 軸電流 を引き、 q 軸の電圧に ω × (L × d 軸電流 + 鎖交磁束) を足す（ω は電気角速度） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-02 | **SPEC-VEC-007** 電圧ベクトルの大きさが vec_max_voltage_v を超えるときは、向きを保ったまま大きさを vec_max_voltage_v にする | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-02 | **SPEC-VEC-008** 電圧ベクトルを制限した周期は、d 軸・q 軸とも積分項を更新しない（積分の蓄積で応答が遅れるのを防ぐ） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-02 | **SPEC-VEC-009** d 軸電流の目標は 0 A とする | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-02 | **SPEC-VEC-010** RUN 中は、制御周期ごとに三相の電流と回転子の角度を計測し、算出した電圧を三相の電圧指令として PWM へ指令する | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-03 | **SPEC-VEC-011** 回転子の角度の変化 ÷ 制御周期 から回転速度を求め、電気角の周波数 [Hz] で表す。 角度が 2π から 0 に戻るときも、変化を −π〜π の範囲で扱って正しく求める | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-03 | **SPEC-VEC-012** 速度の目標は、運転指令の周波数へ V/f 制御と同じランプで加減速させる（SPEC-VF-005〜008） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-03 | **SPEC-VEC-013** q 軸電流の目標 = speed_kp × 速度の誤差 + 積分項 とし、積分項に speed_ki × 誤差 × 制御周期 を足す。 目標は ±iq_max_a に制限し、制限した周期は積分項を更新しない | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
-| REQ-VEC-03 | **SPEC-VEC-014** 停止指令で速度の目標が 0 Hz に達したら、V/f 制御と同じく STOP に遷移してゲートを遮断する（SPEC-CMD-006） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-02 | **SPEC-VEC-005** 制御周期ごとに、d 軸・q 軸それぞれで、電圧 = current_kp × 誤差 + 積分項 を計算し、 積分項に current_ki × 誤差 × 制御周期 を足す（誤差 = 目標 − 計測した電流） | [vec_init](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h)<br>[vec_reset](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h)<br>[vec_current_pi](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | [UT-VEC-09](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp)<br>[UT-VEC-10](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp)<br>[UT-VEC-12](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | [VectorController::new](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs)<br>[VectorController::reset](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs)<br>[VectorController::current_pi](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | [UT-VEC-09](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs)<br>[UT-VEC-10](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs)<br>[UT-VEC-12](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | 対象外 | 対象外 | ✅ |
+| REQ-VEC-02 | **SPEC-VEC-006** d 軸と q 軸の干渉を打ち消すため、d 軸の電圧から ω × L × q 軸電流 を引き、 q 軸の電圧に ω × (L × d 軸電流 + 鎖交磁束) を足す（ω は電気角速度） | [vec_current_pi](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | [UT-VEC-11](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | [VectorController::current_pi](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | [UT-VEC-11](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | 対象外 | 対象外 | ✅ |
+| REQ-VEC-02 | **SPEC-VEC-007** 電圧ベクトルの大きさが vec_max_voltage_v を超えるときは、向きを保ったまま大きさを vec_max_voltage_v にする | [vec_current_pi](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | [UT-VEC-13](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | [VectorController::current_pi](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | [UT-VEC-13](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | 対象外 | 対象外 | ✅ |
+| REQ-VEC-02 | **SPEC-VEC-008** 電圧ベクトルを制限した周期は、d 軸・q 軸とも積分項を更新しない（積分の蓄積で応答が遅れるのを防ぐ） | [vec_current_pi](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | [UT-VEC-14](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | [VectorController::current_pi](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | [UT-VEC-14](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | 対象外 | 対象外 | ✅ |
+| REQ-VEC-03 | **SPEC-VEC-011** 回転子の角度の変化 ÷ 制御周期 から回転速度を求め、電気角の周波数 [Hz] で表す。 角度が 2π から 0 に戻るときも、変化を −π〜π の範囲で扱って正しく求める | [vec_update_speed](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | [UT-VEC-15](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | [VectorController::update_speed](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | [UT-VEC-15](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | 対象外 | 対象外 | ✅ |
+| REQ-VEC-03 | **SPEC-VEC-013** q 軸電流の目標 = speed_kp × 速度の誤差 + 積分項 とし、積分項に speed_ki × 誤差 × 制御周期 を足す。 目標は ±iq_max_a に制限し、制限した周期は積分項を更新しない | [vec_speed_pi](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | [UT-VEC-16](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | [VectorController::speed_pi](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | [UT-VEC-16](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | 対象外 | 対象外 | ✅ |
+| REQ-VEC-04 | **SPEC-VEC-009** d 軸電流の目標は 0 A とする | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-04 | **SPEC-VEC-010** RUN 中は、制御周期ごとに三相の電流と回転子の角度を計測し、算出した電圧を三相の電圧指令として PWM へ指令する | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-04 | **SPEC-VEC-012** 速度の目標は、運転指令の周波数へ V/f 制御と同じランプで加減速させる（SPEC-VF-005〜008） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-04 | **SPEC-VEC-014** 停止指令で速度の目標が 0 Hz に達したら、V/f 制御と同じく STOP に遷移してゲートを遮断する（SPEC-CMD-006） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
 | REQ-VEC-04 | **SPEC-VEC-015** シミュレータの起動オプション --control vf\|vector で制御方式を選ぶ。既定は vf とし、vf の出力は今までと同じにする | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
 | REQ-VEC-04 | **SPEC-VEC-016** ベクトル制御では、三相の電流のうち絶対値が最大のものを過電流の判定（SPEC-PROT-002・SPEC-PROT-010）に使う | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
 | REQ-VEC-04 | **SPEC-VEC-017** ベクトル制御では vec_control_period_s の周期で計算し、CSV は 0.01 s ごとに 1 行出す。 列は SPEC-SIM-003 の 5 列に speed_hz,id_a,iq_a を加え、voltage_v と current_a には電圧・電流ベクトルの大きさを出す | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
@@ -209,15 +209,15 @@
 | SPEC-VEC-002 |  | ●1 |  |  |  |  |  | ○2 |
 | SPEC-VEC-003 |  | ●2 |  |  |  |  |  | ○3 |
 | SPEC-VEC-004 |  | ●2 |  |  |  |  |  | ○3 |
-| SPEC-VEC-005 |  |  |  |  |  |  |  |  |
-| SPEC-VEC-006 |  |  |  |  |  |  |  |  |
-| SPEC-VEC-007 |  |  |  |  |  |  |  |  |
-| SPEC-VEC-008 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-005 |  | ●3 |  |  |  |  |  | ○3 |
+| SPEC-VEC-006 |  | ●1 |  |  |  |  |  | ○1 |
+| SPEC-VEC-007 |  | ●1 |  |  |  |  |  | ○1 |
+| SPEC-VEC-008 |  | ●1 |  |  |  |  |  | ○1 |
+| SPEC-VEC-011 |  | ●1 |  |  |  |  |  | ○1 |
+| SPEC-VEC-013 |  | ●1 |  |  |  |  |  | ○1 |
 | SPEC-VEC-009 |  |  |  |  |  |  |  |  |
 | SPEC-VEC-010 |  |  |  |  |  |  |  |  |
-| SPEC-VEC-011 |  |  |  |  |  |  |  |  |
 | SPEC-VEC-012 |  |  |  |  |  |  |  |  |
-| SPEC-VEC-013 |  |  |  |  |  |  |  |  |
 | SPEC-VEC-014 |  |  |  |  |  |  |  |  |
 | SPEC-VEC-015 |  |  |  |  |  |  |  |  |
 | SPEC-VEC-016 |  |  |  |  |  |  |  |  |
@@ -298,15 +298,15 @@
 | SPEC-VEC-002 |  | ●1 ○2 |  |  |  |  |  |  |  |
 | SPEC-VEC-003 |  | ●2 ○3 |  |  |  |  |  |  |  |
 | SPEC-VEC-004 |  | ●2 ○3 |  |  |  |  |  |  |  |
-| SPEC-VEC-005 |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-006 |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-007 |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-008 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-005 |  | ●3 ○3 |  |  |  |  |  |  |  |
+| SPEC-VEC-006 |  | ●1 ○1 |  |  |  |  |  |  |  |
+| SPEC-VEC-007 |  | ●1 ○1 |  |  |  |  |  |  |  |
+| SPEC-VEC-008 |  | ●1 ○1 |  |  |  |  |  |  |  |
+| SPEC-VEC-011 |  | ●1 ○1 |  |  |  |  |  |  |  |
+| SPEC-VEC-013 |  | ●1 ○1 |  |  |  |  |  |  |  |
 | SPEC-VEC-009 |  |  |  |  |  |  |  |  |  |
 | SPEC-VEC-010 |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-011 |  |  |  |  |  |  |  |  |  |
 | SPEC-VEC-012 |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-013 |  |  |  |  |  |  |  |  |  |
 | SPEC-VEC-014 |  |  |  |  |  |  |  |  |  |
 | SPEC-VEC-015 |  |  |  |  |  |  |  |  |  |
 | SPEC-VEC-016 |  |  |  |  |  |  |  |  |  |
@@ -422,6 +422,11 @@
 | 02_middleware | [layers/02_middleware/include/control_vec.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | vec_inv_clarke | 実装 | SPEC-VEC-003 |
 | 02_middleware | [layers/02_middleware/include/control_vec.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | vec_park | 実装 | SPEC-VEC-002 |
 | 02_middleware | [layers/02_middleware/include/control_vec.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | vec_inv_park | 実装 | SPEC-VEC-003 |
+| 02_middleware | [layers/02_middleware/include/control_vec.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | vec_init | 実装 | SPEC-VEC-005 |
+| 02_middleware | [layers/02_middleware/include/control_vec.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | vec_reset | 実装 | SPEC-VEC-005 |
+| 02_middleware | [layers/02_middleware/include/control_vec.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | vec_update_speed | 実装 | SPEC-VEC-011 |
+| 02_middleware | [layers/02_middleware/include/control_vec.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | vec_speed_pi | 実装 | SPEC-VEC-013 |
+| 02_middleware | [layers/02_middleware/include/control_vec.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vec.h) | vec_current_pi | 実装 | SPEC-VEC-005, SPEC-VEC-006, SPEC-VEC-007, SPEC-VEC-008 |
 | 02_middleware | [layers/02_middleware/include/control_vf.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | vf_init | 実装 | SPEC-CMD-001 |
 | 02_middleware | [layers/02_middleware/include/control_vf.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | vf_reset | 実装 | SPEC-PROT-005 |
 | 02_middleware | [layers/02_middleware/include/control_vf.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | vf_set_target | 実装 | SPEC-CMD-002, SPEC-CMD-005 |
@@ -500,6 +505,14 @@
 | tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-06 | 検証 | SPEC-VEC-002 |
 | tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-07 | 検証 | SPEC-VEC-003 |
 | tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-08 | 検証 | SPEC-VEC-001, SPEC-VEC-002, SPEC-VEC-003 |
+| tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-09 | 検証 | SPEC-VEC-005 |
+| tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-10 | 検証 | SPEC-VEC-005 |
+| tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-11 | 検証 | SPEC-VEC-006 |
+| tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-12 | 検証 | SPEC-VEC-005 |
+| tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-13 | 検証 | SPEC-VEC-007 |
+| tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-14 | 検証 | SPEC-VEC-008 |
+| tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-15 | 検証 | SPEC-VEC-011 |
+| tests | [tests/test_middleware_vec.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vec.cpp) | UT-VEC-16 | 検証 | SPEC-VEC-013 |
 | tests | [tests/test_middleware_vf.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | UT-MW-01 | 検証 | SPEC-CMD-001 |
 | tests | [tests/test_middleware_vf.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | UT-MW-02 | 検証 | SPEC-VF-005 |
 | tests | [tests/test_middleware_vf.cpp](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | UT-MW-03 | 検証 | SPEC-VF-007 |
@@ -643,6 +656,11 @@
 | 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | inv_clarke | 実装 | SPEC-VEC-003 |
 | 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | park | 実装 | SPEC-VEC-002 |
 | 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | inv_park | 実装 | SPEC-VEC-003 |
+| 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | VectorController::new | 実装 | SPEC-VEC-005 |
+| 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | VectorController::reset | 実装 | SPEC-VEC-005 |
+| 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | VectorController::update_speed | 実装 | SPEC-VEC-011 |
+| 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | VectorController::speed_pi | 実装 | SPEC-VEC-013 |
+| 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | VectorController::current_pi | 実装 | SPEC-VEC-005, SPEC-VEC-006, SPEC-VEC-007, SPEC-VEC-008 |
 | 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-01 | 検証 | SPEC-VEC-004 |
 | 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-02 | 検証 | SPEC-VEC-004 |
 | 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-03 | 検証 | SPEC-VEC-004 |
@@ -651,6 +669,14 @@
 | 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-06 | 検証 | SPEC-VEC-002 |
 | 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-07 | 検証 | SPEC-VEC-003 |
 | 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-08 | 検証 | SPEC-VEC-001, SPEC-VEC-002, SPEC-VEC-003 |
+| 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-09 | 検証 | SPEC-VEC-005 |
+| 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-10 | 検証 | SPEC-VEC-005 |
+| 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-11 | 検証 | SPEC-VEC-006 |
+| 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-12 | 検証 | SPEC-VEC-005 |
+| 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-13 | 検証 | SPEC-VEC-007 |
+| 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-14 | 検証 | SPEC-VEC-008 |
+| 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-15 | 検証 | SPEC-VEC-011 |
+| 02_middleware | [crates/02_middleware/src/vector.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/vector.rs) | UT-VEC-16 | 検証 | SPEC-VEC-013 |
 | 02_middleware | [crates/02_middleware/tests/properties.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/tests/properties.rs) | UT-PBT-01 | 検証 | SPEC-VF-007, SPEC-VF-008 |
 | 02_middleware | [crates/02_middleware/tests/properties.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/tests/properties.rs) | UT-PBT-02 | 検証 | SPEC-VF-005, SPEC-VF-006 |
 | 02_middleware | [crates/02_middleware/tests/properties.rs](../../embedded-inverter-blueprint-rs/crates/02_middleware/tests/properties.rs) | UT-PBT-03 | 検証 | SPEC-VF-007, SPEC-VF-008 |

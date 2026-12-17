@@ -16,7 +16,7 @@
 - アプリ層 `app_state`
 - アプリ層 `control_task`（制御周期の割り込みと共有データの保護。実機で使う。4.3 節）
 - ミドルウェア層 `control_vf`
-- ミドルウェア層 `control_vec`（ベクトル制御の座標変換。作成中）
+- ミドルウェア層 `control_vec`（ベクトル制御の座標変換・電流制御・速度制御。作成中）
 - HAL 層 `hal_inverter`
 - ドライバ層 `sim_motor`（PC 用の模擬モータ）
 - ドライバ層 `stm32_inverter`（実機 STM32G4。4.2 節）
@@ -37,9 +37,9 @@
 | REQ-VF-01 | モータに加える電圧を周波数に比例させること（V/f 一定） | SPEC-VF-001, SPEC-VF-002, SPEC-VF-003, SPEC-VF-004 | ✅ 実装済 0.1.0 |
 | REQ-VF-02 | 出力周波数を急変させず、なめらかに加減速すること | SPEC-VF-005, SPEC-VF-006, SPEC-VF-007, SPEC-VF-008 | ✅ 実装済 0.1.0 |
 | REQ-VEC-01 | 三相の電流と電圧を、回転子に固定した d 軸・q 軸の量に変換し、元に戻せること | SPEC-VEC-001, SPEC-VEC-002, SPEC-VEC-003, SPEC-VEC-004 | ✅ 実装済 0.9.0 |
-| REQ-VEC-02 | d 軸・q 軸の電流を、それぞれの目標に追従させること | SPEC-VEC-005, SPEC-VEC-006, SPEC-VEC-007, SPEC-VEC-008, SPEC-VEC-009, SPEC-VEC-010 | 📝 計画 0.9.0 |
-| REQ-VEC-03 | 回転速度を運転指令の周波数に追従させること | SPEC-VEC-011, SPEC-VEC-012, SPEC-VEC-013, SPEC-VEC-014 | 📝 計画 0.9.0 |
-| REQ-VEC-04 | 制御方式を V/f 制御とベクトル制御から選べ、保護と状態遷移は同じものを使うこと | SPEC-VEC-015, SPEC-VEC-016, SPEC-VEC-017 | 📝 計画 0.9.0 |
+| REQ-VEC-02 | d 軸・q 軸の電流を、それぞれの目標に追従させること | SPEC-VEC-005, SPEC-VEC-006, SPEC-VEC-007, SPEC-VEC-008 | ✅ 実装済 0.9.0 |
+| REQ-VEC-03 | 回転速度を運転指令の周波数に追従させること | SPEC-VEC-011, SPEC-VEC-013 | ✅ 実装済 0.9.0 |
+| REQ-VEC-04 | 制御方式を V/f 制御とベクトル制御から選べ、保護と状態遷移は同じものを使うこと | SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-012, SPEC-VEC-014, SPEC-VEC-015, SPEC-VEC-016, SPEC-VEC-017 | 📝 計画 0.9.0 |
 | REQ-VEC-05 | ベクトル制御を、PC 上の仮想モータと組み合わせて閉ループで確かめられること | SPEC-VEC-018, SPEC-VEC-019, SPEC-VEC-020, SPEC-VEC-021, SPEC-VEC-022 | 📝 計画 0.9.0 |
 | REQ-PROT-01 | 過電流からインバータとモータを保護すること | SPEC-PROT-001, SPEC-PROT-002, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-009, SPEC-PROT-010 | ✅ 実装済 0.1.0 |
 | REQ-PROT-02 | 異常停止の後、意図せず運転を再開しないこと | — | ✅ 実装済 0.1.0 |
@@ -92,7 +92,7 @@ flowchart TB
     end
     subgraph L2["02_middleware : layer_middleware"]
         VF["control_vf<br/>ランプ / V/f / 過電流判定"]
-        VEC["control_vec<br/>座標変換（ベクトル制御）"]
+        VEC["control_vec<br/>ベクトル制御（座標変換・電流 PI・速度 PI）"]
     end
     subgraph L3["03_hal : layer_hal"]
         HAL["HalInverter<br/>関数ポインタ + ctx"]

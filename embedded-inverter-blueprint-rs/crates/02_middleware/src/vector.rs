@@ -1,4 +1,4 @@
-//! ベクトル制御の座標変換（Clarke / Park と逆変換）と、その計算に使う数学関数
+//! ベクトル制御（座標変換・電流制御・速度制御）と、その計算に使う数学関数
 //!
 //! - 変換は振幅を保つ形とする（三相の振幅と、αβ 軸・dq 軸のベクトルの大きさが等しい）。
 //! - 角度 θ は電気角 \[rad\] で、U 相の巻線の向きから回転の向きに測る。
@@ -255,9 +255,166 @@ pub fn inv_park(dq: &Dq, sc: &SinCos) -> AlphaBeta {
     }
 }
 
+/// ベクトル制御のパラメータ
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VecConfig {
+    /// 電流制御の比例ゲイン \[V/A\]
+    pub current_kp: f32,
+    /// 電流制御の積分ゲイン \[V/(A·s)\]
+    pub current_ki: f32,
+    /// 速度制御の比例ゲイン \[A/Hz\]（速度は電気角の周波数）
+    pub speed_kp: f32,
+    /// 速度制御の積分ゲイン \[A/(Hz·s)\]
+    pub speed_ki: f32,
+    /// q 軸電流の目標の上限 \[A\]（正の値）
+    pub iq_max_a: f32,
+    /// 電圧ベクトルの大きさの上限 \[V\]（正の値）
+    pub max_voltage_v: f32,
+    /// モータの d 軸・q 軸のインダクタンス \[H\]（非干渉化に使う）
+    pub l_h: f32,
+    /// 磁石による鎖交磁束 \[Wb\]（非干渉化に使う）
+    pub flux_wb: f32,
+    /// 極対数（電気角 = 極対数 × 機械角）
+    pub pole_pairs: f32,
+}
+
+/// ベクトル制御器（電流制御・速度制御の積分項と、速度を求めるための前の角度を持つ）
+#[derive(Debug, Clone, PartialEq)]
+pub struct VectorController {
+    /// パラメータ
+    cfg: VecConfig,
+    /// d 軸の電流制御の積分項 \[V\]
+    id_integral_v: f32,
+    /// q 軸の電流制御の積分項 \[V\]
+    iq_integral_v: f32,
+    /// 速度制御の積分項 \[A\]
+    speed_integral_a: f32,
+    /// 前の周期の電気角 \[rad\]（リセット直後は `None`）
+    prev_angle_rad: Option<f32>,
+    /// 直近に求めた回転速度（電気角の周波数）\[Hz\]
+    speed_hz: f32,
+    /// 直近の [`current_pi`](Self::current_pi) で電圧を上限の円に収めたか
+    voltage_limited: bool,
+}
+
+impl VectorController {
+    /// 制御器を生成する（積分項・速度を 0 にし、前の角度を持たない）
+    ///
+    /// Trace: SPEC-VEC-005
+    pub const fn new(cfg: VecConfig) -> Self {
+        Self {
+            cfg,
+            id_integral_v: 0.0,
+            iq_integral_v: 0.0,
+            speed_integral_a: 0.0,
+            prev_angle_rad: None,
+            speed_hz: 0.0,
+            voltage_limited: false,
+        }
+    }
+
+    /// パラメータ
+    pub const fn config(&self) -> &VecConfig {
+        &self.cfg
+    }
+
+    /// 積分項・速度・前の角度を消す（パラメータは保持）
+    ///
+    /// Trace: SPEC-VEC-005
+    pub fn reset(&mut self) {
+        *self = Self::new(self.cfg);
+    }
+
+    /// 直近に求めた回転速度（電気角の周波数）\[Hz\]
+    pub const fn speed_hz(&self) -> f32 {
+        self.speed_hz
+    }
+
+    /// 直近の [`current_pi`](Self::current_pi) で電圧を上限の円に収めたか
+    pub const fn voltage_limited(&self) -> bool {
+        self.voltage_limited
+    }
+
+    /// 回転子の機械角 `mech_angle` \[rad\] から回転速度（電気角の周波数）\[Hz\] を求める
+    ///
+    /// 電気角 = 極対数 × 機械角 とし、前の周期からの変化を −π〜π に戻してから、変化 ÷ (2π × 制御周期) とする。
+    /// リセット後の最初の呼び出しは、前の角度がないので 0 Hz とする。
+    /// 変化の絶対値が [`ANGLE_LIMIT_RAD`] を超えるとき（角度が NaN のときを含む）も 0 Hz とする。
+    ///
+    /// Trace: SPEC-VEC-011
+    pub fn update_speed(&mut self, mech_angle: f32, dt_s: f32) -> f32 {
+        let angle = self.cfg.pole_pairs * mech_angle;
+        let mut speed = 0.0;
+        if let Some(prev) = self.prev_angle_rad {
+            let delta = angle - prev;
+            // 範囲外と NaN は 0 Hz（C 版で商を int に収めるため）
+            if absf(delta) <= ANGLE_LIMIT_RAD {
+                speed = wrap_pi(delta) / (TWO_PI * dt_s);
+            }
+        }
+        self.prev_angle_rad = Some(angle);
+        self.speed_hz = speed;
+        speed
+    }
+
+    /// 速度制御（PI）で q 軸電流の目標 \[A\] を求める
+    ///
+    /// 目標 = `speed_kp` × 誤差 + 積分項 を ±`iq_max_a` に制限する。制限しなかった周期だけ、
+    /// 積分項に `speed_ki` × 誤差 × 制御周期 を足す。
+    ///
+    /// Trace: SPEC-VEC-013
+    pub fn speed_pi(&mut self, speed_ref_hz: f32, speed_hz: f32, dt_s: f32) -> f32 {
+        let err = speed_ref_hz - speed_hz;
+        let limit = self.cfg.iq_max_a;
+        let iq_ref = (self.cfg.speed_kp * err) + self.speed_integral_a;
+        if iq_ref > limit {
+            limit
+        } else if iq_ref < -limit {
+            -limit
+        } else {
+            self.speed_integral_a += self.cfg.speed_ki * err * dt_s;
+            iq_ref
+        }
+    }
+
+    /// 電流制御（PI）と非干渉化で dq 軸の電圧 \[V\] を求め、大きさを上限の円に収める
+    ///
+    /// - d 軸: 電圧 = `current_kp` × 誤差 + 積分項 − ω × L × q 軸電流
+    /// - q 軸: 電圧 = `current_kp` × 誤差 + 積分項 + ω × (L × d 軸電流 + 鎖交磁束)
+    /// - 大きさが `max_voltage_v` を超えるときは、向きを保ったまま `max_voltage_v` にし、積分項を更新しない
+    /// - 超えないときは、積分項に `current_ki` × 誤差 × 制御周期 を足す
+    ///
+    /// `omega_e` は電気角速度 \[rad/s\]。制限したかは [`voltage_limited`](Self::voltage_limited) で分かる。
+    ///
+    /// Trace: SPEC-VEC-005, SPEC-VEC-006, SPEC-VEC-007, SPEC-VEC-008
+    pub fn current_pi(&mut self, reference: &Dq, meas: &Dq, omega_e: f32, dt_s: f32) -> Dq {
+        let err_d = reference.d - meas.d;
+        let err_q = reference.q - meas.q;
+        let l_h = self.cfg.l_h;
+        let vmax = self.cfg.max_voltage_v;
+        let mut v = Dq {
+            d: ((self.cfg.current_kp * err_d) + self.id_integral_v) - (omega_e * l_h * meas.q),
+            q: ((self.cfg.current_kp * err_q) + self.iq_integral_v)
+                + (omega_e * ((l_h * meas.d) + self.cfg.flux_wb)),
+        };
+        let mag = sqrt((v.d * v.d) + (v.q * v.q));
+        if mag > vmax {
+            let scale = vmax / mag;
+            v.d *= scale;
+            v.q *= scale;
+            self.voltage_limited = true;
+        } else {
+            self.id_integral_v += self.cfg.current_ki * err_d * dt_s;
+            self.iq_integral_v += self.cfg.current_ki * err_q * dt_s;
+            self.voltage_limited = false;
+        }
+        v
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    //! ベクトル制御の座標変換と数学関数の単体テスト（UT-VEC-01〜08。C 版の `test_middleware_vec.cpp` と同じケース）
+    //! ベクトル制御の単体テスト（UT-VEC-01〜16。C 版の `test_middleware_vec.cpp` と同じケース）
     //!
     //! - 期待値は `std` の倍精度の関数（`f64::sin` など）で計算する
     //! - 座標変換の比較に許す誤差は [`TOL`]（単精度の計算と正弦・余弦の誤差を含めた幅）
@@ -538,5 +695,271 @@ mod tests {
                 theta += 0.37;
             }
         }
+    }
+
+    // ---- 電流制御・速度制御 ----
+
+    /// ベクトル制御の制御周期 \[s\]
+    const VEC_DT: f32 = 1e-4;
+
+    /// 標準パラメータ（製品と同じ値。`spec/usdm/25_vector_control.yaml`）
+    fn vec_cfg() -> VecConfig {
+        VecConfig {
+            current_kp: 6.0,
+            current_ki: 600.0,
+            speed_kp: 0.8,
+            speed_ki: 5.0,
+            iq_max_a: 10.0,
+            max_voltage_v: 200.0,
+            l_h: 0.005,
+            flux_wb: 0.2,
+            pole_pairs: 2.0,
+        }
+    }
+
+    /// UT-VEC-09 初期化とリセットで積分項・速度・前の角度が消え、パラメータは残る
+    ///
+    /// - **目的**: 異常停止の後に、前の運転の積分項が残って急な電圧を出さないことを確認する。
+    /// - **技法**: 初期状態の確認と正常系
+    /// - **前提**: `VectorController::new(vec_cfg())` 直後
+    /// - **手順**:
+    ///   1. 初期状態を確かめる
+    ///   2. 電流制御（電圧を制限する大きさ）・速度の算出・速度制御を呼んでから、`reset()` を呼ぶ
+    /// - **期待値**:
+    ///   - 手順 1・2: 積分項 = 0、速度 = 0、前の角度なし、電圧の制限の記録なし
+    ///   - 手順 2: パラメータ（`current_kp` = 6.0）は残る
+    /// - **Verifies**: SPEC-VEC-005
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn init_and_reset_clear_state() {
+        let mut vec = VectorController::new(vec_cfg());
+        let fresh = vec.clone();
+        assert_eq!(vec.speed_hz(), 0.0);
+        assert!(!vec.voltage_limited());
+        assert_eq!(vec.prev_angle_rad, None);
+
+        let meas = Dq::default();
+        vec.current_pi(&Dq { d: 1.0, q: 2.0 }, &meas, 0.0, VEC_DT);
+        vec.current_pi(&Dq { d: 0.0, q: 100.0 }, &meas, 0.0, VEC_DT);
+        vec.update_speed(1.0, VEC_DT);
+        vec.update_speed(1.1, VEC_DT);
+        vec.speed_pi(10.0, 0.0, VEC_DT);
+        assert!(vec.voltage_limited());
+        vec.reset();
+
+        assert_eq!(vec, fresh);
+        assert_eq!(vec.config().current_kp, 6.0);
+    }
+
+    /// UT-VEC-10 電流制御は 比例 ＋ 積分 で電圧を出し、出した後に積分項を足す
+    ///
+    /// - **目的**: PI の式と、積分項を足す順序（今の周期の電圧には前の周期までの積分項を使う）を確認する。
+    /// - **技法**: 代表値（停止中 ω = 0 で、q 軸の誤差 2 A、d 軸の誤差 −1 A）
+    /// - **手順**:
+    ///   1. 目標 (0, 2) A、計測 (1, 0) A で `current_pi` を 2 回呼ぶ
+    /// - **期待値**:
+    ///   - 1 回目: vd = 6.0 × (−1) = −6.0 V、vq = 6.0 × 2 = 12.0 V
+    ///   - 積分項は 1 回ごとに d 軸 −0.06 V、q 軸 0.12 V（= 600 × 誤差 × 100 µs）ずつ増える
+    ///   - 2 回目: vd = −6.06 V、vq = 12.12 V
+    /// - **Verifies**: SPEC-VEC-005
+    #[test]
+    fn current_pi_adds_proportional_and_integral() {
+        let mut vec = VectorController::new(vec_cfg());
+        let reference = Dq { d: 0.0, q: 2.0 };
+        let meas = Dq { d: 1.0, q: 0.0 };
+
+        let v1 = vec.current_pi(&reference, &meas, 0.0, VEC_DT);
+        assert_near(v1.d, -6.0, 1e-5);
+        assert_near(v1.q, 12.0, 1e-5);
+        assert_near(vec.id_integral_v, -0.06, 1e-6);
+        assert_near(vec.iq_integral_v, 0.12, 1e-6);
+        assert!(!vec.voltage_limited());
+
+        let v2 = vec.current_pi(&reference, &meas, 0.0, VEC_DT);
+        assert_near(v2.d, -6.06, 1e-5);
+        assert_near(v2.q, 12.12, 1e-5);
+    }
+
+    /// UT-VEC-11 非干渉化で、回転による d 軸・q 軸の電圧の干渉と誘起電圧を打ち消す
+    ///
+    /// - **目的**: 誤差が 0 でも、回転中は L・鎖交磁束による電圧を前もって出すこと（符号の向き）を確認する。
+    /// - **技法**: 代表値（電気角速度 ω = 100π rad/s（50 Hz）、電流 (1, 2) A、誤差 0）
+    /// - **手順**:
+    ///   1. 目標 = 計測 = (1, 2) A、ω = 100π で `current_pi` を呼ぶ
+    /// - **期待値**:
+    ///   - vd = −ω × L × iq = −π V
+    ///   - vq = ω × (L × id ＋ 鎖交磁束) = 100π × 0.205 ≒ 64.40 V
+    ///   - 誤差が 0 なので、積分項は 0 のまま
+    /// - **Verifies**: SPEC-VEC-006
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn decoupling_cancels_cross_terms() {
+        let mut vec = VectorController::new(vec_cfg());
+        let i = Dq { d: 1.0, q: 2.0 };
+        let v = vec.current_pi(&i, &i, f32_of(100.0 * PI64), VEC_DT);
+        assert_near(v.d, -PI64, 1e-4);
+        assert_near(v.q, 100.0 * PI64 * 0.205, 1e-3);
+        assert_eq!(vec.id_integral_v, 0.0);
+        assert_eq!(vec.iq_integral_v, 0.0);
+    }
+
+    /// UT-VEC-12 電流のステップ応答は、行き過ぎずに目標に収束する
+    ///
+    /// - **目的**: 製品のゲインで電流制御を閉じたとき、目標の変化に速く・安定に追従し、定常の誤差が残らないことを確認する。
+    /// - **技法**: 閉ループのシミュレーション。モータの代わりに、停止中の dq 軸の回路（R = 0.5 Ω、L = 5 mH）を前進オイラー法で 100 µs ごとに積分する
+    /// - **手順**:
+    ///   1. 目標 (0, 5) A で 200 周期（20 ms）動かす
+    /// - **期待値**:
+    ///   - q 軸電流は 5 ms で 5 A の 99% 以上に達し、5.05 A を超えない
+    ///   - 20 ms で q 軸電流と 5 A の差は 0.001 A 以下、d 軸電流は 0.001 A 以下
+    /// - **Verifies**: SPEC-VEC-005
+    #[test]
+    fn current_step_response_converges() {
+        let (r, l) = (0.5_f32, 0.005_f32);
+        let mut vec = VectorController::new(vec_cfg());
+        let reference = Dq { d: 0.0, q: 5.0 };
+        let mut i = Dq::default();
+        let mut peak: f32 = 0.0;
+        for k in 1..=200 {
+            let v = vec.current_pi(&reference, &i, 0.0, VEC_DT);
+            i.d += VEC_DT * (v.d - (r * i.d)) / l;
+            i.q += VEC_DT * (v.q - (r * i.q)) / l;
+            peak = peak.max(i.q);
+            if k == 50 {
+                assert!(i.q >= 4.95, "5 ms: {}", i.q);
+            }
+        }
+        assert!(peak <= 5.05, "peak {peak}");
+        assert_near(i.q, 5.0, 1e-3);
+        assert_near(i.d, 0.0, 1e-3);
+    }
+
+    /// UT-VEC-13 電圧ベクトルの大きさは上限の円に収まり、向きは変わらない
+    ///
+    /// - **目的**: 誤差が大きいときも、インバータが出せない電圧を指令しないこと、制限で電圧の向き（電流を流す向き）が変わらないことを確認する。
+    /// - **技法**: 境界値分析（上限ちょうど付近）と網羅（誤差の向きを 10° ずつ 36 通り × 大きさ 4 通り）
+    /// - **手順**:
+    ///   1. 誤差の大きさ 10・33.3・33.4・100 A、向き 0〜350° で、それぞれ新しい制御器の `current_pi` を呼ぶ（ω = 0）
+    /// - **期待値**:
+    ///   - 電圧の大きさは 200 V × (1 ＋ 1e-6) 以下
+    ///   - 比例だけの電圧（6.0 × 誤差）が 200 V を超える組（33.4・100 A）は、大きさがちょうど 200 V（誤差 1e-3 V 以内）で、向きが比例だけの電圧と同じ（外積が大きさの 1e-5 倍以内）。`voltage_limited` = true
+    ///   - 超えない組（10・33.3 A）は制限しない（`voltage_limited` = false）
+    /// - **Verifies**: SPEC-VEC-007
+    #[test]
+    fn voltage_stays_inside_circle() {
+        for amp in [10.0_f32, 33.3, 33.4, 100.0] {
+            for deg in (0..360).step_by(10) {
+                let rad = f64::from(deg) * PI64 / 180.0;
+                let reference = Dq {
+                    d: f32_of(f64::from(amp) * rad.cos()),
+                    q: f32_of(f64::from(amp) * rad.sin()),
+                };
+                let mut vec = VectorController::new(vec_cfg());
+                let v = vec.current_pi(&reference, &Dq::default(), 0.0, VEC_DT);
+                let mag = f64::from(v.d).hypot(f64::from(v.q));
+                assert!(mag <= 200.0 * (1.0 + 1e-6), "{amp} {deg}: {mag}");
+                let over = 6.0 * f64::from(amp) > 200.0;
+                assert_eq!(vec.voltage_limited(), over, "{amp} {deg}");
+                if over {
+                    assert!((mag - 200.0).abs() <= 1e-3, "{amp} {deg}: {mag}");
+                    let cross = f64::from(v.d) * f64::from(reference.q)
+                        - f64::from(v.q) * f64::from(reference.d);
+                    assert!(cross.abs() <= 1e-5 * mag * f64::from(amp), "{amp} {deg}");
+                }
+            }
+        }
+    }
+
+    /// UT-VEC-14 電圧を制限している間は積分項を増やさず、制限が外れると積分を再開する
+    ///
+    /// - **目的**: 制限中に積分項がたまり続け（ワインドアップ）、目標を下げた後も大きな電圧が残って行き過ぎるのを防ぐことを確認する。
+    /// - **技法**: 状態の変化（制限あり → なし）
+    /// - **手順**:
+    ///   1. 目標 (0, 2) A で 1 回呼び、積分項を作る
+    ///   2. 目標 (0, 100) A で 1000 回呼ぶ（比例だけで 600 V。ずっと制限される）
+    ///   3. 目標 (0, 2) A に戻して 1 回呼ぶ
+    /// - **期待値**:
+    ///   - 手順 2: 積分項は手順 1 の値（q 軸 0.12 V）のまま。`voltage_limited` = true
+    ///   - 手順 3: 電圧は手順 1 と同じ 12.0 ＋ 0.12 V で、積分項が再び増える。`voltage_limited` = false
+    /// - **Verifies**: SPEC-VEC-008
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn integral_holds_while_limited() {
+        let mut vec = VectorController::new(vec_cfg());
+        let small = Dq { d: 0.0, q: 2.0 };
+        let big = Dq { d: 0.0, q: 100.0 };
+        let meas = Dq::default();
+
+        vec.current_pi(&small, &meas, 0.0, VEC_DT);
+        let iq_int = vec.iq_integral_v;
+        for _ in 0..1000 {
+            vec.current_pi(&big, &meas, 0.0, VEC_DT);
+        }
+        assert!(vec.voltage_limited());
+        assert_eq!(vec.iq_integral_v, iq_int);
+        assert_eq!(vec.id_integral_v, 0.0);
+
+        let v = vec.current_pi(&small, &meas, 0.0, VEC_DT);
+        assert!(!vec.voltage_limited());
+        assert_near(v.q, 12.0 + 0.12, 1e-5);
+        assert!(vec.iq_integral_v > iq_int);
+    }
+
+    /// UT-VEC-15 回転子の角度の変化から速度を求め、2π をまたいでも正しい
+    ///
+    /// - **目的**: 角度が 2π から 0 に戻る瞬間に、速度が大きく跳ねないこと（符号と大きさ）と、角度が分からないときに大きな速度を出さないことを確認する。
+    /// - **技法**: 代表値と境界値分析（2π をまたぐ・逆転・最初の呼び出し）、無効な入力クラス（NaN）
+    /// - **手順**:
+    ///   1. 機械角 6.265 rad で呼ぶ（最初の呼び出し）
+    ///   2. 機械角を 0.01 rad ずつ増やして 2 回呼ぶ（2 回目は 2π をまたいで 0.0018 rad 付近）
+    ///   3. 機械角を 0.005 rad 減らして呼ぶ（逆転）
+    ///   4. 機械角 NaN で呼び、続けて 0.003 rad で呼ぶ
+    /// - **期待値**:
+    ///   - 手順 1: 0 Hz（前の角度がない）
+    ///   - 手順 2: どちらも 極対数 2 × 0.01 rad ÷ (2π × 100 µs) ≒ 31.83 Hz（誤差 0.05 Hz 以内）
+    ///   - 手順 3: ≒ −15.92 Hz（誤差 0.05 Hz 以内）。`speed_hz()` にも記録される
+    ///   - 手順 4: どちらも 0 Hz（前の角度が NaN）
+    /// - **Verifies**: SPEC-VEC-011
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn speed_from_angle_handles_wrap() {
+        let mut vec = VectorController::new(vec_cfg());
+        let expected = 2.0 * 0.01 / (2.0 * PI64 * 1e-4);
+        assert_eq!(vec.update_speed(6.265, VEC_DT), 0.0);
+        assert_near(vec.update_speed(6.275, VEC_DT), expected, 0.05);
+        let wrapped = 6.285 - f32_of(2.0 * PI64);
+        assert_near(vec.update_speed(wrapped, VEC_DT), expected, 0.05);
+        assert_near(
+            vec.update_speed(wrapped - 0.005, VEC_DT),
+            -expected / 2.0,
+            0.05,
+        );
+        assert_near(vec.speed_hz(), -expected / 2.0, 0.05);
+
+        assert_eq!(vec.update_speed(f32::NAN, VEC_DT), 0.0);
+        assert_eq!(vec.update_speed(0.003, VEC_DT), 0.0);
+    }
+
+    /// UT-VEC-16 速度制御は q 軸電流の目標を上限で制限し、制限中は積分しない
+    ///
+    /// - **目的**: 速度の誤差が大きい加速中に、過電流しきい値より小さい上限 10 A を超える電流を求めないこと、制限中に積分項がたまらないことを確認する。
+    /// - **技法**: 同値分割（制限なし / 正の上限 / 負の上限）
+    /// - **手順**:
+    ///   1. 目標 15 Hz・計測 10 Hz（誤差 5 Hz）で 1 回呼ぶ
+    ///   2. 誤差 +100 Hz で呼ぶ
+    ///   3. 誤差 −100 Hz で呼ぶ
+    /// - **期待値**:
+    ///   - 手順 1: 0.8 × 5 = 4 A、積分項 = 5 × 5 × 100 µs = 0.0025 A
+    ///   - 手順 2: 10 A、手順 3: −10 A。どちらも積分項は 0.0025 A のまま
+    /// - **Verifies**: SPEC-VEC-013
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn speed_pi_limits_current() {
+        let mut vec = VectorController::new(vec_cfg());
+        assert_near(vec.speed_pi(15.0, 10.0, VEC_DT), 4.0, 1e-6);
+        assert_near(vec.speed_integral_a, 0.0025, 1e-8);
+        assert_eq!(vec.speed_pi(100.0, 0.0, VEC_DT), 10.0);
+        assert_eq!(vec.speed_pi(-100.0, 0.0, VEC_DT), -10.0);
+        assert_near(vec.speed_integral_a, 0.0025, 1e-8);
     }
 }

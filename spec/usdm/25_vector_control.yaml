@@ -17,13 +17,13 @@ parameters:
     unit: V
     text: 出力電圧ベクトルの大きさの上限（相電圧の振幅。V/f の max_voltage_v と同じ値）
   - name: current_kp
-    value: 6.28
+    value: 6.0
     unit: V/A
-    text: 電流制御の比例ゲイン（応答の帯域 200 Hz × インダクタンス 5 mH）
+    text: 電流制御の比例ゲイン（= 応答の角周波数 1200 rad/s（約 190 Hz）× インダクタンス 5 mH）
   - name: current_ki
-    value: 628.0
+    value: 600.0
     unit: V/(A·s)
-    text: 電流制御の積分ゲイン（応答の帯域 200 Hz × 巻線抵抗 0.5 Ω）
+    text: 電流制御の積分ゲイン（= 応答の角周波数 1200 rad/s × 巻線抵抗 0.5 Ω。比例と合わせてモータの時定数を打ち消す）
   - name: speed_kp
     value: 0.8
     unit: A/Hz
@@ -87,7 +87,7 @@ requirements:
   - id: REQ-VEC-02
     text: d 軸・q 軸の電流を、それぞれの目標に追従させること
     reason: q 軸電流はトルクに比例するので、電流を制御すれば、負荷が変わっても必要なトルクをすぐに出せるため
-    status: planned
+    status: implemented
     since: 0.9.0
     specs:
       - id: SPEC-VEC-005
@@ -105,15 +105,11 @@ requirements:
         params: [vec_max_voltage_v]
       - id: SPEC-VEC-008
         text: 電圧ベクトルを制限した周期は、d 軸・q 軸とも積分項を更新しない（積分の蓄積で応答が遅れるのを防ぐ）
-      - id: SPEC-VEC-009
-        text: d 軸電流の目標は 0 A とする
-      - id: SPEC-VEC-010
-        text: RUN 中は、制御周期ごとに三相の電流と回転子の角度を計測し、算出した電圧を三相の電圧指令として PWM へ指令する
 
   - id: REQ-VEC-03
     text: 回転速度を運転指令の周波数に追従させること
     reason: 負荷が変わっても速度を保てることが、V/f 制御に対するベクトル制御の利点であるため
-    status: planned
+    status: implemented
     since: 0.9.0
     specs:
       - id: SPEC-VEC-011
@@ -121,22 +117,29 @@ requirements:
           回転子の角度の変化 ÷ 制御周期 から回転速度を求め、電気角の周波数 [Hz] で表す。
           角度が 2π から 0 に戻るときも、変化を −π〜π の範囲で扱って正しく求める
         params: [pmsm_pole_pairs]
-      - id: SPEC-VEC-012
-        text: 速度の目標は、運転指令の周波数へ V/f 制御と同じランプで加減速させる（SPEC-VF-005〜008）
       - id: SPEC-VEC-013
         text: >-
           q 軸電流の目標 = speed_kp × 速度の誤差 + 積分項 とし、積分項に speed_ki × 誤差 × 制御周期 を足す。
           目標は ±iq_max_a に制限し、制限した周期は積分項を更新しない
         params: [speed_kp, speed_ki, iq_max_a]
-      - id: SPEC-VEC-014
-        text: 停止指令で速度の目標が 0 Hz に達したら、V/f 制御と同じく STOP に遷移してゲートを遮断する（SPEC-CMD-006）
 
   - id: REQ-VEC-04
     text: 制御方式を V/f 制御とベクトル制御から選べ、保護と状態遷移は同じものを使うこと
     reason: 方式ごとに保護を作り直すと、確かめ済みの安全機能に漏れが出るため
+    description: >-
+      app 層が、計測・座標変換・速度制御・電流制御（REQ-VEC-01〜03）を制御周期ごとにつなぎ、
+      運転指令・停止・保護は V/f 制御と同じ状態遷移で扱う。
     status: planned
     since: 0.9.0
     specs:
+      - id: SPEC-VEC-009
+        text: d 軸電流の目標は 0 A とする
+      - id: SPEC-VEC-010
+        text: RUN 中は、制御周期ごとに三相の電流と回転子の角度を計測し、算出した電圧を三相の電圧指令として PWM へ指令する
+      - id: SPEC-VEC-012
+        text: 速度の目標は、運転指令の周波数へ V/f 制御と同じランプで加減速させる（SPEC-VF-005〜008）
+      - id: SPEC-VEC-014
+        text: 停止指令で速度の目標が 0 Hz に達したら、V/f 制御と同じく STOP に遷移してゲートを遮断する（SPEC-CMD-006）
       - id: SPEC-VEC-015
         text: シミュレータの起動オプション --control vf|vector で制御方式を選ぶ。既定は vf とし、vf の出力は今までと同じにする
       - id: SPEC-VEC-016

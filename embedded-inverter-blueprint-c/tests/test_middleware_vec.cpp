@@ -1,14 +1,16 @@
 /**
  * @file test_middleware_vec.cpp
- * @brief ミドルウェア層（control_vec）の単体テスト（UT-VEC-01〜08）
+ * @brief ミドルウェア層（control_vec）の単体テスト（UT-VEC-01〜16）
  *
  * @par テスト対象
- * control_vec.h の数学関数（vec_sincos・vec_magnitude）と座標変換（Clarke / Park と逆変換）。
+ * control_vec.h の数学関数（vec_sincos・vec_magnitude）、座標変換（Clarke / Park と逆変換）、
+ * 電流制御（vec_current_pi）・速度の算出（vec_update_speed）・速度制御（vec_speed_pi）。
  * 他層に依存しない純粋ロジックのため、テストダブルは使わない。
  *
  * @par 共通の前提条件
  * - 期待値は標準ライブラリの倍精度の関数（std::sin など）で計算する
  * - 座標変換の比較は、許容誤差 kTol = 1e-5（単精度の計算と正弦・余弦の誤差を含めた幅）
+ * - 制御のパラメータは DefaultVecConfig()（製品と同じ値。spec/usdm/25_vector_control.yaml）、制御周期 kVecDt = 100 µs
  *
  * @par テスト技法
  * 代表値（よく知られた角度）と、往復変換で元に戻るかを確かめる性質のテスト。
@@ -289,6 +291,322 @@ TEST(VecTransformTest, RoundTripRestoresOriginal)
             EXPECT_NEAR(out.w, in.w, scale * kTol) << theta;
         }
     }
+}
+
+// ---- 電流制御・速度制御 ----
+
+/** @brief ベクトル制御の制御周期 [s] */
+constexpr float kVecDt = 1e-4f;
+
+/**
+ * @brief 標準パラメータ（製品と同じ値）を返す
+ * @return 電流 PI 6.0 V/A・600 V/(A·s)、速度 PI 0.8 A/Hz・5 A/(Hz·s)、iq 上限 10 A、電圧上限 200 V、
+ *         L = 5 mH、鎖交磁束 0.2 Wb、極対数 2
+ */
+VecConfig DefaultVecConfig()
+{
+    VecConfig cfg{};
+    cfg.current_kp = 6.0f;
+    cfg.current_ki = 600.0f;
+    cfg.speed_kp = 0.8f;
+    cfg.speed_ki = 5.0f;
+    cfg.iq_max_a = 10.0f;
+    cfg.max_voltage_v = 200.0f;
+    cfg.l_h = 0.005f;
+    cfg.flux_wb = 0.2f;
+    cfg.pole_pairs = 2.0f;
+    return cfg;
+}
+
+/**
+ * @brief 電流制御・速度制御のテストフィクスチャ
+ *
+ * 各テストの前に、標準パラメータで初期化した新しい VecController を用意する。
+ */
+class VecControlTest : public ::testing::Test {
+protected:
+    /** @brief vec_ を標準パラメータで初期化する */
+    void SetUp() override
+    {
+        const VecConfig cfg = DefaultVecConfig();
+        vec_init(&vec_, &cfg);
+    }
+    VecController vec_{}; ///< テスト対象のベクトル制御器
+};
+
+/**
+ * @test UT-VEC-09 初期化とリセットで積分項・速度・前の角度が消え、パラメータは残る
+ * @par 目的
+ * 異常停止の後に、前の運転の積分項が残って急な電圧を出さないことを確認する。
+ * @verifies SPEC-VEC-005
+ * @par 技法
+ * 初期状態の確認と正常系
+ * @pre vec_init 直後（SetUp）
+ * @par 手順
+ * -# 初期状態を確かめる
+ * -# 電流制御（電圧を制限する大きさ）・速度の算出・速度制御を呼んでから、vec_reset を呼ぶ
+ * @par 期待値
+ * - 手順 1・2: 積分項 = 0、速度 = 0、前の角度なし、電圧の制限の記録なし
+ * - 手順 2: パラメータ（current_kp = 6.0）は残る
+ */
+TEST_F(VecControlTest, InitAndResetClearState)
+{
+    EXPECT_EQ(vec_.id_integral_v, 0.0f);
+    EXPECT_EQ(vec_.iq_integral_v, 0.0f);
+    EXPECT_EQ(vec_.speed_integral_a, 0.0f);
+    EXPECT_EQ(vec_.speed_hz, 0.0f);
+    EXPECT_FALSE(vec_.has_prev_angle);
+    EXPECT_FALSE(vec_.voltage_limited);
+
+    const VecDq small{1.0f, 2.0f};
+    const VecDq big{0.0f, 100.0f};
+    const VecDq meas{0.0f, 0.0f};
+    (void)vec_current_pi(&vec_, &small, &meas, 0.0f, kVecDt);
+    (void)vec_current_pi(&vec_, &big, &meas, 0.0f, kVecDt);
+    (void)vec_update_speed(&vec_, 1.0f, kVecDt);
+    (void)vec_update_speed(&vec_, 1.1f, kVecDt);
+    (void)vec_speed_pi(&vec_, 10.0f, 0.0f, kVecDt);
+    ASSERT_TRUE(vec_.voltage_limited);
+    vec_reset(&vec_);
+
+    EXPECT_EQ(vec_.id_integral_v, 0.0f);
+    EXPECT_EQ(vec_.iq_integral_v, 0.0f);
+    EXPECT_EQ(vec_.speed_integral_a, 0.0f);
+    EXPECT_EQ(vec_.speed_hz, 0.0f);
+    EXPECT_FALSE(vec_.has_prev_angle);
+    EXPECT_FALSE(vec_.voltage_limited);
+    EXPECT_FLOAT_EQ(vec_.cfg.current_kp, 6.0f);
+}
+
+/**
+ * @test UT-VEC-10 電流制御は 比例 ＋ 積分 で電圧を出し、出した後に積分項を足す
+ * @par 目的
+ * PI の式と、積分項を足す順序（今の周期の電圧には前の周期までの積分項を使う）を確認する。
+ * @verifies SPEC-VEC-005
+ * @par 技法
+ * 代表値（停止中 ω = 0 で、q 軸の誤差 2 A、d 軸の誤差 −1 A）
+ * @par 手順
+ * -# 目標 (0, 2) A、計測 (1, 0) A で vec_current_pi を 2 回呼ぶ
+ * @par 期待値
+ * - 1 回目: vd = 6.0 × (−1) = −6.0 V、vq = 6.0 × 2 = 12.0 V
+ * - 積分項は 1 回ごとに d 軸 −0.06 V、q 軸 0.12 V（= 600 × 誤差 × 100 µs）ずつ増える
+ * - 2 回目: vd = −6.06 V、vq = 12.12 V
+ */
+TEST_F(VecControlTest, CurrentPiAddsProportionalAndIntegral)
+{
+    const VecDq ref{0.0f, 2.0f};
+    const VecDq meas{1.0f, 0.0f};
+
+    const VecDq v1 = vec_current_pi(&vec_, &ref, &meas, 0.0f, kVecDt);
+    EXPECT_NEAR(v1.d, -6.0, 1e-5);
+    EXPECT_NEAR(v1.q, 12.0, 1e-5);
+    EXPECT_NEAR(vec_.id_integral_v, -0.06, 1e-6);
+    EXPECT_NEAR(vec_.iq_integral_v, 0.12, 1e-6);
+    EXPECT_FALSE(vec_.voltage_limited);
+
+    const VecDq v2 = vec_current_pi(&vec_, &ref, &meas, 0.0f, kVecDt);
+    EXPECT_NEAR(v2.d, -6.06, 1e-5);
+    EXPECT_NEAR(v2.q, 12.12, 1e-5);
+}
+
+/**
+ * @test UT-VEC-11 非干渉化で、回転による d 軸・q 軸の電圧の干渉と誘起電圧を打ち消す
+ * @par 目的
+ * 誤差が 0 でも、回転中は L・鎖交磁束による電圧を前もって出すこと（符号の向き）を確認する。
+ * @verifies SPEC-VEC-006
+ * @par 技法
+ * 代表値（電気角速度 ω = 100π rad/s（50 Hz）、電流 (1, 2) A、誤差 0）
+ * @par 手順
+ * -# 目標 = 計測 = (1, 2) A、ω = 100π で vec_current_pi を呼ぶ
+ * @par 期待値
+ * - vd = −ω × L × iq = −π V
+ * - vq = ω × (L × id ＋ 鎖交磁束) = 100π × 0.205 ≒ 64.40 V
+ * - 誤差が 0 なので、積分項は 0 のまま
+ */
+TEST_F(VecControlTest, DecouplingCancelsCrossTerms)
+{
+    const VecDq i{1.0f, 2.0f};
+    const float omega = static_cast<float>(100.0 * kPi);
+
+    const VecDq v = vec_current_pi(&vec_, &i, &i, omega, kVecDt);
+    EXPECT_NEAR(v.d, -kPi, 1e-4);
+    EXPECT_NEAR(v.q, 100.0 * kPi * 0.205, 1e-3);
+    EXPECT_EQ(vec_.id_integral_v, 0.0f);
+    EXPECT_EQ(vec_.iq_integral_v, 0.0f);
+}
+
+/**
+ * @test UT-VEC-12 電流のステップ応答は、行き過ぎずに目標に収束する
+ * @par 目的
+ * 製品のゲインで電流制御を閉じたとき、目標の変化に速く・安定に追従し、定常の誤差が残らないことを確認する。
+ * @verifies SPEC-VEC-005
+ * @par 技法
+ * 閉ループのシミュレーション。モータの代わりに、停止中の dq 軸の回路（R = 0.5 Ω、L = 5 mH）を
+ * 前進オイラー法で 100 µs ごとに積分する
+ * @par 手順
+ * -# 目標 (0, 5) A で 200 周期（20 ms）動かす
+ * @par 期待値
+ * - q 軸電流は 5 ms で 5 A の 99% 以上に達し、5.05 A を超えない
+ * - 20 ms で q 軸電流と 5 A の差は 0.001 A 以下、d 軸電流は 0.001 A 以下
+ */
+TEST_F(VecControlTest, CurrentStepResponseConverges)
+{
+    const float r = 0.5f;
+    const float l = 0.005f;
+    const VecDq ref{0.0f, 5.0f};
+    VecDq i{0.0f, 0.0f};
+    float peak = 0.0f;
+
+    for (int k = 1; k <= 200; ++k) {
+        const VecDq v = vec_current_pi(&vec_, &ref, &i, 0.0f, kVecDt);
+        i.d += kVecDt * (v.d - (r * i.d)) / l;
+        i.q += kVecDt * (v.q - (r * i.q)) / l;
+        peak = std::fmax(peak, i.q);
+        if (k == 50) {
+            EXPECT_GE(i.q, 4.95f);
+        }
+    }
+    EXPECT_LE(peak, 5.05f);
+    EXPECT_NEAR(i.q, 5.0, 1e-3);
+    EXPECT_NEAR(i.d, 0.0, 1e-3);
+}
+
+/**
+ * @test UT-VEC-13 電圧ベクトルの大きさは上限の円に収まり、向きは変わらない
+ * @par 目的
+ * 誤差が大きいときも、インバータが出せない電圧を指令しないこと、制限で電圧の向き（電流を流す向き）が変わらないことを確認する。
+ * @verifies SPEC-VEC-007
+ * @par 技法
+ * 境界値分析（上限ちょうど付近）と網羅（誤差の向きを 10° ずつ 36 通り × 大きさ 4 通り）
+ * @par 手順
+ * -# 誤差の大きさ 10・33.3・33.4・100 A、向き 0〜350° で、それぞれ新しい制御器の vec_current_pi を呼ぶ（ω = 0）
+ * @par 期待値
+ * - 電圧の大きさは 200 V × (1 ＋ 1e-6) 以下
+ * - 比例だけの電圧（6.0 × 誤差）が 200 V を超える組（33.4・100 A）は、大きさがちょうど 200 V（誤差 1e-3 V 以内）で、
+ *   向きが比例だけの電圧と同じ（外積が大きさの 1e-5 倍以内）。voltage_limited = true
+ * - 超えない組（10・33.3 A）は制限しない（voltage_limited = false）
+ */
+TEST_F(VecControlTest, VoltageStaysInsideCircle)
+{
+    const VecConfig cfg = DefaultVecConfig();
+    for (const float amp : {10.0f, 33.3f, 33.4f, 100.0f}) {
+        for (int deg = 0; deg < 360; deg += 10) {
+            const double rad = deg * kPi / 180.0;
+            const VecDq ref{static_cast<float>(amp * std::cos(rad)),
+                            static_cast<float>(amp * std::sin(rad))};
+            const VecDq meas{0.0f, 0.0f};
+            VecController vec{};
+            vec_init(&vec, &cfg);
+
+            const VecDq v = vec_current_pi(&vec, &ref, &meas, 0.0f, kVecDt);
+            const double mag = std::hypot(v.d, v.q);
+            EXPECT_LE(mag, 200.0 * (1.0 + 1e-6)) << amp << " " << deg;
+            const bool over = (6.0 * amp) > 200.0;
+            EXPECT_EQ(vec.voltage_limited, over) << amp << " " << deg;
+            if (over) {
+                EXPECT_NEAR(mag, 200.0, 1e-3);
+                const double cross =
+                    (static_cast<double>(v.d) * ref.q) - (static_cast<double>(v.q) * ref.d);
+                EXPECT_LE(std::fabs(cross), 1e-5 * mag * amp) << amp << " " << deg;
+            }
+        }
+    }
+}
+
+/**
+ * @test UT-VEC-14 電圧を制限している間は積分項を増やさず、制限が外れると積分を再開する
+ * @par 目的
+ * 制限中に積分項がたまり続け（ワインドアップ）、目標を下げた後も大きな電圧が残って行き過ぎるのを防ぐことを確認する。
+ * @verifies SPEC-VEC-008
+ * @par 技法
+ * 状態の変化（制限あり → なし）
+ * @par 手順
+ * -# 目標 (0, 2) A で 1 回呼び、積分項を作る
+ * -# 目標 (0, 100) A で 1000 回呼ぶ（比例だけで 600 V。ずっと制限される）
+ * -# 目標 (0, 2) A に戻して 1 回呼ぶ
+ * @par 期待値
+ * - 手順 2: 積分項は手順 1 の値（q 軸 0.12 V）のまま。voltage_limited = true
+ * - 手順 3: 電圧は手順 1 と同じ 12.0 ＋ 0.12 V で、積分項が再び増える。voltage_limited = false
+ */
+TEST_F(VecControlTest, IntegralHoldsWhileLimited)
+{
+    const VecDq small{0.0f, 2.0f};
+    const VecDq big{0.0f, 100.0f};
+    const VecDq meas{0.0f, 0.0f};
+
+    (void)vec_current_pi(&vec_, &small, &meas, 0.0f, kVecDt);
+    const float iq_int = vec_.iq_integral_v;
+    for (int k = 0; k < 1000; ++k) {
+        (void)vec_current_pi(&vec_, &big, &meas, 0.0f, kVecDt);
+    }
+    EXPECT_TRUE(vec_.voltage_limited);
+    EXPECT_EQ(vec_.iq_integral_v, iq_int);
+    EXPECT_EQ(vec_.id_integral_v, 0.0f);
+
+    const VecDq v = vec_current_pi(&vec_, &small, &meas, 0.0f, kVecDt);
+    EXPECT_FALSE(vec_.voltage_limited);
+    EXPECT_NEAR(v.q, 12.0 + 0.12, 1e-5);
+    EXPECT_GT(vec_.iq_integral_v, iq_int);
+}
+
+/**
+ * @test UT-VEC-15 回転子の角度の変化から速度を求め、2π をまたいでも正しい
+ * @par 目的
+ * 角度が 2π から 0 に戻る瞬間に、速度が大きく跳ねないこと（符号と大きさ）と、角度が分からないときに
+ * 大きな速度を出さないことを確認する。
+ * @verifies SPEC-VEC-011
+ * @par 技法
+ * 代表値と境界値分析（2π をまたぐ・逆転・最初の呼び出し）、無効な入力クラス（NaN）
+ * @par 手順
+ * -# 機械角 6.265 rad で呼ぶ（最初の呼び出し）
+ * -# 機械角を 0.01 rad ずつ増やして 2 回呼ぶ（2 回目は 2π をまたいで 0.0018 rad 付近）
+ * -# 機械角を 0.005 rad 減らして呼ぶ（逆転）
+ * -# 機械角 NaN で呼び、続けて 0.003 rad で呼ぶ
+ * @par 期待値
+ * - 手順 1: 0 Hz（前の角度がない）
+ * - 手順 2: どちらも 極対数 2 × 0.01 rad ÷ (2π × 100 µs) ≒ 31.83 Hz（誤差 0.05 Hz 以内）
+ * - 手順 3: ≒ −15.92 Hz（誤差 0.05 Hz 以内）。speed_hz にも記録される
+ * - 手順 4: どちらも 0 Hz（前の角度が NaN）
+ */
+TEST_F(VecControlTest, SpeedFromAngleHandlesWrap)
+{
+    const float two_pi = static_cast<float>(2.0 * kPi);
+    const double expected = 2.0 * 0.01 / (2.0 * kPi * 1e-4);
+
+    EXPECT_EQ(vec_update_speed(&vec_, 6.265f, kVecDt), 0.0f);
+    EXPECT_NEAR(vec_update_speed(&vec_, 6.275f, kVecDt), expected, 0.05);
+    const float wrapped = 6.285f - two_pi;
+    EXPECT_NEAR(vec_update_speed(&vec_, wrapped, kVecDt), expected, 0.05);
+    EXPECT_NEAR(vec_update_speed(&vec_, wrapped - 0.005f, kVecDt), -expected / 2.0, 0.05);
+    EXPECT_NEAR(vec_.speed_hz, -expected / 2.0, 0.05);
+
+    EXPECT_EQ(vec_update_speed(&vec_, std::numeric_limits<float>::quiet_NaN(), kVecDt), 0.0f);
+    EXPECT_EQ(vec_update_speed(&vec_, 0.003f, kVecDt), 0.0f);
+}
+
+/**
+ * @test UT-VEC-16 速度制御は q 軸電流の目標を上限で制限し、制限中は積分しない
+ * @par 目的
+ * 速度の誤差が大きい加速中に、過電流しきい値より小さい上限 10 A を超える電流を求めないこと、
+ * 制限中に積分項がたまらないことを確認する。
+ * @verifies SPEC-VEC-013
+ * @par 技法
+ * 同値分割（制限なし / 正の上限 / 負の上限）
+ * @par 手順
+ * -# 目標 15 Hz・計測 10 Hz（誤差 5 Hz）で 1 回呼ぶ
+ * -# 誤差 +100 Hz で呼ぶ
+ * -# 誤差 −100 Hz で呼ぶ
+ * @par 期待値
+ * - 手順 1: 0.8 × 5 = 4 A、積分項 = 5 × 5 × 100 µs = 0.0025 A
+ * - 手順 2: 10 A、手順 3: −10 A。どちらも積分項は 0.0025 A のまま
+ */
+TEST_F(VecControlTest, SpeedPiLimitsCurrent)
+{
+    EXPECT_NEAR(vec_speed_pi(&vec_, 15.0f, 10.0f, kVecDt), 4.0, 1e-6);
+    EXPECT_NEAR(vec_.speed_integral_a, 0.0025, 1e-8);
+    EXPECT_EQ(vec_speed_pi(&vec_, 100.0f, 0.0f, kVecDt), 10.0f);
+    EXPECT_EQ(vec_speed_pi(&vec_, -100.0f, 0.0f, kVecDt), -10.0f);
+    EXPECT_NEAR(vec_.speed_integral_a, 0.0025, 1e-8);
 }
 
 }  // namespace
