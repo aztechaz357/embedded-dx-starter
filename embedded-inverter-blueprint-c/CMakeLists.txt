@@ -70,7 +70,8 @@ target_include_directories(layer_hal INTERFACE
 
 # ---- [ミドルウェア層] 他層に一切依存しない純粋ロジック ----------------------
 add_library(layer_middleware STATIC
-    layers/02_middleware/src/control_vf.c)
+    layers/02_middleware/src/control_vf.c
+    layers/02_middleware/src/control_vec.c)
 target_include_directories(layer_middleware PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/layers/02_middleware/include)
 target_compile_options(layer_middleware PRIVATE ${LAYER_WARNINGS})
@@ -199,6 +200,9 @@ if(BUILD_TESTING)
     add_executable(test_middleware_vf tests/test_middleware_vf.cpp)
     target_link_libraries(test_middleware_vf PRIVATE layer_middleware GTest::gtest_main)
     gtest_discover_tests(test_middleware_vf DISCOVERY_MODE PRE_TEST)
+    add_executable(test_middleware_vec tests/test_middleware_vec.cpp)
+    target_link_libraries(test_middleware_vec PRIVATE layer_middleware GTest::gtest_main)
+    gtest_discover_tests(test_middleware_vec DISCOVERY_MODE PRE_TEST)
 
     # App 層のテストは Fake HAL を注入（driver はリンクしない）
     add_executable(test_app_state tests/test_app_state.cpp)

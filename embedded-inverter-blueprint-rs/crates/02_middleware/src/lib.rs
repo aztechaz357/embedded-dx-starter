@@ -1,10 +1,12 @@
-//! # inv_middleware — \[ミドルウェア層\] V/f 一定制御・加減速ランプ・過電流保護
+//! # inv_middleware — \[ミドルウェア層\] V/f 一定制御・加減速ランプ・過電流保護・ベクトル制御（[`vector`]）
 //!
 //! 他層に一切依存しない純粋ロジック（`#![no_std]`・外部依存ゼロ）。
 //! 浮動小数点の絶対値も `core` の範囲で自前実装している（`f64::abs` は `std` 側のため）。
 //!
 //! Trace: SPEC-ARCH-003（`no_std`）
 #![cfg_attr(not(test), no_std)]
+
+pub mod vector;
 
 /// V/f 制御パラメータ
 #[derive(Debug, Clone, Copy, PartialEq)]
