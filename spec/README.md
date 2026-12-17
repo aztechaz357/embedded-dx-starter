@@ -107,7 +107,7 @@ spec/
        name: ベクトル制御
    ```
 
-2. `usdm/_template.yaml` を `usdm/60_vector_control.yaml` にコピーし、`group: VEC`、`control_modes: [vector]` にする。
+2. `usdm/_template.yaml` を `usdm/25_vector_control.yaml` にコピーし、`group: VEC`、`control_modes: [vector]` にする。
    電流制御・座標変換・速度推定などを要求と仕様に分けて書く。
    まだ実装していない要求は `status: planned` にする。計画中の仕様はトレース漏れとして扱わず、要求仕様書に 📝 で表示する。
 3. 方式に依存しない要求（運転指令・保護など）は既存の共通グループに残す。

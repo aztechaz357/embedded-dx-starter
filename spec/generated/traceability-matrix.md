@@ -16,7 +16,7 @@
 | Rust 版 | 65 | 58 / 58 | 65 / 65 | ✅ 0 |
 | 波形表示ツール（Python） | 14 | 12 / 12 | 14 / 14 | ✅ 0 |
 
-計画中（未実装）の仕様: 0 件。
+計画中（未実装）の仕様: 22 件。
 
 ## 2. 縦のトレース（要求 → 仕様 → 実装 → 検証）
 
@@ -49,6 +49,33 @@
 | REQ-VF-02 | **SPEC-VF-006** 出力周波数が目標より高いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ減らす | [vf_ramp_step](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | [UT-MW-05](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | [ControlVf::ramp_step](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs) | [UT-MW-06](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-PBT-02](../../embedded-inverter-blueprint-rs/crates/02_middleware/tests/properties.rs) | 対象外 | 対象外 | ✅ |
 | REQ-VF-02 | **SPEC-VF-007** 加減速の結果が目標を行き過ぎる場合は、出力周波数を目標周波数に一致させる | [vf_ramp_step](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | [UT-MW-03](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp)<br>[UT-MW-04](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp)<br>[UT-MW-06](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp)<br>[ST-03](../../embedded-inverter-blueprint-c/tests/test_sim_scenario.cpp) | [ControlVf::ramp_step](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs) | [UT-MW-04](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-MW-05](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-MW-07](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-PBT-01](../../embedded-inverter-blueprint-rs/crates/02_middleware/tests/properties.rs)<br>[UT-PBT-03](../../embedded-inverter-blueprint-rs/crates/02_middleware/tests/properties.rs)<br>[ST-03](../../embedded-inverter-blueprint-rs/crates/app_main/tests/scenario.rs) | 対象外 | 対象外 | ✅ |
 | REQ-VF-02 | **SPEC-VF-008** 出力周波数が目標と一致しているときは出力周波数を変えない | [vf_ramp_step](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | [UT-MW-07](../../embedded-inverter-blueprint-c/tests/test_middleware_vf.cpp) | [ControlVf::ramp_step](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs) | [UT-MW-08](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-PBT-01](../../embedded-inverter-blueprint-rs/crates/02_middleware/tests/properties.rs)<br>[UT-PBT-03](../../embedded-inverter-blueprint-rs/crates/02_middleware/tests/properties.rs) | 対象外 | 対象外 | ✅ |
+
+### VEC — ベクトル制御
+
+| 要求 | 仕様 | C 言語版 実装 | C 言語版 検証 | Rust 版 実装 | Rust 版 検証 | 波形表示ツール（Python） 実装 | 波形表示ツール（Python） 検証 | 判定 |
+|---|---|---|---|---|---|---|---|---|
+| REQ-VEC-01 | **SPEC-VEC-001** 三相の量 (u, v, w) を α = (2u − v − w) / 3、β = (v − w) / √3 で静止座標の αβ 軸の量に変換する（Clarke 変換） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-01 | **SPEC-VEC-002** αβ 軸の量を d = α cos θ + β sin θ、q = −α sin θ + β cos θ で dq 軸の量に変換する（Park 変換） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-01 | **SPEC-VEC-003** dq 軸の量を Park 変換の逆で αβ 軸に、αβ 軸の量を u = α、v = −α/2 + (√3/2)β、w = −α/2 − (√3/2)β で三相に戻す | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-01 | **SPEC-VEC-004** 正弦・余弦・平方根は、標準ライブラリを使わずに計算する（SPEC-ARCH-003）。 正弦・余弦の誤差は、どの角度でも 1e-5 以下とする | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-02 | **SPEC-VEC-005** 制御周期ごとに、d 軸・q 軸それぞれで、電圧 = current_kp × 誤差 + 積分項 を計算し、 積分項に current_ki × 誤差 × 制御周期 を足す（誤差 = 目標 − 計測した電流） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-02 | **SPEC-VEC-006** d 軸と q 軸の干渉を打ち消すため、d 軸の電圧から ω × L × q 軸電流 を引き、 q 軸の電圧に ω × (L × d 軸電流 + 鎖交磁束) を足す（ω は電気角速度） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-02 | **SPEC-VEC-007** 電圧ベクトルの大きさが vec_max_voltage_v を超えるときは、向きを保ったまま大きさを vec_max_voltage_v にする | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-02 | **SPEC-VEC-008** 電圧ベクトルを制限した周期は、d 軸・q 軸とも積分項を更新しない（積分の蓄積で応答が遅れるのを防ぐ） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-02 | **SPEC-VEC-009** d 軸電流の目標は 0 A とする | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-02 | **SPEC-VEC-010** RUN 中は、制御周期ごとに三相の電流と回転子の角度を計測し、算出した電圧を三相の電圧指令として PWM へ指令する | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-03 | **SPEC-VEC-011** 回転子の角度の変化 ÷ 制御周期 から回転速度を求め、電気角の周波数 [Hz] で表す。 角度が 2π から 0 に戻るときも、変化を −π〜π の範囲で扱って正しく求める | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-03 | **SPEC-VEC-012** 速度の目標は、運転指令の周波数へ V/f 制御と同じランプで加減速させる（SPEC-VF-005〜008） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-03 | **SPEC-VEC-013** q 軸電流の目標 = speed_kp × 速度の誤差 + 積分項 とし、積分項に speed_ki × 誤差 × 制御周期 を足す。 目標は ±iq_max_a に制限し、制限した周期は積分項を更新しない | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-03 | **SPEC-VEC-014** 停止指令で速度の目標が 0 Hz に達したら、V/f 制御と同じく STOP に遷移してゲートを遮断する（SPEC-CMD-006） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-04 | **SPEC-VEC-015** シミュレータの起動オプション --control vf\|vector で制御方式を選ぶ。既定は vf とし、vf の出力は今までと同じにする | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-04 | **SPEC-VEC-016** ベクトル制御では、三相の電流のうち絶対値が最大のものを過電流の判定（SPEC-PROT-002・SPEC-PROT-010）に使う | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-04 | **SPEC-VEC-017** ベクトル制御では vec_control_period_s の周期で計算し、CSV は 0.01 s ごとに 1 行出す。 列は SPEC-SIM-003 の 5 列に speed_hz,id_a,iq_a を加え、voltage_v と current_a には電圧・電流ベクトルの大きさを出す | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-05 | **SPEC-VEC-018** 仮想 PMSM は dq 軸の電圧方程式と運動方程式を前進オイラー法で vec_control_period_s ごとに積分する。 三相の電圧指令を受け取り、三相の電流と機械角を返す | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-05 | **SPEC-VEC-019** ゲート遮断中は電流を 0 A とし、モータは摩擦と負荷で減速する（還流ダイオードを通る電流は扱わない） | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-05 | **SPEC-VEC-020** シミュレータの指令 torque <N·m> で負荷トルクを変える。負荷トルクは正の向きに回っている間だけ働く | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-05 | **SPEC-VEC-021** 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる | ❌ | ❌ | ❌ | ❌ | 対象外 | 対象外 | 📝 |
+| REQ-VEC-05 | **SPEC-VEC-022** ベクトル制御の標準シナリオでも、C 版と Rust 版の CSV がバイト単位で一致する（SPEC-SIM-004） | — | テスト | — | ❌ | 対象外 | 対象外 | 📝 |
 
 ### PROT — 保護
 
@@ -178,6 +205,28 @@
 | SPEC-VF-006 |  | ●1 |  |  |  |  |  | ○1 |
 | SPEC-VF-007 |  | ●1 |  |  |  |  |  | ○4 |
 | SPEC-VF-008 |  | ●1 |  |  |  |  |  | ○1 |
+| SPEC-VEC-001 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-002 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-003 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-004 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-005 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-006 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-007 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-008 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-009 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-010 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-011 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-012 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-013 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-014 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-015 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-016 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-017 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-018 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-019 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-020 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-021 |  |  |  |  |  |  |  |  |
+| SPEC-VEC-022 |  |  |  |  |  |  |  |  |
 | SPEC-PROT-001 | ●1 |  |  |  |  |  |  | ○1 |
 | SPEC-PROT-002 |  | ●1 |  |  |  |  |  | ○7 |
 | SPEC-PROT-003 | ●2 |  |  |  |  |  |  | ○4 |
@@ -245,6 +294,28 @@
 | SPEC-VF-006 |  | ●1 ○2 |  |  |  |  |  |  |  |
 | SPEC-VF-007 |  | ●1 ○5 |  |  |  | ○1 |  |  |  |
 | SPEC-VF-008 |  | ●1 ○3 |  |  |  |  |  |  |  |
+| SPEC-VEC-001 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-002 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-003 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-004 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-005 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-006 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-007 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-008 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-009 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-010 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-011 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-012 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-013 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-014 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-015 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-016 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-017 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-018 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-019 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-020 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-021 |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-022 |  |  |  |  |  |  |  |  |  |
 | SPEC-PROT-001 | ●1 ○1 |  |  |  |  |  |  |  |  |
 | SPEC-PROT-002 | ○2 | ●1 ○4 |  |  |  | ○2 |  |  |  |
 | SPEC-PROT-003 | ●2 ○3 |  |  |  |  | ○1 |  |  |  |
