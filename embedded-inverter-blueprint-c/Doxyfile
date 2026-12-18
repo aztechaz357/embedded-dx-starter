@@ -47,6 +47,7 @@ EXCLUDE_PATTERNS       = */build*/* */_deps/*
 #---------------------------------------------------------------------------
 # Mermaid: @mermaid ... @endmermaid  →  <pre class="mermaid"> ... </pre>
 #   docs/footer.html で Mermaid v11 (ESM) を読み込み、描画する
+#   ソースのコメントではこの書き方を使う。Markdown では ```mermaid と書く（エディタや GitHub のプレビューでも図になる。footer.html が変換する）
 #---------------------------------------------------------------------------
 # ---- GoogleTest のテストを Doxygen の関数として扱う ----
 # TEST_F(VfTest, InitStartsAtZero) を void VfTest_InitStartsAtZero() に展開し、

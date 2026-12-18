@@ -2,12 +2,12 @@
 
 汎用インバータ模擬ソフトウェア `embedded-inverter-blueprint-c` は、組込み C 開発の
 モダン化（DX）を示すためのミニマムモデルケースです。
-物理フォルダ分割された **4 層レイヤードアーキテクチャ**（アプリ → ミドルウェア → HAL → Hardware）と共通の Library、**依存性逆転の原則（DIP: Dependency Inversion Principle）** を採用し、
+物理フォルダ分割された **4 層レイヤードアーキテクチャ** （アプリ → ミドルウェア → HAL → Hardware）と共通の Library、 **依存性逆転の原則（DIP: Dependency Inversion Principle）** を採用し、
 許可されていない依存は、コンパイルエラーか `ctest` の失敗になります。各層は 1 つのフォルダで、その中に複数のコンポーネント（C のソースファイル 1 つ = オブジェクトファイル 1 つ）を置きます。
 
 ## 4層レイヤード構造と DIP
 
-@mermaid
+```mermaid
 flowchart TB
     MAIN["System: main<br/>app_main・firmware"]
     APP["アプリケーション層<br/>01_app"]
@@ -24,11 +24,11 @@ flowchart TB
     APP --> LIB
     MW --> LIB
     HAL --> LIB
-@endmermaid
+```
 
 各層の中のコンポーネントは次のとおりです。main と Library への線は、上の図と同じなので省いています。図の矢印は「使う」向きで、点線は HAL のインタフェースを実装していることを表します。
 
-@mermaid
+```mermaid
 flowchart TB
     subgraph L1["アプリケーション層 01_app"]
         APP["app_state<br/>STOP / RUN / FAULT"]
@@ -60,7 +60,7 @@ flowchart TB
     HAL -.-|実装| STM
     SIMI --> SIM
     STM --> REG
-@endmermaid
+```
 
 | 層 | CMake ターゲット | 参照できる層 | 責務 |
 |---|---|---|---|
