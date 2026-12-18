@@ -92,8 +92,8 @@ C 言語版と同じ構成で、層はすぐ下の層だけを使う（SPEC-ARCH
 ```mermaid
 flowchart TB
     MAIN["System: main<br/>app_main・firmware"]
-    APP["アプリケーション層<br/>01_app"]
-    MW["ミドルウェア層<br/>02_middleware"]
+    APP["Application 層<br/>01_app"]
+    MW["Middleware 層<br/>02_middleware"]
     HAL["HAL 層<br/>03_hal・03_hal_*"]
     HW["Hardware 層<br/>04_hardware_*"]
     LIB["System: Library<br/>library"]
@@ -112,12 +112,12 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    subgraph L1["アプリケーション層 inv_app"]
+    subgraph L1["Application 層 inv_app"]
         APP["InverterApp<br/>Stop / Run / Fault"]
         AVEC["VectorApp<br/>ベクトル制御の制御周期"]
         TASK["ControlTask<br/>割り込みとの共有"]
     end
-    subgraph L2["ミドルウェア層 inv_middleware"]
+    subgraph L2["Middleware 層 inv_middleware"]
         VF["ControlVf・OcFilter<br/>ランプ / V/f / 過電流判定"]
         VEC["vector<br/>ベクトル制御"]
         IO["InverterIo・VecInverterIo<br/>計測 / 電圧の指令 / 遮断"]
@@ -172,12 +172,12 @@ Rust 版では、抽象をトレイト `HalInverter`（`inv_hal`）で表す。
 
 | 要素 | 役割 | 依存先 |
 |---|---|---|
-| `inv_app`（`InverterApp<P: InverterPort>`） | 上位：状態遷移と制御周期の方針 | ミドルウェア層のトレイト `InverterPort` だけを知る。`inv_hal` は `[dependencies]` に無い |
+| `inv_app`（`InverterApp<P: InverterPort>`） | 上位：状態遷移と制御周期の方針 | Middleware 層のトレイト `InverterPort` だけを知る。`inv_hal` は `[dependencies]` に無い |
 | `inv_middleware`（`InverterIo<H: HalInverter>`） | 上位：計測・電圧の指令・遮断の手順 | トレイト `HalInverter` だけを知る |
 | `inv_hal`（`trait HalInverter`） | 抽象：ハードウェアに求める操作 | なし |
 | `inv_hal_sim`（`SimInverter`・`SimVecInverter`） | 詳細：PC 用の模擬インバータ | トレイトを実装し、Hardware 層の模擬モータを使う |
 | `inv_hal_stm32`（`Stm32Inverter`） | 詳細：実機の PWM と ADC | `impl HalInverter for Stm32Inverter` でトレイトを実装する |
-| `app_main`・`inv_firmware`（`main`） | 組み立て：どの実装を使うかを決める | アプリ層・ミドルウェア層・HAL 層。Hardware 層は直接使わない |
+| `app_main`・`inv_firmware`（`main`） | 組み立て：どの実装を使うかを決める | Application 層・Middleware 層・HAL 層。Hardware 層は直接使わない |
 
 実行時の呼び出しは「app → middleware → HAL の実装 → Hardware」の向きだが、クレートの依存は HAL の実装から `inv_hal` へ向く。これが「依存の逆転」である（上の図の点線）。
 `main` が `InverterApp::new(InverterIo::new(SimInverter::new(..)), cfg)` で実装を渡すことを **DI**（Dependency Injection：依存性の注入）と呼ぶ。DIP は依存の向きの設計原則、DI はそれを実現する手段である。
@@ -586,7 +586,7 @@ flowchart LR
 
 ## 8. シーケンス図
 
-アプリ層は、HAL を `InverterIo`（ミドルウェア層）を通して呼ぶ。図では 1 本の線にまとめ、HAL の関数名で示す。
+Application 層は、HAL を `InverterIo`（Middleware 層）を通して呼ぶ。図では 1 本の線にまとめ、HAL の関数名で示す。
 
 ### 8.1 起動と依存性注入（所有権のムーブ）
 
@@ -908,7 +908,7 @@ embedded-inverter-blueprint-rs/
 
 ## 12. 拡張方針
 
-- **ほかのマイコンへの移植**: `inv_hal_stm32` に、そのマイコンの PWM・端子・ADC・遮断の記録を渡すボードのクレート（`03_hal_*`）を作る。アプリ層とミドルウェア層は変更しない。
+- **ほかのマイコンへの移植**: `inv_hal_stm32` に、そのマイコンの PWM・端子・ADC・遮断の記録を渡すボードのクレート（`03_hal_*`）を作る。Application 層と Middleware 層は変更しない。
 - **HAL の電圧指令に周波数を加える**: C 言語版と同じ引数にすると `set_frequency` が要らなくなり、渡し忘れもなくなる。`inv_middleware` の `inverter_io` と HAL 層の変更が必要である。
 
 ## 13. 設計判断の記録
@@ -918,11 +918,11 @@ embedded-inverter-blueprint-rs/
 | ADR-1 | ジェネリクス `InverterApp<P: InverterPort>`・`InverterIo<H: HalInverter>` による静的ディスパッチ | 間接呼び出しがなく、`no_std` でヒープも要らない。Fake への差し替えも型で保証される | `&mut dyn HalInverter`: 寿命パラメータが要り、呼び出しは間接になる |
 | ADR-2 | 入出力と HAL を所有する（ムーブ） ＋ `io_mut()`・`hal_mut()` | 寿命の注釈が要らず、借用規則で同時アクセスを防げる | `&'a mut H` を保持する: シミュレーションのループで借用が衝突する |
 | ADR-3 | `f64` を使う | プロンプト（仕様）の指定。M4F では倍精度の演算がソフトウェア処理になるため、実機では `f32` を再検討する | `f32`: C 言語版と同じ精度になる |
-| ADR-4 | `ControlConfig` を `inv_app` から再エクスポートする | アプリの設定を、アプリ層の公開 API だけで書ける | `app_main` が `inv_middleware` の型を直接使う（`InverterIo` をつなぐために依存はしている） |
+| ADR-4 | `ControlConfig` を `inv_app` から再エクスポートする | アプリの設定を、Application 層の公開 API だけで書ける | `app_main` が `inv_middleware` の型を直接使う（`InverterIo` をつなぐために依存はしている） |
 | ADR-5 | 過電流判定は状態別処理より先、`Stop → Run` の周期にランプも実行 | C 言語版と同じ振る舞いにし、CSV を一致させる（SPEC-SIM-004） | — |
 | ADR-6 | ファームウェアの TIM1・ADC1・LPUART1 は、HAL クレートを使わずレジスタで設定する | `stm32g4xx-hal` 0.1.0 の PWM は初期化の途中で出力を許可し、遮断中の端子のレベル・AD 変換の開始・遮断信号のフィルタを必要な値にできない | HAL クレートで初期化してからレジスタを書き換える: 一瞬でも出力を許可する時間が残る |
 | ADR-7 | ベクトル制御は `f32` で計算する（V/f 制御は `f64` のまま） | C 言語版の `float` と同じ値になり、`just parity` で CSV がバイト単位で一致する。M4F の FPU で効率よく動く | `f64`: C 言語版と丸めが変わり、100 µs × 25 万回の積み重ねで CSV が一致しなくなる |
 | ADR-8 | ベクトル制御の角度は位置センサ（仮想 PMSM では真の角度）から読み、速度は角度の差分から求める | 制御の確かめを、角度の推定誤差と切り分けられる。HAL を変えずに、あとでセンサレスの推定器を middleware に足せる | センサレス（誘起電圧から推定）: 低速で推定できず、制御の不具合と推定の誤差の区別がつきにくい |
 | ADR-9 | ベクトル制御は 100 µs ごとに計算し、CSV は V/f 制御と同じ 10 ms ごとに 1 行出す | 電流制御の帯域（kp ÷ L = 1200 rad/s ≒ 190 Hz）の約 50 倍の頻度で計算しつつ、CSV の行数・時刻の列を V/f 制御と揃える | CSV も 100 µs ごとに出す: 行が 100 倍になり、波形を見るツールと期待値の扱いが変わる |
-| ADR-10 | 過電流は 3 周期連続で超えたときだけトリップし、判定器（`OcFilter`）をミドルウェア層に置く | 1 周期だけの計測ノイズで Fault にならない。`InverterApp` と `VectorApp` が同じ判定器を使え、`no_std` の純粋ロジックとして単体テストできる。C 言語版と同じ振る舞いにし、CSV を一致させる。待つのは 2 周期だけで、速い過電流はハードウェアの遮断が受け持つ | 1 回で遮断する（従来）: ノイズで止まる。計測値の移動平均: 大きな過電流でも遮断が遅れ、NaN を扱いにくい |
-| ADR-11 | アプリ層は HAL を直接使わず、ミドルウェア層のトレイト `InverterPort`・`VecInverterPort` を使う。main は Hardware 層を直接使わず、HAL 層の実装を通す | 層がすぐ下の層だけを使い、C 言語版と同じ構成になる。`inv_app` の `[dependencies]` から `inv_hal` がなくなるので、層を飛ばすとコンパイルエラーになる | `InverterApp<H: HalInverter>` のまま（従来）: トレイトは 1 組減るが、アプリ層が 2 つ下の層を知ることになる |
+| ADR-10 | 過電流は 3 周期連続で超えたときだけトリップし、判定器（`OcFilter`）を Middleware 層に置く | 1 周期だけの計測ノイズで Fault にならない。`InverterApp` と `VectorApp` が同じ判定器を使え、`no_std` の純粋ロジックとして単体テストできる。C 言語版と同じ振る舞いにし、CSV を一致させる。待つのは 2 周期だけで、速い過電流はハードウェアの遮断が受け持つ | 1 回で遮断する（従来）: ノイズで止まる。計測値の移動平均: 大きな過電流でも遮断が遅れ、NaN を扱いにくい |
+| ADR-11 | Application 層は HAL を直接使わず、Middleware 層のトレイト `InverterPort`・`VecInverterPort` を使う。main は Hardware 層を直接使わず、HAL 層の実装を通す | 層がすぐ下の層だけを使い、C 言語版と同じ構成になる。`inv_app` の `[dependencies]` から `inv_hal` がなくなるので、層を飛ばすとコンパイルエラーになる | `InverterApp<H: HalInverter>` のまま（従来）: トレイトは 1 組減るが、Application 層が 2 つ下の層を知ることになる |

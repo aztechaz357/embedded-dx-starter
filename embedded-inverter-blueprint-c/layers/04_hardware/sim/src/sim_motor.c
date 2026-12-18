@@ -1,6 +1,6 @@
 /**
  * @file sim_motor.c
- * @brief [Hardware層] PC 用模擬モータ（RL 一次遅れ回路）の実装
+ * @brief [Hardware 層] PC 用模擬モータ（RL 一次遅れ回路）の実装
  */
 #include "sim_motor.h"
 

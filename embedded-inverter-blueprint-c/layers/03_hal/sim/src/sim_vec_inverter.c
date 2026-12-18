@@ -1,6 +1,6 @@
 /**
  * @file sim_vec_inverter.c
- * @brief [HAL層] PC 用の模擬インバータ（ベクトル制御用）の実装
+ * @brief [HAL 層] PC 用の模擬インバータ（ベクトル制御用）の実装
  */
 #include "sim_vec_inverter.h"
 

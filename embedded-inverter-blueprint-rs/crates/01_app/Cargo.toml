@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 # Trace: SPEC-ARCH-002
-# App 層が使えるのは、すぐ下の middleware と library だけ（HAL 層を使うとコンパイルエラーになる）
+# Application 層が使えるのは、すぐ下の middleware と library だけ（HAL 層を使うとコンパイルエラーになる）
 [dependencies]
 inv_middleware = { path = "../02_middleware" }
 inv_library = { path = "../library" }

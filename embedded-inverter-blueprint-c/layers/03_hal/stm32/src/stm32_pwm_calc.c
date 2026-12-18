@@ -1,6 +1,6 @@
 /**
  * @file stm32_pwm_calc.c
- * @brief [HAL層] PWM の計算の実装
+ * @brief [HAL 層] PWM の計算の実装
  */
 #include "stm32_pwm_calc.h"
 

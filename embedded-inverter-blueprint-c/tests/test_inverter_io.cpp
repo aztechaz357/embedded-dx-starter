@@ -1,12 +1,12 @@
 /**
  * @file test_inverter_io.cpp
- * @brief ミドルウェア層の入出力（inverter_io）の単体テスト（UT-IO-01〜04）
+ * @brief Middleware 層の入出力（inverter_io）の単体テスト（UT-IO-01〜04）
  *
  * @par テスト対象
- * inverter_io.h の計測・電圧指令・遮断。アプリ層の代わりに HAL を呼ぶ唯一の部品。
+ * inverter_io.h の計測・電圧指令・遮断。Application 層の代わりに HAL を呼ぶ唯一の部品。
  *
  * @par テスト構成
- * HAL に、呼ばれた順番と引数を記録する Fake（Log）を注入する。アプリ層と HAL の実装はリンクしない。
+ * HAL に、呼ばれた順番と引数を記録する Fake（Log）を注入する。Application 層と HAL の実装はリンクしない。
  *
  * @par テスト技法
  * 呼び出しの順番と引数の確認。V/f 制御用とベクトル制御用のそれぞれで、計測と指令・遮断を確かめる。

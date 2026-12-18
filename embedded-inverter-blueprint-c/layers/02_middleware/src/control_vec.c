@@ -1,6 +1,6 @@
 /**
  * @file control_vec.c
- * @brief [ミドルウェア層] ベクトル制御（座標変換・電流制御・速度制御）の実装
+ * @brief [Middleware 層] ベクトル制御（座標変換・電流制御・速度制御）の実装
  *
  * Rust 版（crates/02_middleware/src/vector.rs）と同じ定数・同じ順序で計算する。
  * 式を変えるときは両方を同時に変え、just parity で CSV の一致を確かめる。

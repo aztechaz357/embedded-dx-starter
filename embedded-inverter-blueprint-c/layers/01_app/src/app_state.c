@@ -1,6 +1,6 @@
 /**
  * @file app_state.c
- * @brief [アプリ層] インバータ状態遷移・制御ループ統括の実装
+ * @brief [Application 層] インバータ状態遷移・制御ループ統括の実装
  */
 #include "app_state.h"
 
@@ -9,7 +9,7 @@
  *
  * 電圧の記録を 0 V にしてからゲートを遮断する（STOP への遷移と過電流トリップで共用）。
  *
- * @param app アプリ層のコンテキスト（io が設定済みであること）
+ * @param app Application 層のコンテキスト（io が設定済みであること）
  * @trace SPEC-CMD-006 SPEC-PROT-003
  */
 static void app_shutdown_output(AppContext *app)
@@ -23,7 +23,7 @@ static void app_shutdown_output(AppContext *app)
  *
  * 停止指令中に周波数が 0 Hz まで下がったら STOP に遷移してゲートを遮断し、この周期は PWM を出さない。
  *
- * @param app  アプリ層のコンテキスト
+ * @param app  Application 層のコンテキスト
  * @param dt_s 制御周期 [s]
  * @trace SPEC-CMD-003 SPEC-CMD-006 SPEC-VF-004
  */

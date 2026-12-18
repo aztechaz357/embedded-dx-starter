@@ -7,7 +7,7 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 # cargo doc で Mermaid を描画するためのヘッダ（絶対パスで渡す）
 export RUSTDOCFLAGS := "--html-in-header " + join(justfile_directory(), "docs", "mermaid-header.html")
 
-# カバレッジ対象外（App 層・Middleware 層・Library・HAL 層の実装だけを計測する。「.」はパスの区切り）
+# カバレッジ対象外（Application 層・Middleware 層・Library・HAL 層の実装だけを計測する。「.」はパスの区切り）
 cov_ignore := "(03_hal.src|03_hal_nucleo_g474re|04_hardware|app_main)"
 
 # 分岐カバレッジ（-Z coverage-options=branch）だけに使う nightly。結果が日によって変わらないよう日付で固定する

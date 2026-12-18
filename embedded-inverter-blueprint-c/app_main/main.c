@@ -258,7 +258,7 @@ int main(int argc, char *argv[])
         return 2;
     }
 
-    /* --- DI: HAL の実装（模擬インバータ）→ ミドルウェア層の入出力 → App の順につなぐ --- */
+    /* --- DI: HAL の実装（模擬インバータ）→ Middleware 層の入出力 → App の順につなぐ --- */
     sim_inverter_init(&motor, 20.0f, 0.5f);
     hal = sim_inverter_as_hal(&motor);
     inverter_io_init(&io, &hal);

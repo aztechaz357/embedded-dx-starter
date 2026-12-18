@@ -5,7 +5,7 @@
 #
 # - プロジェクトのヘッダを、そのヘッダを持つ領域ごとに分け、許可した領域の #include だけを認める
 # - レジスタの定義（stm32g4xx.h）は、hardware だけが #include できる
-# - ミドルウェア層で HAL を使うのは inverter_io.c だけ（制御の計算は純粋ロジックのまま保つ）
+# - Middleware 層で HAL を使うのは inverter_io.c だけ（制御の計算は純粋ロジックのまま保つ）
 # - main は、レジスタ・割り込みコントローラ・模擬モータを直接操作しない（HAL の関数を使う）
 # @verifies SPEC-ARCH-002
 #   cmake -DROOT=<embedded-inverter-blueprint-c> -P cmake/check_layer_dependencies.cmake

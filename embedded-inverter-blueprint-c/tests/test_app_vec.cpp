@@ -1,6 +1,6 @@
 /**
  * @file test_app_vec.cpp
- * @brief アプリ層（app_vec）の単体テスト（UT-AVEC-01〜08）
+ * @brief Application 層（app_vec）の単体テスト（UT-AVEC-01〜08）
  *
  * @par テスト対象
  * app_vec.h のベクトル制御のインバータ（状態遷移・保護・制御周期処理 vec_app_tick）。
@@ -172,7 +172,7 @@ protected:
 
     FakeVecHal fake_{};       /**< Fake HAL の状態 */
     HalVectorInverter hal_{}; /**< 注入する HAL */
-    VecInverterIo io_{};       ///< hal_ を使うミドルウェア層の入出力
+    VecInverterIo io_{};       ///< hal_ を使う Middleware 層の入出力
     VecAppContext app_{};     /**< テスト対象 */
 };
 

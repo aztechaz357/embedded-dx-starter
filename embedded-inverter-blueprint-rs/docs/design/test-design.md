@@ -147,7 +147,7 @@ sequenceDiagram
 | ランプ（減速） | 残差 > 1 周期の幅 / 残差 < 1 周期の幅 | 10 → 9.5 Hz / 0.2 → 0 Hz | UT-MW-06、07 |
 | ランプ（保持） | 残差 = 0 | 0 Hz → 0 Hz | UT-MW-08 |
 
-太字はしきい値ちょうどの値。app 層でもしきい値ちょうど（15.0 A）でトリップしないことを確かめている（UT-APP-11。C 言語版は UT-APP-17 で RUN 中に確かめる）。
+太字はしきい値ちょうどの値。Application 層でもしきい値ちょうど（15.0 A）でトリップしないことを確かめている（UT-APP-11。C 言語版は UT-APP-17 で RUN 中に確かめる）。
 
 ### 4.2 状態遷移テスト（app）
 
@@ -193,7 +193,7 @@ stateDiagram-v2
 
 単体テストの表（5.1〜）は、テストコードのコメント（`@test` / `@verifies` など）から `spec/tools/trace.py` で自動生成する。ケースを変更するときはテストコードのコメントを直す。
 
-### 5.1 ミドルウェア層 `inv_middleware::tests`（19 件）
+### 5.1 Middleware 層 `inv_middleware::tests`（19 件）
 
 <!-- usdm:test-cases:rs:UT-MW:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -241,7 +241,7 @@ stateDiagram-v2
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-PBT:end -->
 
-### 5.2 アプリ層 `inv_app::tests`（22 件）
+### 5.2 Application 層 `inv_app::tests`（22 件）
 
 <!-- usdm:test-cases:rs:UT-APP:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -307,7 +307,7 @@ C 言語版には RL 模擬モータだけの単体テストがない（HAL 層�
 
 ### 5.5 指令 `inv_command::tests`（5 件）・`app_main::command::tests`（5 件）
 
-指令（`run <Hz>` / `stop` / `reset` / `load <Ω>` / `torque <N·m>` / `quit`）の解析、App 層と模擬モータ（ベクトル制御では `VectorApp` と仮想 PMSM）への反映、時刻付きの指令ファイルを確かめる（C 言語版 UT-SCMD と同じケース）。
+指令（`run <Hz>` / `stop` / `reset` / `load <Ω>` / `torque <N·m>` / `quit`）の解析、Application 層と模擬モータ（ベクトル制御では `VectorApp` と仮想 PMSM）への反映、時刻付きの指令ファイルを確かめる（C 言語版 UT-SCMD と同じケース）。
 
 <!-- usdm:test-cases:rs:UT-SCMD:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -315,13 +315,13 @@ C 言語版には RL 模擬モータだけの単体テストがない（HAL 層�
 | UT-SCMD-01 | `parses_all_commands`<br>5 種類の指令を読める | 1. "run 50"、"stop"、"reset"、"load 5"、"quit" を解析する<br>2. 前後の空白と CR 付きの " run 12.5\r\n" を解析する | ・すべて読めて、種類と値が合う<br>・手順 2 は `Run(12.5)` | SPEC-SIM-007<br>SPEC-SIM-008 |
 | UT-SCMD-02 | `empty_lines_are_skipped`<br>空の行は指令なしとして読み飛ばす | 1. ""、"\n"、" \t\r\n" を解析する | ・すべて `Ok(None)` | SPEC-SIM-007 |
 | UT-SCMD-03 | `rejects_malformed_commands`<br>形式の違う指令は理由を付けて拒否する | 1. 形式の違う行と範囲の外の値を解析する<br>2. 範囲の端の値を解析する | ・手順 1: すべてエラー。不明な指令の理由に指令名を含む<br>・手順 2: run 400、load 0.1、load 1000、127 byte の行（空白で埋めた "stop"）は読める | SPEC-SIM-007 |
-| UT-SCMD-04 | `applies_commands_to_app_and_motor`<br>指令を制御ソフトとシミュレーションに反映する | 前提: 本物の App 層に模擬モータ（20 Ω、0.5 H）を DI でつなぐ（`sim_inv` と同じ構成）<br>1. run 50 を反映して 1 周期進める<br>2. load 1 を反映し、過電流になるまで周期を進める<br>3. reset を反映する<br>4. run 30 を反映して 20 周期進め、stop を反映してさらに 20 周期進める<br>5. quit を反映する | ・手順 1: Run<br>・手順 2: Fault（負荷抵抗が下がって電流が増えた）<br>・手順 3: Stop<br>・手順 4: stop の後、周波数が下がっている（運転指令が取り消された）<br>・手順 5: 状態は変わらない（終了は呼び出し側で行う） | SPEC-SIM-007 |
+| UT-SCMD-04 | `applies_commands_to_app_and_motor`<br>指令を制御ソフトとシミュレーションに反映する | 前提: 本物の Application 層に模擬モータ（20 Ω、0.5 H）を DI でつなぐ（`sim_inv` と同じ構成）<br>1. run 50 を反映して 1 周期進める<br>2. load 1 を反映し、過電流になるまで周期を進める<br>3. reset を反映する<br>4. run 30 を反映して 20 周期進め、stop を反映してさらに 20 周期進める<br>5. quit を反映する | ・手順 1: Run<br>・手順 2: Fault（負荷抵抗が下がって電流が増えた）<br>・手順 3: Stop<br>・手順 4: stop の後、周波数が下がっている（運転指令が取り消された）<br>・手順 5: 状態は変わらない（終了は呼び出し側で行う） | SPEC-SIM-007 |
 | UT-SCMD-05 | `script_yields_commands_by_step`<br>時刻付きの指令ファイルを周期の順に取り出す | 1. "# コメント"、空行、"0.10 run 50"、"1.5 load 5"、"1.50 stop"、" 2 quit" を読む<br>2. 周期 9・10・11・150（2 回）・150・200 で `next` を呼ぶ | ・読めて、指令は 4 つ<br>・周期 9 はなし、10 は run 50、11 はなし<br>・周期 150 は load 5、stop の順に返し、3 回目はなし<br>・周期 200 は quit | SPEC-SIM-008 |
 | UT-SCMD-06 | `script_rejects_invalid_lines`<br>誤った指令ファイルは行の番号を付けて拒否する | 1. 誤りを 1 つ含むファイルをそれぞれ読む | ・すべてエラー<br>・時刻が戻るファイル（2 行目）の理由は "2 行目" で始まる | SPEC-SIM-008 |
 | UT-SCMD-07 | `empty_script_has_no_commands`<br>空の指令ファイルは指令なしになる | 1. "# nothing\n" を読み、周期 0 で `next` を呼ぶ | ・読めて、指令は 0 個、取り出せる指令はない | SPEC-SIM-008 |
 | UT-SCMD-08 | `line_buffer_splits_lines`<br>届いた文字を 1 行ずつにまとめる | 1. "run 50\n"、"stop\r\n"、0xFF の行、128 byte の行、129 byte の行、300 byte の行、"reset\n" を続けて入れる | ・行は "run 50"、"stop"、""（CR と LF の間）、`NotText`、128 byte の行、`TooLong` が 2 回、"reset" の順になる | SPEC-FW-002 |
 | UT-SCMD-09 | `parses_torque_within_range`<br>torque で負荷トルクを指定し、範囲の外と値なしは拒否する | 1. "torque 1.5"、"torque 0"、"torque 10" を解析する<br>2. "torque -0.1"、"torque 10.1"、"torque"、"torque abc"、"torque 1 2" を解析する | ・手順 1: `Torque(1.5)`・`Torque(0.0)`・`Torque(10.0)`<br>・手順 2: エラー。範囲の外は理由に "0〜10 N·m"、ほかは "torque には" を含む | SPEC-VEC-023 |
-| UT-SCMD-10 | `applies_commands_to_vector_app_and_pmsm`<br>ベクトル制御では指令を `VectorApp` と仮想 PMSM に反映し、load は無視する | 前提: 本物の App 層（`VectorApp`）に仮想 PMSM を DI でつなぐ（`sim_inv --control vector` と同じ構成）。比べるために、V/f 制御の App 層と模擬モータ（20 Ω）も用意する<br>1. run 20、torque 1.5 をベクトル制御に反映して 1 周期進める<br>2. load 1 をベクトル制御に、torque 3 を V/f 制御に反映する<br>3. 仮想 PMSM に大きな電圧を直接加えて電流を 15 A より大きくし、1 周期進めてから reset を反映する<br>4. run 30、続けて stop、quit を反映する | ・手順 1: Run、仮想 PMSM の負荷トルク 1.5 N·m<br>・手順 2: 仮想 PMSM の負荷トルクは 1.5 N·m のまま、模擬モータの抵抗は 20 Ω のまま<br>・手順 3: Fault の後、Stop<br>・手順 4: 運転指令が取り消され、状態は Stop のまま | SPEC-SIM-007<br>SPEC-VEC-023 |
+| UT-SCMD-10 | `applies_commands_to_vector_app_and_pmsm`<br>ベクトル制御では指令を `VectorApp` と仮想 PMSM に反映し、load は無視する | 前提: 本物の Application 層（`VectorApp`）に仮想 PMSM を DI でつなぐ（`sim_inv --control vector` と同じ構成）。比べるために、V/f 制御の Application 層と模擬モータ（20 Ω）も用意する<br>1. run 20、torque 1.5 をベクトル制御に反映して 1 周期進める<br>2. load 1 をベクトル制御に、torque 3 を V/f 制御に反映する<br>3. 仮想 PMSM に大きな電圧を直接加えて電流を 15 A より大きくし、1 周期進めてから reset を反映する<br>4. run 30、続けて stop、quit を反映する | ・手順 1: Run、仮想 PMSM の負荷トルク 1.5 N·m<br>・手順 2: 仮想 PMSM の負荷トルクは 1.5 N·m のまま、模擬モータの抵抗は 20 Ω のまま<br>・手順 3: Fault の後、Stop<br>・手順 4: 運転指令が取り消され、状態は Stop のまま | SPEC-SIM-007<br>SPEC-VEC-023 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-SCMD:end -->
@@ -414,10 +414,10 @@ PWM・ゲートの端子・ADC・遮断の記録を模擬に差し替え、書�
 | UT-STM-08 | `read_current_converts_adc_counts`<br>ADC の値を電流に換算する | 1. (U, V) = (0, 0)、(12, -6)、(3, -14)、(8, 8) A にあたる ADC 値を設定し、電流を読む | ・0、12、-14、-16 A（誤差 0.001 A 以内） | SPEC-HW-007 |
 | UT-STM-09 | `invalid_command_outputs_zero_voltage`<br>異常な指令では 0 V になる | 1. 200 V・50 Hz で 30 回更新してから、異常な電圧または周波数を指令して 1 回更新する<br>2. 200 V・5000 Hz（上限ちょうど）を指令して 1 回更新する | ・手順 1: 三相のデューティ比が等しい（線間電圧 0 V）<br>・手順 2: 三相のデューティ比が異なる（指令として受け付ける） | SPEC-HW-011 |
 | UT-STM-10 | `init_failure_keeps_gate_off`<br>組み立てに失敗したら、ゲートは遮断のまま | 前提: 直前までゲートが有効だった状態から始める<br>1. 標準の設定から 1 項目だけを範囲外の値に変えて組み立てる<br>2. PWM の周期が 99 カウント、電流計測の失敗、PWM の故障のそれぞれで組み立てる | ・すべて対応する `InitError` を返し、ゲートは遮断のまま | SPEC-HW-013 |
-| UT-STM-11 | `hardware_failure_trips_app`<br>運転中に周辺回路が故障したら、app 層が FAULT で止まる | 前提: app 層に注入し、50 Hz の運転中<br>1. 電流計測・PWM（U・V・W 相のそれぞれ）・ゲートの遮断のどれか 1 つを故障させ、更新割り込みの処理と `tick` を行う（故障は電流を測れない＝過電流として app 層に伝わるため、`tick` は `OC_TRIP_COUNT`（3）回行う）<br>2. PWM とゲートの故障では、故障が直ったことにして `reset_fault`・`start`・`tick`（`OC_TRIP_COUNT` 回）を行う | ・手順 1: `Fault` になり、HAL の実装はゲートを遮断する（遮断の操作ができないときは、線間電圧を 0 V にする）。PWM の故障では `tick` を待たずに遮断する<br>・手順 2: 再び `Fault` になり、その間もゲートを有効にしない（運転を再開しない） | SPEC-HW-014<br>SPEC-HW-017 |
-| UT-STM-12 | `works_with_app_layer`<br>app 層と組み合わせて、運転・過電流トリップ・遮断ができる | 1. `start(50.0)` の後、`tick` と `set_frequency` を 10 回行う<br>2. 電流を U = 16 A（しきい値 15 A）にして `tick` を `OC_TRIP_COUNT`（3）回行う | ・手順 1: `Run` になり、ゲートが有効で、線間電圧が出ている<br>・手順 2: `Fault` になり、ゲートが遮断され、線間電圧が 0 V になる | SPEC-HW-001<br>SPEC-HW-008 |
+| UT-STM-11 | `hardware_failure_trips_app`<br>運転中に周辺回路が故障したら、Application 層が FAULT で止まる | 前提: Application 層に注入し、50 Hz の運転中<br>1. 電流計測・PWM（U・V・W 相のそれぞれ）・ゲートの遮断のどれか 1 つを故障させ、更新割り込みの処理と `tick` を行う（故障は電流を測れない＝過電流として Application 層に伝わるため、`tick` は `OC_TRIP_COUNT`（3）回行う）<br>2. PWM とゲートの故障では、故障が直ったことにして `reset_fault`・`start`・`tick`（`OC_TRIP_COUNT` 回）を行う | ・手順 1: `Fault` になり、HAL の実装はゲートを遮断する（遮断の操作ができないときは、線間電圧を 0 V にする）。PWM の故障では `tick` を待たずに遮断する<br>・手順 2: 再び `Fault` になり、その間もゲートを有効にしない（運転を再開しない） | SPEC-HW-014<br>SPEC-HW-017 |
+| UT-STM-12 | `works_with_app_layer`<br>Application 層と組み合わせて、運転・過電流トリップ・遮断ができる | 1. `start(50.0)` の後、`tick` と `set_frequency` を 10 回行う<br>2. 電流を U = 16 A（しきい値 15 A）にして `tick` を `OC_TRIP_COUNT`（3）回行う | ・手順 1: `Run` になり、ゲートが有効で、線間電圧が出ている<br>・手順 2: `Fault` になり、ゲートが遮断され、線間電圧が 0 V になる | SPEC-HW-001<br>SPEC-HW-008 |
 | UT-STM-13 | `command_does_not_override_hardware_trip`<br>ハードウェアが遮断したら、電圧の指令ではゲートを有効に戻さない | 1. 運転中に遮断信号を入れ、電圧を指令する<br>2. ゲートの遮断を指示してから、電圧を指令する<br>3. 遮断信号が続いたまま記録を 2 回読み、電圧を指令する<br>4. 遮断信号を戻して記録を 2 回読み、電圧を指令する | ・手順 1〜3: ゲートは遮断のまま。手順 3 で読んだ記録は 2 回とも遮断あり<br>・手順 4: 記録は 1 回目だけ遮断あり。指令でゲートが有効になる | SPEC-HW-016 |
-| UT-STM-14 | `hardware_trip_causes_fault_and_can_recover`<br>ハードウェアの遮断で app 層が Fault になり、原因がなくなれば復帰できる | 前提: app 層に注入し、50 Hz に向けて運転中（電流 0 A）<br>1. 遮断信号を入れて `tick` を 1 回行う<br>2. 遮断信号が続いたまま、`reset_fault`・`start`・`tick` を行う<br>3. 遮断信号を戻して `tick`・`reset_fault`・`start`・`tick` を行う | ・手順 1・2: `Fault`、ゲートは遮断のまま<br>・手順 3: `Run`、ゲートが有効 | SPEC-HW-016<br>SPEC-PROT-009 |
+| UT-STM-14 | `hardware_trip_causes_fault_and_can_recover`<br>ハードウェアの遮断で Application 層が Fault になり、原因がなくなれば復帰できる | 前提: Application 層に注入し、50 Hz に向けて運転中（電流 0 A）<br>1. 遮断信号を入れて `tick` を 1 回行う<br>2. 遮断信号が続いたまま、`reset_fault`・`start`・`tick` を行う<br>3. 遮断信号を戻して `tick`・`reset_fault`・`start`・`tick` を行う | ・手順 1・2: `Fault`、ゲートは遮断のまま<br>・手順 3: `Run`、ゲートが有効 | SPEC-HW-016<br>SPEC-PROT-009 |
 | UT-STM-15 | `dead_time_is_never_shorter_than_requested`<br>デッドタイムは指定より短くならない | 1. 1 GHz（1 カウント = 1 ns）で 1〜1008 ns を変換し、設定値をカウントに戻す<br>2. 0 ns と 1009 ns を変換する<br>3. 170 MHz で 1000 ns を変換する | ・手順 1: 指定以上で、指定より 16 カウント以上は長くならない<br>・手順 2: `None`<br>・手順 3: 0x95（170 カウント） | SPEC-HW-004 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
@@ -446,7 +446,7 @@ PWM・ゲートの端子・ADC・遮断の記録を模擬に差し替え、書�
 実機に書き込むのと同じファームウェア（`nucleo_g474re`）を動かし、UART の指令で操作する（`just stm32` の後、`tools/virtual-board` で `just test-rs`）。
 C 言語版と同じテストで、内容は [C 言語版のテスト設計書](../../../embedded-inverter-blueprint-c/docs/design/test-design.md) 5.10 節にある。
 
-### 5.12 ミドルウェア層 ベクトル制御 `inv_middleware::vector::tests`（16 件）
+### 5.12 Middleware 層 ベクトル制御 `inv_middleware::vector::tests`（16 件）
 
 C 言語版の `test_middleware_vec` と同じケースである。期待値は `std` の倍精度の関数で計算して比べる。
 
@@ -491,7 +491,7 @@ C 言語版の `test_hardware_sim_pmsm` と同じケースで、仮想 PMSM の�
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-PMSM:end -->
 
-### 5.14 アプリ層 ベクトル制御 `inv_app::vector::tests`（8 件）
+### 5.14 Application 層 ベクトル制御 `inv_app::vector::tests`（8 件）
 
 C 言語版の `test_app_vec` と同じケースで、`FakeVecHal` を注入した `VectorApp` を確かめる（C 言語版の 5.13 節を参照）。
 
@@ -525,7 +525,7 @@ C 言語版の `test_library_math` と同じケースで、正弦・平方根な
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-LIB:end -->
 
-### 5.16 ミドルウェア層 インバータの入出力 `inv_middleware::inverter_io::tests`（4 件）
+### 5.16 Middleware 層 インバータの入出力 `inv_middleware::inverter_io::tests`（4 件）
 
 HAL に、呼ばれた順番と引数を記録する Fake を注入し、HAL の呼び出しの順番と引数を確かめる。
 
@@ -562,7 +562,7 @@ HAL のトレイトを通して模擬モータ・仮想 PMSM を動かし、つ�
 <!-- usdm:test-cases:rs:UT-ARCH:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
 |---|---|---|---|---|
-| UT-ARCH-01 | `crate_dependencies_follow_the_component_diagram`<br>クレートどうしの依存は、コンポーネント図の矢印だけにする | 1. `crates/` の全クレートの `Cargo.toml` から、`path` で指定した依存を読む | ・どのクレートも、フォルダ名から層が決まる<br>・依存先の層が、依存元の層から使ってよい層に入っている<br>・6 つの層（main・アプリ・ミドルウェア・HAL の実装・Hardware・Library）のクレートがすべてある | SPEC-ARCH-002 |
+| UT-ARCH-01 | `crate_dependencies_follow_the_component_diagram`<br>クレートどうしの依存は、コンポーネント図の矢印だけにする | 1. `crates/` の全クレートの `Cargo.toml` から、`path` で指定した依存を読む | ・どのクレートも、フォルダ名から層が決まる<br>・依存先の層が、依存元の層から使ってよい層に入っている<br>・6 つの層（main・Application・Middleware・HAL の実装・Hardware・Library）のクレートがすべてある | SPEC-ARCH-002 |
 | UT-ARCH-02 | `only_hardware_layer_uses_register_crates`<br>マイコンのレジスタと CPU の周辺回路のクレートは、Hardware 層だけが使う | 1. `crates/` の全クレートの `Cargo.toml` から、`stm32g4xx-hal` と `cortex-m` への依存を探す | ・依存しているのは Hardware 層のクレートだけ（起動処理の `cortex-m-rt` は main が使ってよい） | SPEC-ARCH-002 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
@@ -670,7 +670,7 @@ HAL のトレイトを通して模擬モータ・仮想 PMSM を動かし、つ�
 | REQ-HW-03 | SPEC-HW-014 運転中に電流計測に失敗したとき（前の制御周期から AD 変換が 1 回も終わっていないときを含む）は、 電流の計測値を無限大とし、過電流保護で停止させる | `InjectedAdc::read_counts`, `read_current_a` | UT-STM-11, テスト | ✅ |
 | REQ-HW-03 | SPEC-HW-017 PWM またはゲートの操作に失敗したときはゲートの遮断を指示し、以後は初期化し直すまでゲートを有効にせず、電流の計測値を無限大とする | `gate_shutdown`, `on_pwm_update`, `read_current_a`, `set_pwm_voltage` | UT-STM-11 | ✅ |
 | REQ-HW-03 | SPEC-HW-015 外部の遮断信号（過電流検出回路やゲートドライバの異常出力、Low で遮断）が約 50 ns 以上続いたら、 ソフトウェアを介さずに全相の上下アームをオフにする | `start` | テスト | ✅ |
-| REQ-HW-03 | SPEC-HW-016 遮断信号で遮断したら、信号が戻っても自動では復帰しない。遮断の記録を app 層に伝え、 記録が残っている間は電圧の指令を受けてもゲートを有効にしない | `BreakInput::is_tripped`, `poll_hw_trip`, `set_pwm_voltage` | UT-STM-13, UT-STM-14 | ✅ |
+| REQ-HW-03 | SPEC-HW-016 遮断信号で遮断したら、信号が戻っても自動では復帰しない。遮断の記録を Application 層に伝え、 記録が残っている間は電圧の指令を受けてもゲートを有効にしない | `BreakInput::is_tripped`, `poll_hw_trip`, `set_pwm_voltage` | UT-STM-13, UT-STM-14 | ✅ |
 | REQ-TASK-01 | SPEC-TASK-001 タイマ割り込みの処理 1 回につき、制御周期の処理を 1 回行う | `ControlTask::on_timer` | UT-TASK-01 | ✅ |
 | REQ-TASK-01 | SPEC-TASK-002 割り込みの間隔の最小・最大、設定した周期と間隔の差（絶対値）の最大（ジッタ）、割り込みの処理時間の最大を、 32 ビットのカウンタで計測する。カウンタが一周しても正しく計測し、計測は途中でやり直せる | `ControlTask::on_timer`, `ControlTask::reset_timing`, `ControlTask::timing`, `TimingMeter::enter`, `TimingMeter::result` | UT-TASK-03, UT-TASK-04, UT-TASK-05 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-003 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | `ControlTask::lock`, `ControlTask::on_timer`, `ControlTask::reset_timing`, `ControlTask::timing`, `ControlTask::with` | UT-TASK-07 | ✅ |

@@ -1,4 +1,4 @@
-//! # inv_middleware — \[ミドルウェア層\] V/f 一定制御・加減速ランプ・過電流保護（連続 N 回の判定器 [`OcFilter`]）・ベクトル制御（[`vector`]）・インバータの入出力（[`inverter_io`]）
+//! # inv_middleware — \[Middleware 層\] V/f 一定制御・加減速ランプ・過電流保護（連続 N 回の判定器 [`OcFilter`]）・ベクトル制御（[`vector`]）・インバータの入出力（[`inverter_io`]）
 //!
 //! HAL 層（`inv_hal`）を使うのは [`inverter_io`] だけで、制御の計算は入力から出力を求めるだけの純粋ロジックにする。
 //! 共通の数学関数は [`inv_library`] を使う（`#![no_std]`）。
@@ -180,7 +180,7 @@ impl OcFilter {
 
 #[cfg(test)]
 mod tests {
-    //! ミドルウェア層の単体テスト（UT-MW-01〜19）
+    //! Middleware 層の単体テスト（UT-MW-01〜19）
     //!
     //! - 共通の前提: `cfg()` のパラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s（1 周期のランプ幅 0.5 Hz）
     //! - 浮動小数の比較: `assert_close`（|実測 − 期待| < 1e-9）

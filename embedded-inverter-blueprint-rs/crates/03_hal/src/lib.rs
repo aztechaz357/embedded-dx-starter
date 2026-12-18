@@ -1,6 +1,6 @@
 //! # inv_hal — \[HAL 層\] インバータのハードウェア抽象化
 //!
-//! ミドルウェア層の入出力（`inv_middleware::inverter_io`）はこの trait だけに依存し、HAL 層の具体的な実装
+//! Middleware 層の入出力（`inv_middleware::inverter_io`）はこの trait だけに依存し、HAL 層の具体的な実装
 //! （PC 用の模擬インバータ `inv_hal_sim` / 実機 `inv_hal_stm32`）は main がつなぐ（依存性逆転, DIP）。
 //!
 //! - `#![no_std]`・外部依存ゼロ（trait 定義のみ）

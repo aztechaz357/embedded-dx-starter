@@ -1,8 +1,8 @@
 /**
  * @file stm32_inverter.h
- * @brief [HAL層] STM32G4 の TIM1・ADC による三相インバータ
+ * @brief [HAL 層] STM32G4 の TIM1・ADC による三相インバータ
  *
- * `stm32_inverter_as_hal()` で HAL インタフェース（HalInverter）を生成し、main がミドルウェア層（inverter_io）につなぐ。
+ * `stm32_inverter_as_hal()` で HAL インタフェース（HalInverter）を生成し、main が Middleware 層（inverter_io）につなぐ。
  *
  * @par 使い方
  * 1. ボードの初期化（main 側）: クロック、ピン（TIM1 の CH1〜3 / CH1N〜3N、ADC の入力、TIM1 の BKIN）、
@@ -16,11 +16,11 @@
  *
  * @par ハードウェアによる遮断
  * TIM1 のブレーキ入力（BKIN 端子、Low で遮断）に、過電流検出回路やゲートドライバの異常出力をつなぐ。
- * Low になると、ソフトウェアを介さずに全相の上下アームがオフになり、app 層は次の制御周期で FAULT になる。
+ * Low になると、ソフトウェアを介さずに全相の上下アームがオフになり、Application 層は次の制御周期で FAULT になる。
  * 使わないときは High に固定する。
  *
  * @par 電流計測の故障
- * 前の制御周期から AD 変換が 1 回も終わっていなければ、電流を無限大と報告し、app 層は FAULT になる。
+ * 前の制御周期から AD 変換が 1 回も終わっていなければ、電流を無限大と報告し、Application 層は FAULT になる。
  * そのため、制御周期はキャリア周期より長くする。
  *
  * @warning 実機では未確認。

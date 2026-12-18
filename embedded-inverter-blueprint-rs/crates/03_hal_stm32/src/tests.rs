@@ -139,10 +139,10 @@ fn board() -> Board {
     b
 }
 
-/// 模擬の周辺回路につないだHAL の実装
+/// 模擬の周辺回路につないだ HAL の実装
 type FakeInverter<A> = Stm32Inverter<FakePwm, FakePwm, FakePwm, FakePin, A, FakeTrip>;
 
-/// 模擬の周辺回路でHAL の実装を組み立てる
+/// 模擬の周辺回路で HAL の実装を組み立てる
 fn build(b: &Board, cfg: Config) -> Result<FakeInverter<impl PhaseCurrentAdc>, InitError> {
     let ch = |i| FakePwm(b.clone(), i);
     let adc = {
@@ -417,14 +417,14 @@ fn init_failure_keeps_gate_off() {
     }
 }
 
-/// UT-STM-11 運転中に周辺回路が故障したら、app 層が FAULT で止まる
+/// UT-STM-11 運転中に周辺回路が故障したら、Application 層が FAULT で止まる
 ///
 /// - **目的**: 電流を測れない、PWM やゲートを操作できないまま運転を続けないことを確認する。
 /// - **技法**: エラー推測（運転中の故障）
-/// - **前提**: app 層に注入し、50 Hz の運転中
+/// - **前提**: Application 層に注入し、50 Hz の運転中
 /// - **手順**:
 ///   1. 電流計測・PWM（U・V・W 相のそれぞれ）・ゲートの遮断のどれか 1 つを故障させ、更新割り込みの処理と `tick` を行う
-///      （故障は電流を測れない＝過電流として app 層に伝わるため、`tick` は `OC_TRIP_COUNT`（3）回行う）
+///      （故障は電流を測れない＝過電流として Application 層に伝わるため、`tick` は `OC_TRIP_COUNT`（3）回行う）
 ///   2. PWM とゲートの故障では、故障が直ったことにして `reset_fault`・`start`・`tick`（`OC_TRIP_COUNT` 回）を行う
 /// - **期待値**:
 ///   - 手順 1: `Fault` になり、HAL の実装はゲートを遮断する（遮断の操作ができないときは、線間電圧を 0 V にする）。PWM の故障では `tick` を待たずに遮断する
@@ -474,10 +474,10 @@ fn hardware_failure_trips_app() {
     assert!(!inv.gate_on() && !b.gate_was_high.get());
 }
 
-/// UT-STM-12 app 層と組み合わせて、運転・過電流トリップ・遮断ができる
+/// UT-STM-12 Application 層と組み合わせて、運転・過電流トリップ・遮断ができる
 ///
-/// - **目的**: app 層を変えずに実機の HALを差し込め、過電流のときに出力段が止まることを確認する。
-/// - **技法**: 結合テスト（app 層 ＋ 実機の HAL ＋ 模擬の周辺回路）
+/// - **目的**: Application 層を変えずに実機の HAL を差し込め、過電流のときに出力段が止まることを確認する。
+/// - **技法**: 結合テスト（Application 層 ＋ 実機の HAL ＋ 模擬の周辺回路）
 /// - **手順**:
 ///   1. `start(50.0)` の後、`tick` と `set_frequency` を 10 回行う
 ///   2. 電流を U = 16 A（しきい値 15 A）にして `tick` を `OC_TRIP_COUNT`（3）回行う
@@ -533,11 +533,11 @@ fn command_does_not_override_hardware_trip() {
     assert!(b.gate.get() && inv.gate_on());
 }
 
-/// UT-STM-14 ハードウェアの遮断で app 層が Fault になり、原因がなくなれば復帰できる
+/// UT-STM-14 ハードウェアの遮断で Application 層が Fault になり、原因がなくなれば復帰できる
 ///
-/// - **目的**: 電流の計測値が正常でも、遮断が app 層に伝わって止まり、直れば運転し直せることを確認する。
-/// - **技法**: 結合テスト（app 層 ＋ 実機の HAL ＋ 模擬の周辺回路）
-/// - **前提**: app 層に注入し、50 Hz に向けて運転中（電流 0 A）
+/// - **目的**: 電流の計測値が正常でも、遮断が Application 層に伝わって止まり、直れば運転し直せることを確認する。
+/// - **技法**: 結合テスト（Application 層 ＋ 実機の HAL ＋ 模擬の周辺回路）
+/// - **前提**: Application 層に注入し、50 Hz に向けて運転中（電流 0 A）
 /// - **手順**:
 ///   1. 遮断信号を入れて `tick` を 1 回行う
 ///   2. 遮断信号が続いたまま、`reset_fault`・`start`・`tick` を行う
@@ -563,7 +563,7 @@ fn hardware_trip_causes_fault_and_can_recover() {
     assert!(b.gate.get());
 }
 
-/// app 層にHAL の実装を注入し、50 Hz に向けて 10 周期だけ運転する
+/// Application 層に HAL の実装を注入し、50 Hz に向けて 10 周期だけ運転する
 fn running_app() -> (
     Board,
     InverterApp<InverterIo<FakeInverter<impl PhaseCurrentAdc>>>,

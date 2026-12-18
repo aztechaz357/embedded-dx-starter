@@ -14,7 +14,7 @@
 //!
 //! 1. ボードの初期化（マイコンの HAL クレートで行う）: クロック、ピン、中央揃えの相補 PWM とデッドタイム、
 //!    PWM に同期した U・V 相の AD 変換、外部の遮断信号でゲートを遮断する回路（タイマのブレーキ入力）
-//! 2. [`Stm32Inverter::new`] で組み立て、`InverterIo::new` でミドルウェア層の入出力につないで、`InverterApp::new` に渡す
+//! 2. [`Stm32Inverter::new`] で組み立て、`InverterIo::new` で Middleware 層の入出力につないで、`InverterApp::new` に渡す
 //! 3. PWM の更新割り込み（キャリア周期ごと）で [`Stm32Inverter::on_pwm_update`] を呼ぶ
 //! 4. 制御周期ごとに `app.tick(dt)` を呼び、**続けて** `app.io_mut().hal_mut().set_frequency(app.freq_hz())` を呼ぶ
 //!
@@ -302,7 +302,7 @@ where
 
     /// 三相のうち絶対値が最大の相の電流 \[A\]（符号付き）
     ///
-    /// 計測できないとき、または周辺回路の操作に失敗した後は無限大を返す。app 層はこれを過電流と判定して止まる。
+    /// 計測できないとき、または周辺回路の操作に失敗した後は無限大を返す。Application 層はこれを過電流と判定して止まる。
     ///
     /// Trace: SPEC-HW-007, SPEC-HW-014, SPEC-HW-017
     fn read_current_a(&self) -> f64 {

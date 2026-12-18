@@ -1,6 +1,6 @@
 /**
  * @file sim_vec_inverter.h
- * @brief [HAL層] PC 用の模擬インバータ（ベクトル制御用の HalVectorInverter の実装）
+ * @brief [HAL 層] PC 用の模擬インバータ（ベクトル制御用の HalVectorInverter の実装）
  *
  * Hardware 層の仮想 PMSM（sim_pmsm）を HalVectorInverter として使えるようにする。
  * main は、HAL にない操作（時間を進める・負荷を変える）もこのヘッダの関数で行い、Hardware 層を直接使わない。

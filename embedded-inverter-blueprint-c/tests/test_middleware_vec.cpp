@@ -1,6 +1,6 @@
 /**
  * @file test_middleware_vec.cpp
- * @brief ミドルウェア層（control_vec）の単体テスト（UT-VEC-01〜16）
+ * @brief Middleware 層（control_vec）の単体テスト（UT-VEC-01〜16）
  *
  * @par テスト対象
  * control_vec.h の数学関数（vec_sincos・vec_magnitude）、座標変換（Clarke / Park と逆変換）、

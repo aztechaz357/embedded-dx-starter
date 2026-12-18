@@ -2,7 +2,7 @@
  * @file lib_math.h
  * @brief [Library] 共通の数学関数と定数（math.h を使わない）
  *
- * アプリ層・ミドルウェア層・HAL 層から使う。どの層にも依存しない純粋な計算だけを置く（SPEC-ARCH-003）。
+ * Application 層・Middleware 層・HAL 層から使う。どの層にも依存しない純粋な計算だけを置く（SPEC-ARCH-003）。
  * Rust 版（inv_library）と同じ定数・同じ順序で計算し、結果をビット単位で一致させる（SPEC-SIM-004）。
  *
  * 単体テストは tests/test_library_math.cpp を参照。

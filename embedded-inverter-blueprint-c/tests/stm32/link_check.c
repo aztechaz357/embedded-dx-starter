@@ -1,6 +1,6 @@
 /**
  * @file link_check.c
- * @brief アプリ層と実機の HAL を Cortex-M4F 向けにリンクできることの確認（AT-03）
+ * @brief Application 層と実機の HAL を Cortex-M4F 向けにリンクできることの確認（AT-03）
  *
  * ビルドの確認だけに使う。クロック・ピン・割り込みベクタを設定していないので、マイコンに書き込んでも動かない。
  * 割り込み禁止・カウンタ・割り込みの優先度の書き方は、ボード側のコードの見本になる。
@@ -60,7 +60,7 @@ void TIM1_UP_TIM16_IRQHandler(void)
 }
 
 /**
- * @brief 実機の HAL をミドルウェア層の入出力につなぎ、HAL の関数がすべて使われる形にする
+ * @brief 実機の HAL を Middleware 層の入出力につなぎ、HAL の関数がすべて使われる形にする
  * @return 常に 0
  * @verifies SPEC-HW-001
  */

@@ -1,6 +1,6 @@
-//! # inv_app — \[アプリ層\] インバータ状態遷移・制御ループ統括
+//! # inv_app — \[Application 層\] インバータ状態遷移・制御ループ統括
 //!
-//! App 層が使うのは、すぐ下のミドルウェア層 [`inv_middleware`]（制御の計算とインバータの入出力）と共通の部品 `inv_library` だけである。
+//! Application 層が使うのは、すぐ下の Middleware 層 [`inv_middleware`]（制御の計算とインバータの入出力）と共通の部品 `inv_library` だけである。
 //! HAL 層（`inv_hal` とその実装）は `Cargo.toml` に宣言していないため `use` できず、
 //! 誤って参照するとコンパイルエラーになる（依存ルールの機械的な強制）。
 //!
@@ -54,7 +54,7 @@ pub mod vector;
 use inv_middleware::inverter_io::InverterPort;
 use inv_middleware::{calc_voltage, is_overcurrent, ControlVf, OcFilter};
 
-/// 制御パラメータ（`app_main` が middleware に直接依存せずに済むよう App 層の公開 API として再エクスポート）
+/// 制御パラメータ（`app_main` が middleware に直接依存せずに済むよう Application 層の公開 API として再エクスポート）
 pub use inv_middleware::ControlConfig;
 
 /// 過電流でトリップするのに要る連続の周期数（テストや上位から middleware に直接依存せずに参照できるよう再エクスポート）
@@ -284,7 +284,7 @@ impl<P: InverterPort> InverterApp<P> {
 
 #[cfg(test)]
 mod tests {
-    //! アプリ層の単体テスト（UT-APP-01〜22）
+    //! Application 層の単体テスト（UT-APP-01〜22）
     //!
     //! - テスト構成: HAL の実装の代わりに [`FakeHal`] を注入し、HAL の呼び出し回数と最後の引数まで検証する
     //! - 共通の前提: 標準パラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s、開始時は `Stop`・電流 0 A、
@@ -568,7 +568,7 @@ mod tests {
 
     /// UT-APP-09 負方向の過電流でもトリップする
     ///
-    /// - **目的**: 電流の符号によらず（絶対値で）保護が働くことを、アプリ層の結合で確認する。
+    /// - **目的**: 電流の符号によらず（絶対値で）保護が働くことを、Application 層の結合で確認する。
     /// - **技法**: 状態遷移テスト（T5: Run → Fault）・同値分割（負の過電流）
     /// - **前提**: `start(50.0)` で 5 周期運転
     /// - **手順**:
@@ -612,7 +612,7 @@ mod tests {
 
     /// UT-APP-11 しきい値ちょうど（15.0 A）ではトリップしない
     ///
-    /// - **目的**: 判定が「>」であることをアプリ層の結合でも確認し、しきい値ちょうどでの誤トリップを防ぐ（C 言語版は UT-APP-17 で RUN 中に確かめる）。
+    /// - **目的**: 判定が「>」であることを Application 層の結合でも確認し、しきい値ちょうどでの誤トリップを防ぐ（C 言語版は UT-APP-17 で RUN 中に確かめる）。
     /// - **技法**: 境界値分析（しきい値ちょうど）・状態遷移テスト（T0: Stop → Stop）
     /// - **前提**: Stop、運転指令なし
     /// - **手順**:

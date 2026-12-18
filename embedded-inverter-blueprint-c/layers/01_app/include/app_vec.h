@@ -1,21 +1,21 @@
 /**
  * @file app_vec.h
- * @brief [アプリ層] ベクトル制御のインバータ（状態遷移・保護は V/f 制御と共通）
+ * @brief [Application 層] ベクトル制御のインバータ（状態遷移・保護は V/f 制御と共通）
  *
  * 制御周期ごとに、三相の電流と回転子の角度を計測し、速度制御（PI）→ 電流制御（PI・非干渉化・電圧の円制限）
  * → 三相の電圧指令 の順に計算する。
  * 状態（STOP / RUN / FAULT）と遷移の条件、過電流の判定、速度の目標のランプは V/f 制御（app_state）と同じものを使う。
  *
- * App 層は Middleware 層（control_vf・control_vec・inverter_io）と Library だけに依存する。
+ * Application 層は Middleware 層（control_vf・control_vec・inverter_io）と Library だけに依存する。
  *
  * ### 制御周期の処理
  * @mermaid
  * sequenceDiagram
  *     participant Main as main (100 µs 周期)
- *     participant App as App層 vec_app_tick
- *     participant VEC as Middleware層 control_vec
- *     participant VF as Middleware層 control_vf
- *     participant IO as Middleware層 inverter_io（HAL を呼ぶ）
+ *     participant App as Application 層 vec_app_tick
+ *     participant VEC as Middleware 層 control_vec
+ *     participant VF as Middleware 層 control_vf
+ *     participant IO as Middleware 層 inverter_io（HAL を呼ぶ）
  *     Main->>App: vec_app_tick(dt)
  *     App->>IO: vec_inverter_io_measure()（三相の電流・機械角・ハードウェア遮断）
  *     App->>VEC: vec_update_speed → vec_sincos → vec_clarke → vec_park
@@ -52,7 +52,7 @@ extern "C" {
 
 /** @brief ベクトル制御のアプリケーションコンテキスト */
 typedef struct VecAppContext {
-    VecInverterIo io; /**< 計測・電圧指令・遮断（ミドルウェア層） */
+    VecInverterIo io; /**< 計測・電圧指令・遮断（Middleware 層） */
     VfController
         ramp; /**< 速度の目標のランプと過電流しきい値（V/f 制御と共通。v_per_hz は使わない） */
     VecController vec;  /**< 電流制御・速度制御 */

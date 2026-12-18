@@ -124,7 +124,7 @@ protected:
     const ControlPort port_ = {FakeLock, FakeUnlock, FakeNow}; ///< 割り込み禁止とカウンタの Fake
     const HalInverter hal_ = {FakeSetPwm, FakeReadCurrent, FakeGateShutdown, FakePollHwTrip,
                               nullptr}; ///< HAL の Fake
-    InverterIo io_{}; ///< hal_ を使うミドルウェア層の入出力
+    InverterIo io_{}; ///< hal_ を使う Middleware 層の入出力
     ControlTask task_{}; ///< テスト対象
 };
 

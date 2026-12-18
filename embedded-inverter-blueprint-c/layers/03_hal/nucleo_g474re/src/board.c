@@ -1,6 +1,6 @@
 /**
  * @file board.c
- * @brief [HAL層] NUCLEO-G474RE のボードの実装（board.h を参照）
+ * @brief [HAL 層] NUCLEO-G474RE のボードの実装（board.h を参照）
  */
 #include "board.h"
 

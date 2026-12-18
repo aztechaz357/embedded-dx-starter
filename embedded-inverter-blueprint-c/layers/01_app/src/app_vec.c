@@ -1,6 +1,6 @@
 /**
  * @file app_vec.c
- * @brief [アプリ層] ベクトル制御のインバータの実装
+ * @brief [Application 層] ベクトル制御のインバータの実装
  *
  * Rust 版（inv_app::vector）と同じ順序で計算し、結果をビット単位で一致させる。
  */

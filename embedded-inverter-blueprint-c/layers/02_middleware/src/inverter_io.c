@@ -1,6 +1,6 @@
 /**
  * @file inverter_io.c
- * @brief [ミドルウェア層] インバータの入出力の実装
+ * @brief [Middleware 層] インバータの入出力の実装
  */
 #include "inverter_io.h"
 

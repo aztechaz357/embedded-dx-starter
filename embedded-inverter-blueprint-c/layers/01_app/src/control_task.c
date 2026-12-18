@@ -1,6 +1,6 @@
 /**
  * @file control_task.c
- * @brief [アプリ層] タイマ割り込みによる制御周期と、共有データの保護の実装
+ * @brief [Application 層] タイマ割り込みによる制御周期と、共有データの保護の実装
  */
 #include "control_task.h"
 
