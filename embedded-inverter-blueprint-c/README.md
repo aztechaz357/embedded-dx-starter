@@ -19,6 +19,7 @@ PC 上で動く模擬モータを使って、レイヤード設計・TDD・カ�
 | [ソフトウェアアーキテクチャ設計書](docs/design/architecture-design.md) | 要求（REQ-01〜11）、層構成、クラス図、状態遷移図、アクティビティ図、シーケンス図、タイミングチャート、設計判断の記録 |
 | [テスト設計書](docs/design/test-design.md) | テストレベル、テスト技法（境界値・状態遷移・デシジョンテーブル）、全テストケース、合格基準、要求とテストの対応表 |
 | [MISRA C:2012 の検査と逸脱一覧](docs/design/misra-deviations.md) | 検査の対象、直さない指摘とその理由、検査の限界 |
+| [SEI CERT C の検査と逸脱一覧](docs/design/cert-deviations.md) | 検査の対象、直さない指摘とその理由、調べられるルールの範囲 |
 
 GitHub 上でも Mermaid の図がそのまま表示されます。Pages では [設計書ビューア](https://aztechaz357.github.io/embedded-dx-starter/design/) で読めます。
 
@@ -105,8 +106,9 @@ just wave       # シミュレーション波形 → docs/metrics/waveform.png
 just docs       # 設計書生成 → build-docs/html/index.html（Doxygen コメントのない関数・引数・戻り値があれば失敗）
 just fmt        # clang-format で layers/・app_main/・firmware/ を整形
 just fmt-check  # フォーマット違反の検知（違反があれば失敗）
-just lint       # cppcheck による静的解析と MISRA C:2012 の検査（警告があれば失敗）
+just lint       # cppcheck による静的解析と MISRA C:2012・SEI CERT C の検査（警告があれば失敗）
 just misra      # MISRA C:2012 の検査だけ（報告は build/misra-report.txt）
+just cert       # SEI CERT C の検査だけ（報告は build/cert-report.txt。CERT アドオンのある cppcheck 2.15 以前が必要）
 just charts     # 進捗 4 種チャートを metrics/history.csv から再描画（オフライン）
 just charts-live  # GitHub Projects から当日分を取得して再描画（GH_TOKEN / PROJECT_URL 必須）
 just site       # GitHub Pages 用の _site/ を組み立て（cov / wave / docs の後）
@@ -283,6 +285,7 @@ GitHub Projects (v2) のステータス件数（Todo / In Progress / In Review /
 - `.clang-format`：LLVM スタイルベース、4 スペースインデント、関数ブレース改行（clang-format 18 で検証）
 - `just fmt-check` / `just lint` は違反があると非 0 で終了するため、CI やコミット前チェックにそのまま使えます
 - `just lint` は cppcheck の MISRA アドオンも実行し、[逸脱一覧](docs/design/misra-deviations.md)にない指摘が 1 件でもあれば失敗します
+- 同じく CERT アドオンで SEI CERT C も検査し、[逸脱一覧](docs/design/cert-deviations.md)にない指摘があれば失敗します
 - ツールのパスは環境変数 `CLANG_FORMAT` / `CPPCHECK` で差し替えられます
 
 ## GitHub Pages への自動公開

@@ -87,6 +87,14 @@ jobs:
           path: embedded-inverter-blueprint-c/build/misra-report.txt
           if-no-files-found: ignore
 
+      - name: Upload CERT C report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cert-report
+          path: embedded-inverter-blueprint-c/build/cert-report.txt
+          if-no-files-found: ignore
+
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@v4

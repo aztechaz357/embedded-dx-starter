@@ -2,16 +2,18 @@
 # requires-python = ">=3.10"
 # dependencies = []
 # ///
-"""cppcheck の MISRA アドオンで検査し、逸脱一覧にない指摘があれば失敗する。
+"""cppcheck のアドオン（MISRA C:2012 / SEI CERT C）で検査し、逸脱一覧にない指摘があれば失敗する。
 
 Usage:
-    uv run scripts/check_misra.py --cmsis build/_deps --report build/misra-report.txt
+    uv run scripts/check_rules.py --standard misra --cmsis build/_deps --report build/misra-report.txt
+    uv run scripts/check_rules.py --standard cert --cmsis build/_deps --report build/cert-report.txt
 
-- 許す指摘は docs/design/misra-deviations.md の「逸脱一覧」の表だけで決める（ここには書かない）
+- 許す指摘は逸脱一覧の文書（docs/design/misra-deviations.md・cert-deviations.md）の表だけで決める（ここには書かない）
 - 一覧にあるのに 1 件も当てはまらない逸脱も失敗にする（直した後の消し忘れと、検査が動いていないことに気付くため）
 - MISRA が逸脱を認めない必須（Mandatory）ルールは、一覧に書いても失敗にする
 - ソースに書いた cppcheck-suppress は効かない（逸脱を一覧の外に作らせないため）
-- cppcheck が出すのはルールの番号だけ（ルールの本文は MISRA の著作物なので、配布されていない）
+- cppcheck が出すのはルールの番号だけ（MISRA のルールの本文は著作物なので、配布されていない）
+- CERT C では、アドオンが調べられるルールの一覧を報告に書く（調べていないルールを「指摘 0 件」と取り違えないため）
 """
 
 from __future__ import annotations
@@ -19,9 +21,11 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import NamedTuple
@@ -46,29 +50,56 @@ DEFINES = [
     "__ARM_FP=4",
 ]
 # MISRA C:2012（Amendment を含む）の必須（Mandatory）ルール
-MANDATORY = {
+MISRA_MANDATORY = {
     *("9.1", "9.7", "12.5", "13.6", "17.3", "17.4", "17.6", "17.9", "18.10", "19.1"),
     *("21.13", "21.17", "21.18", "21.19", "21.20", "21.22"),
     *("22.2", "22.4", "22.5", "22.6", "22.20"),
 }
+# CERT C のルール ID（例: INT31-C）
+CERT_RULE = r"[A-Z]{3}\d{2}-C"
 
-RULE_ID = re.compile(r"misra-c2012-(\d+\.\d+)")
-DEVIATION_ROW = re.compile(r"^\|\s*(D-\d+)\s*\|\s*(\d+\.\d+)\s*\|[^|]*\|([^|]*)\|")
+
+@dataclass(frozen=True)
+class Standard:
+    """検査する規則集ごとの違い"""
+
+    addon: str  # cppcheck のアドオン名
+    title: str  # 報告の見出し
+    finding_rule: re.Pattern[str]  # 指摘の ID からルールを取り出す
+    deviation_rule: str  # 逸脱一覧の「ルール」の欄の形
+    deviations: str  # 逸脱一覧の文書（C 版のフォルダから）
+    mandatory: frozenset[str]  # 逸脱できないルール
+
+
+STANDARDS = {
+    "misra": Standard(
+        addon="misra",
+        title="MISRA C:2012 の検査結果（cppcheck の MISRA アドオン）",
+        finding_rule=re.compile(r"misra-c2012-(\d+\.\d+)"),
+        deviation_rule=r"\d+\.\d+",
+        deviations="docs/design/misra-deviations.md",
+        mandatory=frozenset(MISRA_MANDATORY),
+    ),
+    "cert": Standard(
+        addon="cert",
+        title="SEI CERT C の検査結果（cppcheck の CERT アドオン）",
+        finding_rule=re.compile(rf"cert-({CERT_RULE})", re.IGNORECASE),
+        deviation_rule=CERT_RULE,
+        deviations="docs/design/cert-deviations.md",
+        mandatory=frozenset(),
+    ),
+}
 
 
 class Finding(NamedTuple):
-    """cppcheck の指摘 1 件（rule は MISRA 以外なら空）"""
+    """cppcheck の指摘 1 件（rule は規則集の指摘でなければ空）"""
 
     path: str
     line: int
     column: int
     id: str
     message: str
-
-    @property
-    def rule(self) -> str:
-        m = RULE_ID.fullmatch(self.id)
-        return m.group(1) if m else ""
+    rule: str
 
 
 class Deviation(NamedTuple):
@@ -84,10 +115,13 @@ class Deviation(NamedTuple):
         )
 
 
-def read_deviations(path: Path) -> list[Deviation]:
+def read_deviations(path: Path, std: Standard) -> list[Deviation]:
+    row = re.compile(
+        rf"^\|\s*(D-\d+)\s*\|\s*({std.deviation_rule})\s*\|[^|]*\|([^|]*)\|"
+    )
     rows = []
     for line in path.read_text(encoding="utf-8").splitlines():
-        if m := DEVIATION_ROW.match(line):
+        if m := row.match(line):
             patterns = re.findall(r"`([^`]+)`", m.group(3))
             if not patterns:
                 sys.exit(f"{path}: {m.group(1)} に対象のファイルがありません")
@@ -97,7 +131,7 @@ def read_deviations(path: Path) -> list[Deviation]:
     return rows
 
 
-def run_cppcheck(cppcheck: str, cmsis: Path) -> list[Finding]:
+def run_cppcheck(cppcheck: str, cmsis: Path, std: Standard) -> list[Finding]:
     includes = [*INCLUDES, *(str(cmsis / d) for d in CMSIS_INCLUDES)]
     missing = [d for d in includes if not Path(d).is_dir()]
     if missing:
@@ -106,7 +140,7 @@ def run_cppcheck(cppcheck: str, cmsis: Path) -> list[Finding]:
         )
     command = [
         cppcheck,
-        "--addon=misra",
+        f"--addon={std.addon}",
         "--enable=style",
         "--std=c11",
         "--quiet",
@@ -128,17 +162,54 @@ def run_cppcheck(cppcheck: str, cmsis: Path) -> list[Finding]:
             # 指摘の行でなければ、cppcheck かアドオンの異常
             sys.exit(f"cppcheck の出力を読めません:\n{result.stderr}")
         path, row, column, severity, id_, message = fields
-        # MISRA 以外の指摘は just lint で調べるので、解析の失敗などの error だけを見る
-        if not id_.startswith("misra") and severity != "error":
+        m = std.finding_rule.fullmatch(id_)
+        # 規則集以外の指摘は just lint で調べるので、解析の失敗などの error だけを見る
+        if not m and severity != "error":
             continue
+        rule = m.group(1).upper() if m else ""
         findings.add(
-            Finding(path.replace("\\", "/"), int(row), int(column), id_, message)
+            Finding(path.replace("\\", "/"), int(row), int(column), id_, message, rule)
         )
     return sorted(findings)
 
 
+def find_addon(cppcheck: str, addon: str) -> Path | None:
+    """アドオンのスクリプトの場所（パッケージによって置き場所が違う）"""
+    candidates = []
+    if exe := shutil.which(cppcheck):
+        base = Path(exe).resolve().parent
+        candidates += [base / "addons", base.parent / "share/cppcheck/addons"]
+    candidates += [
+        Path("/usr/share/cppcheck/addons"),
+        Path("/usr/local/share/cppcheck/addons"),
+    ]
+    candidates += Path("/usr/lib").glob("*/cppcheck/addons")
+    return next(
+        (d / f"{addon}.py" for d in candidates if (d / f"{addon}.py").is_file()), None
+    )
+
+
+def addon_rules(cppcheck: str, std: Standard) -> list[str] | None:
+    """アドオンが調べられるルール（CERT C だけ。見つからなければ None）"""
+    if std.addon != "cert":
+        return None
+    script = find_addon(cppcheck, std.addon)
+    if script is None:
+        return None
+    text = script.read_text(encoding="utf-8", errors="replace")
+    return sorted(
+        {
+            r.upper()
+            for r in re.findall(rf"['\"]({CERT_RULE})['\"]", text, re.IGNORECASE)
+        }
+    )
+
+
 def make_report(
-    findings: list[Finding], deviations: list[Deviation]
+    findings: list[Finding],
+    deviations: list[Deviation],
+    std: Standard,
+    rules: list[str] | None,
 ) -> tuple[str, bool]:
     """報告の文章と、合格かどうかを返す"""
     used: Counter[str] = Counter()
@@ -150,8 +221,8 @@ def make_report(
             used[hit.id] += 1
             deviated_lines.append(f"  {place}: ルール {f.rule}（{hit.id}）")
         else:
-            what = f"ルール {f.rule}" if f.rule else f"{f.id}: {f.message}"
-            kind = "（必須）" if f.rule in MANDATORY else ""
+            what = f"ルール {f.rule}: {f.message}" if f.rule else f"{f.id}: {f.message}"
+            kind = "（必須）" if f.rule in std.mandatory else ""
             open_lines.append(f"  {place}: {what}{kind}")
 
     errors = []
@@ -160,16 +231,15 @@ def make_report(
             "逸脱一覧にない指摘があります。直すか、理由を付けて一覧に加えてください"
         )
     for d in deviations:
-        if d.rule in MANDATORY:
+        if d.rule in std.mandatory:
             errors.append(f"{d.id}: ルール {d.rule} は必須なので、逸脱できません")
         if not used[d.id]:
             errors.append(
                 f"{d.id}: ルール {d.rule} の指摘がもうありません。一覧から消してください"
             )
 
-    mandatory = sum(f.rule in MANDATORY for f in findings)
     lines = [
-        "MISRA C:2012 の検査結果（cppcheck の MISRA アドオン）",
+        std.title,
         f"対象: {' '.join(TARGETS)}",
         "",
         f"逸脱一覧にない指摘: {len(open_lines)} 件",
@@ -178,8 +248,18 @@ def make_report(
         f"逸脱とした指摘: {len(deviated_lines)} 件",
         *(f"  {d.id} ルール {d.rule}: {used[d.id]} 件" for d in deviations),
         "",
-        f"必須（Mandatory）ルールの指摘: {mandatory} 件",
-        "",
+    ]
+    if std.mandatory:
+        mandatory = sum(f.rule in std.mandatory for f in findings)
+        lines += [f"必須（Mandatory）ルールの指摘: {mandatory} 件", ""]
+    if std.addon == "cert":
+        listed = (
+            " ".join(rules)
+            if rules
+            else "（アドオンのスクリプトが見つからず、分からない）"
+        )
+        lines += [f"アドオンが調べられるルール: {listed}", ""]
+    lines += [
         "逸脱とした指摘の場所:",
         *deviated_lines,
         "",
@@ -191,19 +271,24 @@ def make_report(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--standard", choices=sorted(STANDARDS), required=True)
     parser.add_argument("--cppcheck", default=os.environ.get("CPPCHECK", "cppcheck"))
     parser.add_argument(
         "--cmsis", type=Path, required=True, help="CMSIS を取得した場所"
     )
     parser.add_argument(
-        "--deviations", type=Path, default=Path("docs/design/misra-deviations.md")
+        "--deviations", type=Path, help="逸脱一覧の文書（省略時は規則集ごとの既定）"
     )
     parser.add_argument("--report", type=Path, required=True, help="報告の出力先")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
 
-    deviations = read_deviations(args.deviations)
-    report, passed = make_report(run_cppcheck(args.cppcheck, args.cmsis), deviations)
+    std = STANDARDS[args.standard]
+    deviations = read_deviations(args.deviations or Path(std.deviations), std)
+    findings = run_cppcheck(args.cppcheck, args.cmsis, std)
+    report, passed = make_report(
+        findings, deviations, std, addon_rules(args.cppcheck, std)
+    )
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(report, encoding="utf-8")
     print(report, end="")
