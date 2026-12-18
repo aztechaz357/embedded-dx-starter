@@ -1,6 +1,6 @@
 /**
  * @file test_app_state.cpp
- * @brief アプリ層（app_state）の単体テスト（UT-APP-01〜22）
+ * @brief Application 層（app_state）の単体テスト（UT-APP-01〜22）
  *
  * @par テスト対象
  * app_state.h の状態遷移（STOP / RUN / FAULT）と制御周期処理 app_tick。
@@ -139,7 +139,7 @@ protected:
 
     FakeHal fake_{};     ///< HAL の Fake（入力の設定と呼び出しの記録）
     HalInverter hal_{};  ///< fake_ を ctx に持つ HAL
-    InverterIo io_{};    ///< hal_ を使うミドルウェア層の入出力
+    InverterIo io_{};    ///< hal_ を使う Middleware 層の入出力
     VfConfig cfg_{};     ///< 標準パラメータ
     AppContext app_{};   ///< テスト対象
 };
@@ -368,7 +368,7 @@ TEST_F(AppStateTest, OvercurrentTripsAfterNConsecutiveTicks)
 /**
  * @test UT-APP-09 負方向の過電流でもトリップする
  * @par 目的
- * 電流の符号によらず（絶対値で）保護が働くことを、アプリ層の結合で確認する。
+ * 電流の符号によらず（絶対値で）保護が働くことを、Application 層の結合で確認する。
  * @verifies SPEC-PROT-002 SPEC-PROT-003
  * @par 技法
  * 状態遷移テスト（T5: RUN → FAULT）・同値分割（負の過電流）
@@ -586,7 +586,7 @@ TEST_F(AppStateTest, StopIsIgnoredInStop)
 /**
  * @test UT-APP-17 しきい値ちょうど（15.0 A）では運転を続け、少し超えた状態が N 周期続くとトリップする
  * @par 目的
- * 判定が「>」であることをアプリ層の結合でも確認し、運転中にしきい値ちょうどで誤トリップしないことを確かめる。
+ * 判定が「>」であることを Application 層の結合でも確認し、運転中にしきい値ちょうどで誤トリップしないことを確かめる。
  * @verifies SPEC-PROT-002
  * @par 技法
  * 境界値分析（しきい値ちょうど / わずかに超える値）・状態遷移テスト（T2: RUN → RUN、T5: RUN → FAULT）

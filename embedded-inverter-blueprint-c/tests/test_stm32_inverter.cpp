@@ -568,12 +568,12 @@ TEST_F(Stm32Test, InvalidCommandOutputsZeroVoltage)
 }
 
 /**
- * @test UT-STM-14 app 層と組み合わせて、運転・過電流トリップ・遮断ができる
+ * @test UT-STM-14 Application 層と組み合わせて、運転・過電流トリップ・遮断ができる
  * @par 目的
- * app 層を変えずに実機の HAL を差し込め、過電流のときに PWM の出力段が止まることを確認する。
+ * Application 層を変えずに実機の HAL を差し込め、過電流のときに PWM の出力段が止まることを確認する。
  * @verifies SPEC-HW-001 SPEC-HW-008
  * @par 技法
- * 結合テスト（app 層 ＋ 実機の HAL ＋ 模擬レジスタ）
+ * 結合テスト（Application 層 ＋ 実機の HAL ＋ 模擬レジスタ）
  * @par 手順
  * -# app_start(50 Hz) の後、app_tick を 10 回行う
  * -# 電流を U = 16 A（しきい値 15 A）にして app_tick を OC_TRIP_COUNT（3）回行う
@@ -644,12 +644,12 @@ TEST_F(Stm32Test, CommandDoesNotOverrideHardwareBreak)
 }
 
 /**
- * @test UT-STM-16 app 層と組み合わせて、ハードウェアの遮断から FAULT・復帰までできる
+ * @test UT-STM-16 Application 層と組み合わせて、ハードウェアの遮断から FAULT・復帰までできる
  * @par 目的
  * 電流の計測値が正常でも、ハードウェアの遮断を次の制御周期で FAULT にし、リセットすれば運転できることを確認する。
  * @verifies SPEC-HW-016 SPEC-PROT-009
  * @par 技法
- * 結合テスト（app 層 ＋ 実機の HAL ＋ 模擬レジスタ）
+ * 結合テスト（Application 層 ＋ 実機の HAL ＋ 模擬レジスタ）
  * @par 手順
  * -# 50 Hz の運転中（電流 0 A）に、ハードウェアの遮断を起こして app_tick を 1 回行う
  * -# 異常リセットと運転指令を出して app_tick を 1 回行う
@@ -683,12 +683,12 @@ TEST_F(Stm32Test, HardwareBreakCausesFaultAndCanRecover)
 }
 
 /**
- * @test UT-STM-17 運転中に AD 変換が止まったら、app 層が FAULT で止まる
+ * @test UT-STM-17 運転中に AD 変換が止まったら、Application 層が FAULT で止まる
  * @par 目的
  * 変換が止まったときに最後の電流値を使い続けず、過電流保護で停止し、直れば運転できることを確認する。
  * @verifies SPEC-HW-014
  * @par 技法
- * 故障の注入・結合テスト（app 層 ＋ 実機の HAL ＋ 模擬レジスタ）
+ * 故障の注入・結合テスト（Application 層 ＋ 実機の HAL ＋ 模擬レジスタ）
  * @par 前提条件
  * ISR の JEOS は、変換が終わると 1 になり、1 を書くと消える。メモリでは消えないので、止まったことはテストが 0 にして表す
  * @par 手順

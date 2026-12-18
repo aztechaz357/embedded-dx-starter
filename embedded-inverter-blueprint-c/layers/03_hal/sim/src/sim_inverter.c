@@ -1,6 +1,6 @@
 /**
  * @file sim_inverter.c
- * @brief [HAL層] PC 用の模擬インバータの実装
+ * @brief [HAL 層] PC 用の模擬インバータの実装
  */
 #include "sim_inverter.h"
 

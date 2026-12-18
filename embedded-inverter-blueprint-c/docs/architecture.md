@@ -2,7 +2,7 @@
 
 汎用インバータ模擬ソフトウェア `embedded-inverter-blueprint-c` は、組込み C 開発の
 モダン化（DX）を示すためのミニマムモデルケースです。
-物理フォルダ分割された **4 層レイヤードアーキテクチャ** （アプリ → ミドルウェア → HAL → Hardware）と共通の Library、 **依存性逆転の原則（DIP: Dependency Inversion Principle）** を採用し、
+物理フォルダ分割された **4 層レイヤードアーキテクチャ** （Application → Middleware → HAL → Hardware）と共通の Library、 **依存性逆転の原則（DIP: Dependency Inversion Principle）** を採用し、
 許可されていない依存は、コンパイルエラーか `ctest` の失敗になります。各層は 1 つのフォルダで、その中に複数のコンポーネント（C のソースファイル 1 つ = オブジェクトファイル 1 つ）を置きます。
 
 ## 4層レイヤード構造と DIP
@@ -10,8 +10,8 @@
 ```mermaid
 flowchart TB
     MAIN["System: main<br/>app_main・firmware"]
-    APP["アプリケーション層<br/>01_app"]
-    MW["ミドルウェア層<br/>02_middleware"]
+    APP["Application 層<br/>01_app"]
+    MW["Middleware 層<br/>02_middleware"]
     HAL["HAL 層<br/>03_hal"]
     HW["Hardware 層<br/>04_hardware"]
     LIB["System: Library<br/>library"]
@@ -30,12 +30,12 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    subgraph L1["アプリケーション層 01_app"]
+    subgraph L1["Application 層 01_app"]
         APP["app_state<br/>STOP / RUN / FAULT"]
         AVEC["app_vec<br/>ベクトル制御の制御周期"]
         TASK["control_task<br/>割り込みとの共有"]
     end
-    subgraph L2["ミドルウェア層 02_middleware"]
+    subgraph L2["Middleware 層 02_middleware"]
         VF["control_vf<br/>ランプ / V/f / 過電流判定"]
         VEC["control_vec<br/>ベクトル制御"]
         IO["inverter_io<br/>計測 / 電圧の指令 / 遮断"]
@@ -64,8 +64,8 @@ flowchart TB
 
 | 層 | CMake ターゲット | 参照できる層 | 責務 |
 |---|---|---|---|
-| アプリ | `layer_app`（STATIC） | middleware, library | 状態遷移と制御周期処理の統括 |
-| ミドルウェア | `layer_middleware`（STATIC） | hal のインタフェース, library | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御（副作用のない純粋ロジック）と、HAL を呼ぶ `inverter_io` |
+| Application | `layer_app`（STATIC） | middleware, library | 状態遷移と制御周期処理の統括 |
+| Middleware | `layer_middleware`（STATIC） | hal のインタフェース, library | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御（副作用のない純粋ロジック）と、HAL を呼ぶ `inverter_io` |
 | HAL | `layer_hal`（INTERFACE） | なし | ハードウェア抽象インタフェースの定義 |
 | HAL | `layer_hal_sim`（STATIC） | hal のインタフェース, hardware | PC 用の模擬インバータ（HAL の実装） |
 | HAL | `layer_hal_stm32`（STATIC） | hal のインタフェース, hardware, library | 実機 STM32G4 の PWM・電流計測・ゲート遮断（HAL の実装） |
@@ -78,9 +78,9 @@ flowchart TB
 ## DIP（依存性逆転の原則）
 
 **DIP**（Dependency Inversion Principle）は「上位のモジュールは下位のモジュールに依存せず、どちらも抽象に依存する」という設計原則です（SOLID の D）。
-アプリ層はミドルウェア層の `inverter_io` を呼び、`inverter_io` は抽象 `HalInverter`（関数ポインタ ＋ `ctx`）だけを知ります。模擬インバータと実機のインバータがそれを実装します。
+Application 層は Middleware 層の `inverter_io` を呼び、`inverter_io` は抽象 `HalInverter`（関数ポインタ ＋ `ctx`）だけを知ります。模擬インバータと実機のインバータがそれを実装します。
 実行時の呼び出しは app → middleware → HAL の実装 → Hardware ですが、ソースコードの依存は HAL の実装 → `HalInverter` と逆向きになります。
-どの実装を使うかは `main` だけが決めて渡します（DI：依存性の注入）。そのため、テストでは Fake HAL に、実機では STM32 の実装に、アプリ層とミドルウェア層を変えずに差し替えられます。
+どの実装を使うかは `main` だけが決めて渡します（DI：依存性の注入）。そのため、テストでは Fake HAL に、実機では STM32 の実装に、Application 層と Middleware 層を変えずに差し替えられます。
 詳しくは設計書「アーキテクチャ設計書」4.1 節を参照してください。
 
 ## 依存ルールの機械的な強制

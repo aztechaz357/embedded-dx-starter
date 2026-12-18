@@ -1,6 +1,6 @@
 /**
  * @file sim_pmsm.c
- * @brief [Hardware層] PC 用の仮想 PMSM の実装
+ * @brief [Hardware 層] PC 用の仮想 PMSM の実装
  *
  * Rust 版（inv_hardware_sim::pmsm）と同じ順序で計算し、結果をビット単位で一致させる。
  */

@@ -70,12 +70,12 @@ target_include_directories(layer_library PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/libr
 target_compile_options(layer_library PRIVATE ${LAYER_WARNINGS})
 enable_coverage(layer_library)
 
-# ---- [HAL層] ヘッダのみ（INTERFACE） ----------------------------------------
+# ---- [HAL 層] ヘッダのみ（INTERFACE） ----------------------------------------
 add_library(layer_hal INTERFACE)
 target_include_directories(layer_hal INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/layers/03_hal/include)
 
-# ---- [ミドルウェア層] 制御の純粋ロジック（control_*）と、HAL を呼ぶ入出力（inverter_io） --
+# ---- [Middleware 層] 制御の純粋ロジック（control_*）と、HAL を呼ぶ入出力（inverter_io） --
 add_library(layer_middleware STATIC
     layers/02_middleware/src/control_vf.c
     layers/02_middleware/src/control_vec.c
@@ -86,7 +86,7 @@ target_link_libraries(layer_middleware PRIVATE layer_hal layer_library)  # PRIVA
 target_compile_options(layer_middleware PRIVATE ${LAYER_WARNINGS})
 enable_coverage(layer_middleware)
 
-# ---- [アプリ層] middleware + library のみ参照可（hal・hardware は参照不可） --
+# ---- [Application 層] middleware + library のみ参照可（hal・hardware は参照不可） --
 add_library(layer_app STATIC
     layers/01_app/src/app_state.c
     layers/01_app/src/app_vec.c
@@ -97,7 +97,7 @@ target_link_libraries(layer_app PUBLIC layer_middleware PRIVATE layer_library)
 target_compile_options(layer_app PRIVATE ${LAYER_WARNINGS})
 enable_coverage(layer_app)
 
-# ---- [Hardware層] PC 用の模擬モータ（どの層にも依存しない） --------------------
+# ---- [Hardware 層] PC 用の模擬モータ（どの層にも依存しない） --------------------
 add_library(layer_hardware_sim STATIC
     layers/04_hardware/sim/src/sim_motor.c
     layers/04_hardware/sim/src/sim_pmsm.c)
@@ -108,7 +108,7 @@ if(NOT WIN32)
     target_link_libraries(layer_hardware_sim PUBLIC m)  # sinf / cosf（仮想 PMSM）
 endif()
 
-# ---- [HAL層] 模擬モータを使う HAL の実装 --------------------------------------
+# ---- [HAL 層] 模擬モータを使う HAL の実装 --------------------------------------
 add_library(layer_hal_sim STATIC
     layers/03_hal/sim/src/sim_inverter.c
     layers/03_hal/sim/src/sim_vec_inverter.c)
@@ -118,7 +118,7 @@ target_link_libraries(layer_hal_sim PUBLIC layer_hal layer_hardware_sim)
 target_compile_options(layer_hal_sim PRIVATE ${LAYER_WARNINGS})
 enable_coverage(layer_hal_sim)
 
-# ---- [Hardware層] STM32G4 のレジスタ と [HAL層] それを使う実機の実装 -------------
+# ---- [Hardware 層] STM32G4 のレジスタ と [HAL 層] それを使う実機の実装 -------------
 # PC のテストでもビルドする（レジスタをメモリ上の構造体に差し替えて確かめる）。
 # レジスタの定義は ST 公式の CMSIS ヘッダ（Apache-2.0）を使う
 if(BUILD_TESTING OR CMAKE_SYSTEM_NAME STREQUAL "Generic")
@@ -170,7 +170,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     enable_language(ASM)
     set(CMSIS_TEMPLATES ${cmsis_device_g4_SOURCE_DIR}/Source/Templates)
     set(FIRMWARE_LD ${CMAKE_CURRENT_SOURCE_DIR}/firmware/stm32g474re.ld)
-    add_library(layer_hal_board STATIC layers/03_hal/nucleo_g474re/src/board.c)  # [HAL層] ボード
+    add_library(layer_hal_board STATIC layers/03_hal/nucleo_g474re/src/board.c)  # [HAL 層] ボード
     target_include_directories(layer_hal_board PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/layers/03_hal/nucleo_g474re/include)
     target_link_libraries(layer_hal_board PUBLIC layer_hal_stm32)
@@ -243,7 +243,7 @@ if(BUILD_TESTING)
     target_link_libraries(test_middleware_vec PRIVATE layer_middleware GTest::gtest_main)
     gtest_discover_tests(test_middleware_vec DISCOVERY_MODE PRE_TEST)
 
-    # ミドルウェア層の入出力（HAL を呼ぶ部品）のテストは Fake HAL を注入
+    # Middleware 層の入出力（HAL を呼ぶ部品）のテストは Fake HAL を注入
     add_executable(test_inverter_io tests/test_inverter_io.cpp)
     target_link_libraries(test_inverter_io PRIVATE layer_middleware layer_hal GTest::gtest_main)
     gtest_discover_tests(test_inverter_io DISCOVERY_MODE PRE_TEST)
@@ -258,7 +258,7 @@ if(BUILD_TESTING)
     target_link_libraries(test_hal_sim PRIVATE layer_hal_sim GTest::gtest_main)
     gtest_discover_tests(test_hal_sim DISCOVERY_MODE PRE_TEST)
 
-    # App 層のテストは Fake HAL を注入（HAL の実装はリンクしない）
+    # Application 層のテストは Fake HAL を注入（HAL の実装はリンクしない）
     add_executable(test_app_state tests/test_app_state.cpp)
     target_link_libraries(test_app_state PRIVATE layer_app layer_hal GTest::gtest_main)
     gtest_discover_tests(test_app_state DISCOVERY_MODE PRE_TEST)
@@ -321,7 +321,7 @@ if(BUILD_TESTING)
         COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_layer_dependencies.cmake)
 
-    # アーキテクチャ検査：アプリ層から HAL を使うコードは、コンパイルエラーになること（AT-02）
+    # アーキテクチャ検査：Application 層から HAL を使うコードは、コンパイルエラーになること（AT-02）
     # ほかの理由の失敗と取り違えないよう、エラーの文も確かめる（英語の文にするため LC_ALL=C）
     foreach(case "app_uses_hal:hal_inverter\\.h" "app_calls_hal:incomplete|undefined type")
         string(REGEX MATCH "^[^:]+" name "${case}")

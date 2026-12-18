@@ -2,7 +2,7 @@
  * @file firmware/main.c
  * @brief NUCLEO-G474RE で動くファームウェア（DI の組み立てと、UART による操作・記録）
  *
- * PC の sim_inv と同じ アプリ層・ミドルウェア層を、HAL 層の実機の実装と組み合わせる。UART の入出力は
+ * PC の sim_inv と同じ Application 層・Middleware 層を、HAL 層の実機の実装と組み合わせる。UART の入出力は
  * sim_inv の実時間モードと同じ形式なので、波形表示ツール（tools/waveform-viewer）をそのままつなげられる。
  *
  * - 出力: 制御周期ごとに CSV を 1 行（time_s,state,freq_hz,voltage_v,current_a）。`#` で始まる行は通知

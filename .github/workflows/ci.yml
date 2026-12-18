@@ -120,7 +120,7 @@ jobs:
           path: embedded-inverter-blueprint-c/docs/metrics/waveform.png
           if-no-files-found: ignore
 
-  # 実機の HAL（STM32G4）: app 層とリンクできることを確かめる（単体テストは all ジョブで実行）
+  # 実機の HAL（STM32G4）: Application 層とリンクできることを確かめる（単体テストは all ジョブで実行）
   stm32:
     runs-on: ubuntu-24.04
     steps:

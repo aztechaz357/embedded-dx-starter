@@ -27,8 +27,8 @@ GitHub 上でも Mermaid の図がそのまま表示されます。Pages では 
 
 ```text
 layers/
-├── 01_app/            [アプリ層]       状態遷移（STOP/RUN/FAULT）・制御ループ統括
-├── 02_middleware/     [ミドルウェア層] 加減速ランプ・V/f・ベクトル制御・過電流判定（純粋ロジック）、inverter_io（HAL の呼び出し）
+├── 01_app/            [Application 層] 状態遷移（STOP/RUN/FAULT）・制御ループ統括
+├── 02_middleware/     [Middleware 層]  加減速ランプ・V/f・ベクトル制御・過電流判定（純粋ロジック）、inverter_io（HAL の呼び出し）
 ├── 03_hal/            [HAL 層]
 │   ├── include/       HalInverter（関数ポインタ + ctx）のインタフェース
 │   ├── sim/           模擬インバータ（PC 用の実装）
@@ -37,14 +37,14 @@ layers/
 └── 04_hardware/       [Hardware 層]
     ├── sim/           RL 一次遅れ模擬モータ・仮想 PMSM（オイラー法）
     └── stm32/         STM32G474 のレジスタの定義（CMSIS）への入口
-library/               [Library]        共通の数学関数と定数
-app_main/・firmware/   [main]           DI とシミュレーション実行 / 評価ボードのファームウェア
+library/               [Library]         共通の数学関数と定数
+app_main/・firmware/   [main]            DI とシミュレーション実行 / 評価ボードのファームウェア
 ```
 
 | 層 | CMake ターゲット | 参照できる層 | 責務 |
 |---|---|---|---|
-| アプリ | `layer_app`（STATIC） | middleware, library | 状態遷移と制御周期処理の統括 |
-| ミドルウェア | `layer_middleware`（STATIC） | hal のインタフェース, library | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御（副作用のない純粋ロジック）と、HAL を呼ぶ `inverter_io` |
+| Application | `layer_app`（STATIC） | middleware, library | 状態遷移と制御周期処理の統括 |
+| Middleware | `layer_middleware`（STATIC） | hal のインタフェース, library | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御（副作用のない純粋ロジック）と、HAL を呼ぶ `inverter_io` |
 | HAL | `layer_hal`（INTERFACE） | なし | ハードウェア抽象インタフェースの定義 |
 | HAL | `layer_hal_sim`（STATIC） | hal のインタフェース, hardware | PC 用の模擬インバータ（HAL の実装） |
 | HAL | `layer_hal_stm32`（STATIC） | hal のインタフェース, hardware, library | 実機 STM32G4 の PWM・電流計測・ゲート遮断（HAL の実装） |
@@ -54,7 +54,7 @@ app_main/・firmware/   [main]           DI とシミュレーション実行 / 
 | Library | `layer_library`（STATIC） | なし | 共通の数学関数と定数 |
 | main | `sim_inv`・`nucleo_g474re`（実行ファイル） | app, middleware, hal | DI とシナリオ実行・UART の操作と記録 |
 
-許可されていない `#include`（例：App 層から `hal_inverter.h`）は include パスが見えないため
+許可されていない `#include`（例：Application 層から `hal_inverter.h`）は include パスが見えないため
 コンパイルエラーになります。include パスだけでは防げない依存は `ctest` の `arch.layer_dependencies` が検査します。
 `library`・`01_app`・`02_middleware`・`03_hal/include` は `<stdbool.h>` 以外の標準ヘッダ禁止で、
 `ctest` の `arch.no_stdlib_in_upper_layers` が検査します。詳細は [docs/architecture.md](docs/architecture.md)。

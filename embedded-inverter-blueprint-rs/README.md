@@ -75,8 +75,8 @@ embedded-inverter-blueprint-rs/
 ```mermaid
 flowchart TB
     MAIN["System: main<br/>app_main・firmware"]
-    APP["アプリケーション層<br/>01_app"]
-    MW["ミドルウェア層<br/>02_middleware"]
+    APP["Application 層<br/>01_app"]
+    MW["Middleware 層<br/>02_middleware"]
     HAL["HAL 層<br/>03_hal・03_hal_*"]
     HW["Hardware 層<br/>04_hardware_*"]
     LIB["System: Library<br/>library"]
@@ -95,12 +95,12 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    subgraph L1["アプリケーション層 inv_app"]
+    subgraph L1["Application 層 inv_app"]
         APP["InverterApp<br/>Stop / Run / Fault"]
         AVEC["VectorApp<br/>ベクトル制御の制御周期"]
         TASK["ControlTask<br/>割り込みとの共有"]
     end
-    subgraph L2["ミドルウェア層 inv_middleware"]
+    subgraph L2["Middleware 層 inv_middleware"]
         VF["ControlVf・OcFilter<br/>ランプ / V/f / 過電流判定"]
         VEC["vector<br/>ベクトル制御"]
         IO["InverterIo・VecInverterIo<br/>計測 / 電圧の指令 / 遮断"]

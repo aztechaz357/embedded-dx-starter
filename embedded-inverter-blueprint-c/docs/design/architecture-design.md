@@ -13,12 +13,12 @@
 本書は、汎用インバータの制御ソフトウェアを PC 上で模擬する `embedded-inverter-blueprint-c` の構造と振る舞いを定義する。
 対象は次の 14 のソフトウェア要素とする。
 
-- アプリ層 `app_state`
-- アプリ層 `app_vec`（ベクトル制御の状態遷移と制御周期の処理。`sim_inv --control vector` で使う）
-- アプリ層 `control_task`（制御周期の割り込みと共有データの保護。実機で使う。4.3 節）
-- ミドルウェア層 `control_vf`
-- ミドルウェア層 `control_vec`（ベクトル制御の座標変換・電流制御・速度制御。7.5 節）
-- ミドルウェア層 `inverter_io`（アプリ層の代わりに HAL を呼ぶ、インバータの入出力）
+- Application 層 `app_state`
+- Application 層 `app_vec`（ベクトル制御の状態遷移と制御周期の処理。`sim_inv --control vector` で使う）
+- Application 層 `control_task`（制御周期の割り込みと共有データの保護。実機で使う。4.3 節）
+- Middleware 層 `control_vf`
+- Middleware 層 `control_vec`（ベクトル制御の座標変換・電流制御・速度制御。7.5 節）
+- Middleware 層 `inverter_io`（Application 層の代わりに HAL を呼ぶ、インバータの入出力）
 - HAL 層 `hal_inverter`（インタフェース）
 - HAL 層 `sim_inverter`・`sim_vec_inverter`（PC 用の模擬インバータ）
 - HAL 層 `stm32_inverter`（実機 STM32G4。4.2 節）と `board`（NUCLEO-G474RE。4.4 節）
@@ -80,7 +80,7 @@
 
 | 品質特性 | 方針 |
 |---|---|
-| 移植性 | アプリ層・ミドルウェア層・Library と HAL のインタフェースは OS・標準ライブラリに依存しない。ハードウェアへのアクセスは HAL 経由に限る |
+| 移植性 | Application 層・Middleware 層・Library と HAL のインタフェースは OS・標準ライブラリに依存しない。ハードウェアへのアクセスは HAL 経由に限る |
 | テスト容易性 | HAL を関数ポインタ構造体で注入する。テストでは Fake HAL を差し込み、実機なしで全分岐を検証する |
 | 保守性 | 層ごとに物理フォルダと CMake ターゲットを分ける。許可していない依存はコンパイルエラーか ctest の失敗にする |
 | 安全性 | 過電流保護を状態別処理より先に評価し、過電流が 3 周期続いた周期のうちにゲートを遮断する（1 周期だけのノイズでは止めない）。速い過電流はハードウェアが遮断する |
@@ -93,8 +93,8 @@
 ```mermaid
 flowchart TB
     MAIN["System: main<br/>app_main・firmware"]
-    APP["アプリケーション層<br/>01_app"]
-    MW["ミドルウェア層<br/>02_middleware"]
+    APP["Application 層<br/>01_app"]
+    MW["Middleware 層<br/>02_middleware"]
     HAL["HAL 層<br/>03_hal"]
     HW["Hardware 層<br/>04_hardware"]
     LIB["System: Library<br/>library"]
@@ -113,12 +113,12 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    subgraph L1["アプリケーション層 01_app"]
+    subgraph L1["Application 層 01_app"]
         APP["app_state<br/>STOP / RUN / FAULT"]
         AVEC["app_vec<br/>ベクトル制御の制御周期"]
         TASK["control_task<br/>割り込みとの共有"]
     end
-    subgraph L2["ミドルウェア層 02_middleware"]
+    subgraph L2["Middleware 層 02_middleware"]
         VF["control_vf<br/>ランプ / V/f / 過電流判定"]
         VEC["control_vec<br/>ベクトル制御"]
         IO["inverter_io<br/>計測 / 電圧の指令 / 遮断"]
@@ -147,8 +147,8 @@ flowchart TB
 
 | 層 | CMake ターゲット | 参照できる層 | 責務 |
 |---|---|---|---|
-| アプリ | `layer_app`（STATIC） | middleware, library | 状態遷移と制御周期処理の統括 |
-| ミドルウェア | `layer_middleware`（STATIC） | hal のインタフェース, library | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御（副作用のない純粋ロジック）と、HAL を呼ぶ `inverter_io` |
+| Application | `layer_app`（STATIC） | middleware, library | 状態遷移と制御周期処理の統括 |
+| Middleware | `layer_middleware`（STATIC） | hal のインタフェース, library | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御（副作用のない純粋ロジック）と、HAL を呼ぶ `inverter_io` |
 | HAL | `layer_hal`（INTERFACE） | なし | ハードウェア抽象インタフェースの定義 |
 | HAL | `layer_hal_sim`（STATIC） | hal のインタフェース, hardware | PC 用の模擬インバータ（HAL の実装） |
 | HAL | `layer_hal_stm32`（STATIC） | hal のインタフェース, hardware, library | 実機 STM32G4 の PWM・電流計測・ゲート遮断（HAL の実装） |
@@ -168,25 +168,25 @@ Hardware 層と main は Library を使わない。Hardware 層の模擬モー�
 2. 抽象は詳細に依存してはならない。詳細が抽象に依存する。
 
 素直に作ると、上の層が具体的なハードウェアの関数を直接呼ぶため、ソースコードの依存も呼び出しと同じ向きになる。
-この構成では、ミドルウェア層と HAL の実装の間に抽象 `HalInverter`（関数ポインタ ＋ `ctx` の構造体）を置き、依存の向きを次のように変えている。
+この構成では、Middleware 層と HAL の実装の間に抽象 `HalInverter`（関数ポインタ ＋ `ctx` の構造体）を置き、依存の向きを次のように変えている。
 
 | 要素 | 役割 | 依存先 |
 |---|---|---|
-| `01_app`（`app_state`・`app_vec`） | 上位：状態遷移と制御周期の方針 | ミドルウェア層の `InverterIo`（`app_vec` は `VecInverterIo`）だけを知る。HAL のヘッダは include パスに無い |
+| `01_app`（`app_state`・`app_vec`） | 上位：状態遷移と制御周期の方針 | Middleware 層の `InverterIo`（`app_vec` は `VecInverterIo`）だけを知る。HAL のヘッダは include パスに無い |
 | `02_middleware`（`inverter_io`） | 上位：計測・電圧の指令・遮断の手順 | 抽象 `HalInverter`・`HalVectorInverter` だけを知る |
 | `03_hal/include`（`HalInverter`） | 抽象：ハードウェアに求める操作（PWM 出力・電流読み出し・ゲート遮断）。ベクトル制御用には、三相の電圧と電流・回転子の角度を扱う `HalVectorInverter` を持つ | なし |
 | `03_hal/sim`（`sim_inverter`・`sim_vec_inverter`） | 詳細：PC 用の模擬インバータ | 抽象を実装し（`sim_inverter_as_hal`・`sim_vec_inverter_as_hal`）、Hardware 層の模擬モータを使う |
 | `03_hal/stm32`（`stm32_inverter`） | 詳細：実機の PWM と ADC | 抽象 `HalInverter` を実装し（`stm32_inverter_as_hal`）、Hardware 層のレジスタを使う |
-| `app_main`・`firmware`（`main`） | 組み立て：どの実装を使うかを決める | アプリ層・ミドルウェア層・HAL 層。Hardware 層は直接使わない |
+| `app_main`・`firmware`（`main`） | 組み立て：どの実装を使うかを決める | Application 層・Middleware 層・HAL 層。Hardware 層は直接使わない |
 
 実行時の呼び出しは「app → middleware → HAL の実装 → Hardware」の向きだが、ソースコードの依存は HAL の実装から抽象 `HalInverter` へ向く。これが「依存の逆転」である（上の図の点線）。
 
-`main` だけが、具体的な実装を `inverter_io` につなぎ、それをアプリ層に渡す。これを **DI**（Dependency Injection：依存性の注入）と呼ぶ。DIP が「依存をどちらへ向けるか」という設計原則であるのに対し、DI はそれを実現する手段（実装を外から渡す）である。
+`main` だけが、具体的な実装を `inverter_io` につなぎ、それを Application 層に渡す。これを **DI**（Dependency Injection：依存性の注入）と呼ぶ。DIP が「依存をどちらへ向けるか」という設計原則であるのに対し、DI はそれを実現する手段（実装を外から渡す）である。
 
 この構成で得られる効果:
 
 - **テスト容易性**: 単体テストでは、HAL の実装の代わりに Fake HAL を注入して全分岐を検証できる（テスト設計書 3 章）
-- **移植性**: 模擬インバータと実機（STM32）の実装は、アプリ層とミドルウェア層を変更せずに入れ替えられる（4.2 節）。どちらを使うかは `main` が決める
+- **移植性**: 模擬インバータと実機（STM32）の実装は、Application 層と Middleware 層を変更せずに入れ替えられる（4.2 節）。どちらを使うかは `main` が決める
 - **保守性**: 依存の向きを CMake のターゲット定義と ctest で強制するので、層を飛ばした依存は自動で見つかる
 
 ### 4.2 HAL 層の実機の実装 `stm32_inverter`
@@ -239,7 +239,7 @@ flowchart LR
 | ハードウェア | 外部の回路が BKIN を Low にした | フィルタの約 50 ns ＋ デッドタイム ＋ 外部回路の遅れ | 短絡・ゲートドライバの異常 |
 
 - **外部の回路が必要**: マイコンの中では過電流を検出していない。検出の電流値は外部の回路で決め、ソフトウェアのしきい値より高く、パワー半導体とモータが耐えられる値より低くする。
-- **遮断した後**: 信号が戻っても自動では復帰しない。app 層が次の制御周期で FAULT にし、異常リセットを待つ。運転中の電圧指令は MOE を書き直さないので、遮断を打ち消さない。
+- **遮断した後**: 信号が戻っても自動では復帰しない。Application 層が次の制御周期で FAULT にし、異常リセットを待つ。運転中の電圧指令は MOE を書き直さないので、遮断を打ち消さない。
 - **指令の受け渡し**: 電圧と周波数の指令は、制御周期の処理が書き、更新割り込みが読む。割り込みの処理を割り込み禁止区間で囲み、2 つの値を同じ周期の組で読む（4.3 節）。
 - **実機では未確認**: レジスタに書く値は PC のテストで確かめたが、波形と電流の計測は [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で確認する。
 
@@ -265,7 +265,7 @@ flowchart LR
 | 項目 | 設計 | 理由 |
 |---|---|---|
 | 排他の方法 | 割り込み禁止区間。入る前の状態（PRIMASK）を保存し、出るときに戻す | 割り込みの中では、ほかの処理を待つロックを使えない。必ず「許可」に戻すと、外側の禁止区間を壊す |
-| マイコンとの境界 | 割り込み禁止とカウンタを関数ポインタ `ControlPort` で注入する | アプリ層を標準ヘッダ・マイコンのヘッダに依存させない（SPEC-ARCH-003）。PC のテストで差し替えられる |
+| マイコンとの境界 | 割り込み禁止とカウンタを関数ポインタ `ControlPort` で注入する | Application 層を標準ヘッダ・マイコンのヘッダに依存させない（SPEC-ARCH-003）。PC のテストで差し替えられる |
 | 状態の読み出し | `control_task_get_status` で 4 つの値をまとめてコピーする | 別々に読むと、間に割り込みが入って別の周期の値が混ざる |
 | ジッタの計測 | 割り込みに入った時刻の間隔と、設定した周期の差の最大 | 1 周期ごとの記録をためずに、最悪値だけを残せる |
 | データ競合の検査 | `just tsan`（ThreadSanitizer）を CI で実行する | C では、排他を忘れてもコンパイルエラーにならない |
@@ -430,11 +430,11 @@ classDiagram
 
 | 要素 | 設計上の要点 |
 |---|---|
-| `InverterIo` | アプリ層が使う入出力。HAL へのポインタを 1 つ持ち、計測・電圧の指令・遮断を HAL の呼び出しに変える。アプリ層のヘッダには HAL の型が現れない |
+| `InverterIo` | Application 層が使う入出力。HAL へのポインタを 1 つ持ち、計測・電圧の指令・遮断を HAL の呼び出しに変える。Application 層のヘッダには HAL の型が現れない |
 | `HalInverter` | 関数ポインタ 4 本と `void *ctx` を持つ。C で「インタフェース」を表す定石。`ctx` が実装ごとの状態（`SimInverter *` など）を指す |
 | `AppContext` | アプリが持つ状態をすべて集約したもの。グローバル変数を使わないので、テストごとに新しい状態を作れる |
 | `VfController` / `VfConfig` | 状態を持つランプ処理と、状態を持たない計算（`vf_calc_voltage`・`vf_is_overcurrent`）に分けている |
-| `OcFilter` | 過電流の判定が連続した周期の数を持ち、`OC_TRIP_COUNT`（3）回続いたらトリップを返す。V/f 制御とベクトル制御の app 層が 1 つずつ持つ（ADR-10） |
+| `OcFilter` | 過電流の判定が連続した周期の数を持ち、`OC_TRIP_COUNT`（3）回続いたらトリップを返す。V/f 制御とベクトル制御の Application 層が 1 つずつ持つ（ADR-10） |
 | `SimInverter` | 模擬モータ `SimMotor` を HAL として使えるようにする。`sim_inverter_as_hal()` で自分を `ctx` に入れた `HalInverter` を返す |
 
 ## 6. 状態遷移図
@@ -598,7 +598,7 @@ flowchart LR
 
 ## 8. シーケンス図
 
-アプリ層は、HAL を `inverter_io`（ミドルウェア層）を通して呼ぶ。図では 1 本の線にまとめ、HAL の関数名で示す。
+Application 層は、HAL を `inverter_io`（Middleware 層）を通して呼ぶ。図では 1 本の線にまとめ、HAL の関数名で示す。
 
 ### 8.1 起動と依存性注入
 
@@ -904,8 +904,8 @@ embedded-inverter-blueprint-c/
    - 例: `layer_app` で `#include "hal_inverter.h"` と書くと、include パスがないためコンパイルエラーになる（ctest の `arch.app_uses_hal_is_rejected`・`arch.app_calls_hal_is_rejected` が毎回確かめる）。
 2. include パスだけでは防げない依存は、ctest の `arch.layer_dependencies` が全ファイルの `#include` を調べて見つける（SPEC-ARCH-002）。
    - 例: main は HAL の実装をリンクするので、その先の Hardware 層のヘッダも include パスに入る。`main.c` で使うと、この検査が失敗する。
-   - ミドルウェア層で HAL を使ってよいのは `inverter_io.c` だけであることも調べる。
-3. ctest の `arch.no_stdlib_in_upper_layers` で、アプリ層・ミドルウェア層・Library・HAL のインタフェースが `<stdbool.h>` 以外の標準ヘッダを使っていないことを検査する（SPEC-ARCH-003）。
+   - Middleware 層で HAL を使ってよいのは `inverter_io.c` だけであることも調べる。
+3. ctest の `arch.no_stdlib_in_upper_layers` で、Application 層・Middleware 層・Library・HAL のインタフェースが `<stdbool.h>` 以外の標準ヘッダを使っていないことを検査する（SPEC-ARCH-003）。
 4. コンパイラ警告は `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror` とし、警告を 1 件も残さない。
 
 ## 11. パラメータ
@@ -929,7 +929,7 @@ embedded-inverter-blueprint-c/
 
 ## 12. 拡張方針
 
-- **ほかのマイコンへの移植**: `layers/04_hardware/` にレジスタの定義、`layers/03_hal/` に `HalInverter` の実装とボードのフォルダを追加する。アプリ層・ミドルウェア層は変更しない。
+- **ほかのマイコンへの移植**: `layers/04_hardware/` にレジスタの定義、`layers/03_hal/` に `HalInverter` の実装とボードのフォルダを追加する。Application 層・Middleware 層は変更しない。
 
 ## 13. 設計判断の記録
 
@@ -944,5 +944,5 @@ embedded-inverter-blueprint-c/
 | ADR-7 | ハードウェアの遮断は、外部の検出回路 ＋ TIM1 のブレーキ入力にする | ゲートドライバの異常出力もそのままつなげる。正負どちらの過電流も外部回路で検出できる | マイコン内蔵のコンパレータ: 部品は減るが、1 本で片側の極性しか見られず、短絡電流が流れる全経路を U・V 相だけでは覆えない |
 | ADR-8 | ベクトル制御の角度は位置センサ（仮想 PMSM では真の角度）から読み、速度は角度の差分から求める | 制御の確かめを、角度の推定誤差と切り分けられる。HAL を変えずに、あとでセンサレスの推定器を middleware に足せる | センサレス（誘起電圧から推定）: 低速で推定できず、制御の不具合と推定の誤差の区別がつきにくい |
 | ADR-9 | ベクトル制御は 100 µs ごとに計算し、CSV は V/f 制御と同じ 10 ms ごとに 1 行出す | 電流制御の帯域（kp ÷ L = 1200 rad/s ≒ 190 Hz）の約 50 倍の頻度で計算しつつ、CSV の行数・時刻の列を V/f 制御と揃える | CSV も 100 µs ごとに出す: 行が 100 倍になり、波形を見るツールと期待値の扱いが変わる |
-| ADR-10 | 過電流は 3 周期連続で超えたときだけトリップし、判定器（`OcFilter`）をミドルウェア層に置く | 1 周期だけの計測ノイズで FAULT にならない。V/f 制御とベクトル制御の app 層が同じ判定器を使え、他層に依存しない純粋ロジックとして単体テストできる。待つのは 2 周期だけで、速い過電流はハードウェアの遮断（ADR-7）が受け持つ | 1 回で遮断する（従来）: ノイズで止まる。計測値の移動平均: 大きな過電流でも遮断が遅れ、NaN を扱いにくい |
-| ADR-11 | アプリ層は HAL を直接呼ばず、ミドルウェア層の `inverter_io` を通す。main は Hardware 層を直接使わず、HAL 層の実装を通す | 層がすぐ下の層だけを使うので、HAL の変更の影響がアプリ層に及ばない。HAL を呼ぶ場所が 1 つになり、呼び出しの順番（電流 → 角度 → 遮断の記録）を 1 か所のテストで守れる | アプリ層から HAL を直接呼ぶ（従来）: 部品は 1 つ減るが、アプリ層が 2 つ下の層を知ることになる |
+| ADR-10 | 過電流は 3 周期連続で超えたときだけトリップし、判定器（`OcFilter`）を Middleware 層に置く | 1 周期だけの計測ノイズで FAULT にならない。V/f 制御とベクトル制御の Application 層が同じ判定器を使え、他層に依存しない純粋ロジックとして単体テストできる。待つのは 2 周期だけで、速い過電流はハードウェアの遮断（ADR-7）が受け持つ | 1 回で遮断する（従来）: ノイズで止まる。計測値の移動平均: 大きな過電流でも遮断が遅れ、NaN を扱いにくい |
+| ADR-11 | Application 層は HAL を直接呼ばず、Middleware 層の `inverter_io` を通す。main は Hardware 層を直接使わず、HAL 層の実装を通す | 層がすぐ下の層だけを使うので、HAL の変更の影響が Application 層に及ばない。HAL を呼ぶ場所が 1 つになり、呼び出しの順番（電流 → 角度 → 遮断の記録）を 1 か所のテストで守れる | Application 層から HAL を直接呼ぶ（従来）: 部品は 1 つ減るが、Application 層が 2 つ下の層を知ることになる |

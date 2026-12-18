@@ -27,9 +27,9 @@ enum Layer {
     Main,
     /// 組み立て側だけが使う部品（指令の解析）
     MainPart,
-    /// アプリ層
+    /// Application 層
     App,
-    /// ミドルウェア層
+    /// Middleware 層
     Middleware,
     /// HAL 層のインタフェース
     Hal,
@@ -105,14 +105,14 @@ fn manifests() -> BTreeMap<String, String> {
 
 /// UT-ARCH-01 クレートどうしの依存は、コンポーネント図の矢印だけにする
 ///
-/// - **目的**: 下の層を飛ばす依存（アプリ層 → HAL 層、main → Hardware 層など）と、上の層への依存が入らないことを確認する。
+/// - **目的**: 下の層を飛ばす依存（Application 層 → HAL 層、main → Hardware 層など）と、上の層への依存が入らないことを確認する。
 /// - **技法**: 全クレートの網羅
 /// - **手順**:
 ///   1. `crates/` の全クレートの `Cargo.toml` から、`path` で指定した依存を読む
 /// - **期待値**:
 ///   - どのクレートも、フォルダ名から層が決まる
 ///   - 依存先の層が、依存元の層から使ってよい層に入っている
-///   - 6 つの層（main・アプリ・ミドルウェア・HAL の実装・Hardware・Library）のクレートがすべてある
+///   - 6 つの層（main・Application・Middleware・HAL の実装・Hardware・Library）のクレートがすべてある
 /// - **Verifies**: SPEC-ARCH-002
 #[test]
 fn crate_dependencies_follow_the_component_diagram() {

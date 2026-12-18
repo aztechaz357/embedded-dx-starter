@@ -24,7 +24,7 @@ requirements:
         kind: constraint
         verification:
           - method: test
-            by: CI の stm32 ジョブで、arm-none-eabi-gcc により app 層と HAL 層の実機の実装をリンクする（テスト設計書 AT-03）
+            by: CI の stm32 ジョブで、arm-none-eabi-gcc により Application 層と HAL 層の実機の実装をリンクする（テスト設計書 AT-03）
             targets: [c]
           - method: test
             by: CI の rust ジョブで、inv_app と HAL 層の実機の実装を NUCLEO-G474RE のファームウェアとしてリンクする（Rust 版のテスト設計書 AT-04）
@@ -109,6 +109,6 @@ requirements:
         note: 制御周期ごとの過電流の判定では、遮断まで 10 ms 以上掛かることがあり、短絡からパワー半導体を守れないため。TIM1 のブレーキ入力を使う
       - id: SPEC-HW-016
         text: >-
-          遮断信号で遮断したら、信号が戻っても自動では復帰しない。遮断の記録を app 層に伝え、
+          遮断信号で遮断したら、信号が戻っても自動では復帰しない。遮断の記録を Application 層に伝え、
           記録が残っている間は電圧の指令を受けてもゲートを有効にしない
         targets: [c, rs]

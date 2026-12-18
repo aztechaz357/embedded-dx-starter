@@ -1,6 +1,6 @@
 /**
  * @file control_vf.c
- * @brief [ミドルウェア層] V/f 一定制御・加減速ランプ・過電流保護（連続 N 回の判定器を含む）の実装
+ * @brief [Middleware 層] V/f 一定制御・加減速ランプ・過電流保護（連続 N 回の判定器を含む）の実装
  */
 #include "control_vf.h"
 

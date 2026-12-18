@@ -1,6 +1,6 @@
 /**
  * @file sim_motor.h
- * @brief [Hardware層] PC 用模擬モータ（RL 一次遅れ回路）
+ * @brief [Hardware 層] PC 用模擬モータ（RL 一次遅れ回路）
  *
  * 回路方程式 \f$ V = R i + L \frac{di}{dt} \f$ を前進オイラー法で積分する。
  * インバータのゲートの状態も持つ。使うのは HAL 層の模擬インバータ（sim_inverter）だけにする。

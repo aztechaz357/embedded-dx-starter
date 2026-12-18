@@ -1,6 +1,6 @@
 /**
  * @file stm32_pwm_calc.h
- * @brief [HAL層] PWM の計算（レジスタに触らない純粋関数）
+ * @brief [HAL 層] PWM の計算（レジスタに触らない純粋関数）
  */
 #ifndef STM32_PWM_CALC_H
 #define STM32_PWM_CALC_H

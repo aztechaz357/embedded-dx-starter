@@ -7,7 +7,7 @@
  *
  * @par 共通の前提条件
  * - 制御周期は 10 ms（SIM_DT_S）
- * - 指令の反映先は、本物の App 層と模擬モータ（sim_motor）を DI でつないだもの
+ * - 指令の反映先は、本物の Application 層と模擬モータ（sim_motor）を DI でつないだもの
  *
  * @par テスト技法
  * 同値分割（5 種類の指令 / 空行 / 形式違い）と境界値（周波数・抵抗の範囲、行の長さ）。
@@ -159,12 +159,12 @@ TEST(SimCommandTest, RejectsMalformedCommands)
 /**
  * @test UT-SCMD-04 指令を制御ソフトとシミュレーションに反映する
  * @par 目的
- * 指令が App 層の運転・停止・異常リセットと、模擬モータの負荷抵抗に届くことを確認する。
+ * 指令が Application 層の運転・停止・異常リセットと、模擬モータの負荷抵抗に届くことを確認する。
  * @verifies SPEC-SIM-007
  * @par 技法
  * 状態遷移（STOP → RUN → FAULT → STOP）
  * @par 前提
- * 本物の App 層に模擬モータ（20 Ω、0.5 H）を DI でつなぐ（sim_inv と同じ構成）
+ * 本物の Application 層に模擬モータ（20 Ω、0.5 H）を DI でつなぐ（sim_inv と同じ構成）
  * @par 手順
  * -# run 50 を反映して 1 周期進める
  * -# load 1 を反映し、過電流になるまで周期を進める
@@ -354,8 +354,8 @@ TEST(SimCommandTest, ParsesTorqueWithinRange)
  * @par 技法
  * 状態遷移（STOP → RUN → FAULT → STOP）と同値分割（使える指令 / 無視する指令）
  * @par 前提
- * 本物の App 層（app_vec）に仮想 PMSM を DI でつなぐ（sim_inv --control vector と同じ構成）。
- * 比べるために、V/f 制御の App 層と模擬モータ（20 Ω）も用意する
+ * 本物の Application 層（app_vec）に仮想 PMSM を DI でつなぐ（sim_inv --control vector と同じ構成）。
+ * 比べるために、V/f 制御の Application 層と模擬モータ（20 Ω）も用意する
  * @par 手順
  * -# run 20、torque 1.5 をベクトル制御に反映して 1 周期進める
  * -# load 1 をベクトル制御に、torque 3 を V/f 制御に反映する

@@ -1,11 +1,11 @@
 /**
  * @file inverter_io.h
- * @brief [ミドルウェア層] インバータの入出力（計測・電圧指令・遮断）
+ * @brief [Middleware 層] インバータの入出力（計測・電圧指令・遮断）
  *
- * アプリ層の代わりに HAL（hal_inverter.h）を呼ぶ、ミドルウェア層でただ 1 つの部品。
- * アプリ層はこのヘッダだけを使い、HAL を直接参照しない（SPEC-ARCH-002）。
+ * Application 層の代わりに HAL（hal_inverter.h）を呼ぶ、Middleware 層でただ 1 つの部品。
+ * Application 層はこのヘッダだけを使い、HAL を直接参照しない（SPEC-ARCH-002）。
  *
- * HAL の構造体は前方宣言だけにする。hal_inverter.h を読み込まないので、アプリ層から HAL の関数を
+ * HAL の構造体は前方宣言だけにする。hal_inverter.h を読み込まないので、Application 層から HAL の関数を
  * 呼ぶとコンパイルエラーになる。
  *
  * 単体テストは tests/test_inverter_io.cpp を参照。

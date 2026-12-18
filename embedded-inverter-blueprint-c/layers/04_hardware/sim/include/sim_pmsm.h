@@ -1,6 +1,6 @@
 /**
  * @file sim_pmsm.h
- * @brief [Hardware層] PC 用の仮想 PMSM（表面磁石形の永久磁石同期モータ）
+ * @brief [Hardware 層] PC 用の仮想 PMSM（表面磁石形の永久磁石同期モータ）
  *
  * dq 軸の電圧方程式と運動方程式を、前進オイラー法で積分する。
  * - 電圧: \f$ v_d = R i_d + L \frac{di_d}{dt} - \omega_e L i_q \f$、

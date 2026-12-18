@@ -1,6 +1,6 @@
 /**
  * @file control_vf.h
- * @brief [ミドルウェア層] V/f 一定制御・加減速ランプ・過電流保護ロジック（連続 N 回の判定器を含む）
+ * @brief [Middleware 層] V/f 一定制御・加減速ランプ・過電流保護ロジック（連続 N 回の判定器を含む）
  *
  * 共通ライブラリ（lib_math）だけを使う純粋ロジック（ハードウェア・標準ライブラリ非依存）。
  * 単体テストは tests/test_middleware_vf.cpp を参照。

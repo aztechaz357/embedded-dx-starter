@@ -1,6 +1,6 @@
 //! インバータの入出力（計測・電圧の指令・遮断）
 //!
-//! アプリ層の代わりに HAL を呼ぶ、ただ 1 つの部品。アプリ層は [`InverterPort`]・[`VecInverterPort`] だけを使うので、
+//! Application 層の代わりに HAL を呼ぶ、ただ 1 つの部品。Application 層は [`InverterPort`]・[`VecInverterPort`] だけを使うので、
 //! HAL 層（`inv_hal`）に依存しない（SPEC-ARCH-002）。C 言語版の `inverter_io.c` に当たる。
 //!
 //! ```mermaid
@@ -34,7 +34,7 @@ pub struct VecInverterInput {
     pub hw_tripped: bool,
 }
 
-/// V/f 制御の入出力（アプリ層から見たインバータ）
+/// V/f 制御の入出力（Application 層から見たインバータ）
 pub trait InverterPort {
     /// 電流とハードウェア遮断の記録を 1 回ずつ読む（記録は読むと消えるので、制御周期に 1 回だけ呼ぶ）
     fn measure(&mut self) -> InverterInput;
@@ -46,7 +46,7 @@ pub trait InverterPort {
     fn shutdown(&mut self);
 }
 
-/// ベクトル制御の入出力（アプリ層から見たインバータ）
+/// ベクトル制御の入出力（Application 層から見たインバータ）
 pub trait VecInverterPort {
     /// 三相の電流・機械角・ハードウェア遮断の記録を 1 回ずつ読む（制御周期に 1 回だけ呼ぶ）
     fn measure(&mut self) -> VecInverterInput;

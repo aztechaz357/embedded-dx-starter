@@ -1,6 +1,6 @@
 /**
  * @file stm32_inverter.c
- * @brief [HAL層] STM32G4 の TIM1・ADC による三相インバータの実装
+ * @brief [HAL 層] STM32G4 の TIM1・ADC による三相インバータの実装
  */
 #include "stm32_inverter.h"
 

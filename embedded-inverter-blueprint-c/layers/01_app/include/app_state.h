@@ -1,8 +1,8 @@
 /**
  * @file app_state.h
- * @brief [アプリ層] インバータ状態遷移・制御ループ統括
+ * @brief [Application 層] インバータ状態遷移・制御ループ統括
  *
- * App 層は Middleware 層（control_vf・inverter_io）と Library だけに依存する。
+ * Application 層は Middleware 層（control_vf・inverter_io）と Library だけに依存する。
  * HAL 層と Hardware 層は参照できない（CMake で機械的に禁止。SPEC-ARCH-002）。
  *
  * ### 状態遷移図
@@ -38,7 +38,7 @@ typedef enum InvState {
 
 /** @brief アプリケーションコンテキスト */
 typedef struct AppContext {
-    InverterIo io;      /**< 計測・電圧指令・遮断（ミドルウェア層） */
+    InverterIo io;      /**< 計測・電圧指令・遮断（Middleware 層） */
     VfController vf;    /**< V/f 制御器 */
     OcFilter oc_filter; /**< 過電流の連続 N 回判定器 */
     InvState state;     /**< 現在の状態 */
@@ -87,9 +87,9 @@ void app_reset_fault(AppContext *app);
  * @mermaid
  * sequenceDiagram
  *     participant Main as main (10ms周期)
- *     participant App as App層 app_tick
- *     participant VF as Middleware層 control_vf
- *     participant IO as Middleware層 inverter_io
+ *     participant App as Application 層 app_tick
+ *     participant VF as Middleware 層 control_vf
+ *     participant IO as Middleware 層 inverter_io
  *     participant HAL as HAL (main が選んだ実装)
  *     Main->>App: app_tick(dt)
  *     App->>IO: inverter_io_measure()

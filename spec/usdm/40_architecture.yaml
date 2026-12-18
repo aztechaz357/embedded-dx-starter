@@ -19,7 +19,7 @@ requirements:
         text: ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る
         verification:
           - method: test
-            by: Fake HAL を注入した app 層の単体テストで、ハードウェアなしに全状態遷移を検証する
+            by: Fake HAL を注入した Application 層の単体テストで、ハードウェアなしに全状態遷移を検証する
             targets: [c, rs]
 
   - id: REQ-ARCH-02

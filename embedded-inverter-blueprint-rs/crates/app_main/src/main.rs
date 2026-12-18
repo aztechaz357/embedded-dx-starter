@@ -61,7 +61,7 @@ enum Target {
 }
 
 impl Target {
-    /// 制御方式に合わせて組み立てる（DI: HAL の実装（模擬インバータ）→ ミドルウェア層の入出力 → App の順につなぐ）
+    /// 制御方式に合わせて組み立てる（DI: HAL の実装（模擬インバータ）→ Middleware 層の入出力 → App の順につなぐ）
     fn new(control: Control) -> Self {
         match control {
             Control::Vf => Self::Vf(InverterApp::new(
@@ -273,7 +273,7 @@ fn apply_commands(
 fn run(opt: &SimOptions, mut script: Script) -> io::Result<()> {
     let last_step = opt.last_step();
 
-    // --- DI: HAL の実装（模擬インバータ）→ ミドルウェア層の入出力 → App の順につなぐ（ジェネリクスによる静的ディスパッチ）---
+    // --- DI: HAL の実装（模擬インバータ）→ Middleware 層の入出力 → App の順につなぐ（ジェネリクスによる静的ディスパッチ）---
     let mut target = Target::new(opt.control);
 
     let input = opt.realtime.then(spawn_stdin_reader);

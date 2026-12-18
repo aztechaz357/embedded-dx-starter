@@ -1,6 +1,6 @@
 /**
  * @file sim_inverter.h
- * @brief [HAL層] PC 用の模擬インバータ（V/f 制御用の HalInverter の実装）
+ * @brief [HAL 層] PC 用の模擬インバータ（V/f 制御用の HalInverter の実装）
  *
  * Hardware 層の模擬モータ（sim_motor）を HalInverter として使えるようにする。
  * main は、HAL にない操作（時間を進める・負荷を変える）もこのヘッダの関数で行い、Hardware 層を直接使わない。
