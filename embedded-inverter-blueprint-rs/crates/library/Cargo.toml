@@ -1,0 +1,13 @@
+[package]
+name = "inv_library"
+description = "[Library] math functions and constants shared by the app, middleware and HAL layers (no_std, zero dependencies)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# どの層にも、外部のクレートにも依存しない
+[dependencies]
+
+[lints]
+workspace = true

@@ -43,16 +43,16 @@ tsan:
     cmake --build build-tsan -j --target test_control_task
     setarch -R ./build-tsan/bin/test_control_task
 
-# カバレッジ有効ビルド → テスト → gcovr で HTML と lcov.info を生成（app・middleware・実機ドライバの行か分岐が 100% でなければ失敗）
+# カバレッジ有効ビルド → テスト → gcovr で HTML と lcov.info を生成（app・middleware・library・HAL の実装の行か分岐が 100% でなければ失敗）
 cov:
     cmake -S . -B build-cov -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
     cmake --build build-cov -j
     cmake -DDIR=build-cov -P cmake/clean_coverage_data.cmake
     ctest --test-dir build-cov --output-on-failure
     cmake -E make_directory build-cov/html
-    uvx gcovr --root . --object-directory build-cov --filter layers/01_app/ --filter layers/02_middleware/ --filter layers/04_driver/stm32/ --exclude-unreachable-branches --txt-metric branch --html-details build-cov/html/index.html --html-title "embedded-inverter-blueprint-c coverage" --lcov build-cov/lcov.info --print-summary --fail-under-line 100 --fail-under-branch 100
+    uvx gcovr --root . --object-directory build-cov --filter library/ --filter layers/01_app/ --filter layers/02_middleware/ --filter layers/03_hal/ --exclude-unreachable-branches --txt-metric branch --html-details build-cov/html/index.html --html-title "embedded-inverter-blueprint-c coverage" --lcov build-cov/lcov.info --print-summary --fail-under-line 100 --fail-under-branch 100
 
-# layers/ と app_main/ の .c/.h を clang-format で整形
+# layers/・library/・app_main/・firmware/ の .c/.h を clang-format で整形
 fmt:
     cmake -DMODE=fix -DCLANG_FORMAT={{clang_format}} -P cmake/run_clang_format.cmake
 
@@ -62,7 +62,7 @@ fmt-check:
 
 # cppcheck による静的解析と、MISRA C:2012（cppcheck）・SEI CERT C（clang-tidy）の検査（警告があれば失敗）
 lint: && misra cert
-    {{cppcheck}} --enable=warning,style,performance,portability --error-exitcode=1 --std=c11 --inline-suppr --quiet -I layers/01_app/include -I layers/02_middleware/include -I layers/03_hal/include -I layers/04_driver/sim/include -I layers/04_driver/stm32/include layers/ app_main/
+    {{cppcheck}} --enable=warning,style,performance,portability --error-exitcode=1 --std=c11 --inline-suppr --quiet -I layers/01_app/include -I layers/02_middleware/include -I layers/03_hal/include -I library/include -I layers/03_hal/sim/include -I layers/03_hal/stm32/include -I layers/03_hal/nucleo_g474re/include -I layers/04_hardware/sim/include -I layers/04_hardware/stm32/include layers/ library/ app_main/
 
 # MISRA C:2012 の検査（docs/design/misra-deviations.md の逸脱一覧にない指摘があれば失敗。報告は build/misra-report.txt）
 #   CMSIS のマクロを解釈するため、ヘッダの取得（CMake の構成）を先に行う

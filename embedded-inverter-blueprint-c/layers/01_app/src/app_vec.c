@@ -6,6 +6,8 @@
  */
 #include "app_vec.h"
 
+#include "lib_math.h"
+
 /**
  * @brief 出力を停止し、ゲートを遮断する（STOP への遷移と過電流トリップで共用）
  * @param app アプリケーションコンテキスト
@@ -14,7 +16,7 @@
 static void vec_app_shutdown_output(VecAppContext *app)
 {
     app->voltage_v = 0.0f;
-    app->hal->gate_shutdown(app->hal->ctx);
+    vec_inverter_io_shutdown(&app->io);
 }
 
 /**
@@ -40,17 +42,17 @@ static void vec_app_handle_run(VecAppContext *app, const VecSinCos *sc, float dt
 
     ref.d = 0.0f;
     ref.q = vec_speed_pi(&app->vec, ref_hz, app->speed_hz, dt_s);
-    v_dq = vec_current_pi(&app->vec, &ref, &app->current_dq, (2.0f * VEC_PI) * app->speed_hz, dt_s);
+    v_dq = vec_current_pi(&app->vec, &ref, &app->current_dq, LIB_TWO_PI * app->speed_hz, dt_s);
     app->voltage_v = vec_magnitude(&v_dq);
     v_ab = vec_inv_park(&v_dq, sc);
     v_abc = vec_inv_clarke(&v_ab);
-    app->hal->set_phase_voltages(app->hal->ctx, v_abc.u, v_abc.v, v_abc.w);
+    vec_inverter_io_output(&app->io, &v_abc);
 }
 
-void vec_app_init(VecAppContext *app, const HalVectorInverter *hal, const VfConfig *ramp_cfg,
+void vec_app_init(VecAppContext *app, const VecInverterIo *io, const VfConfig *ramp_cfg,
                   const VecConfig *vec_cfg)
 {
-    app->hal = hal;
+    app->io = *io;
     vf_init(&app->ramp, ramp_cfg);
     vec_init(&app->vec, vec_cfg);
     oc_filter_reset(&app->oc_filter);
@@ -92,34 +94,28 @@ void vec_app_reset_fault(VecAppContext *app)
 /* 制御周期処理（Doxygen コメントは app_vec.h の宣言に書く） */
 void vec_app_tick(VecAppContext *app, float dt_s)
 {
-    VecAbc i_abc;
+    /* FAULT 中も毎周期計測し、ハードウェア遮断の古い記録がリセット後に残らないようにする */
+    const VecInverterInput in = vec_inverter_io_measure(&app->io);
     VecAlphaBeta i_ab;
     VecSinCos sc;
-    float mech_angle;
-    bool hw_tripped;
     bool overcurrent;
 
-    app->hal->read_phase_currents(app->hal->ctx, &i_abc.u, &i_abc.v, &i_abc.w);
-    mech_angle = app->hal->read_rotor_angle_rad(app->hal->ctx);
-    /* FAULT 中も毎周期確かめ、古い記録がリセット後に残らないようにする */
-    hw_tripped = app->hal->poll_hw_trip(app->hal->ctx);
-
-    app->speed_hz = vec_update_speed(&app->vec, mech_angle, dt_s);
-    sc = vec_sincos(app->vec.cfg.pole_pairs * mech_angle);
-    i_ab = vec_clarke(&i_abc);
+    app->speed_hz = vec_update_speed(&app->vec, in.mech_angle_rad, dt_s);
+    sc = vec_sincos(app->vec.cfg.pole_pairs * in.mech_angle_rad);
+    i_ab = vec_clarke(&in.current_a);
     app->current_dq = vec_park(&i_ab, &sc);
     app->current_a = vec_magnitude(&app->current_dq);
 
     /* 三相のどれか 1 つでも過電流なら、絶対値が最大の相も過電流 */
-    overcurrent = vf_is_overcurrent(&app->ramp.cfg, i_abc.u) ||
-                  vf_is_overcurrent(&app->ramp.cfg, i_abc.v) ||
-                  vf_is_overcurrent(&app->ramp.cfg, i_abc.w);
+    overcurrent = vf_is_overcurrent(&app->ramp.cfg, in.current_a.u) ||
+                  vf_is_overcurrent(&app->ramp.cfg, in.current_a.v) ||
+                  vf_is_overcurrent(&app->ramp.cfg, in.current_a.w);
 
     /* 過電流保護は全状態に優先する（FAULT 中は判定を繰り返さない） */
     if (app->state != INV_STATE_FAULT) {
         /* 過電流が OC_TRIP_COUNT 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ */
         const bool oc_tripped = oc_filter_update(&app->oc_filter, overcurrent);
-        if (hw_tripped || oc_tripped) {
+        if (in.hw_tripped || oc_tripped) {
             app->state = INV_STATE_FAULT;
             app->run_cmd = false;
             vf_reset(&app->ramp);

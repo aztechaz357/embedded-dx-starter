@@ -1,9 +1,8 @@
 /**
  * @file control_vec.h
- * @brief [ミドルウェア層] ベクトル制御（座標変換・電流制御・速度制御）と、その計算に使う数学関数
+ * @brief [ミドルウェア層] ベクトル制御（座標変換・電流制御・速度制御）
  *
- * 他層に一切依存しない純粋ロジック（ハードウェア・標準ライブラリ非依存。SPEC-ARCH-003）。
- * 正弦・余弦・平方根は math.h を使わずに計算する。
+ * 共通ライブラリ（lib_math）だけを使う純粋ロジック（ハードウェア・標準ライブラリ非依存。SPEC-ARCH-003）。
  *
  * - 変換は振幅を保つ形とする（三相の振幅と、αβ 軸・dq 軸のベクトルの大きさが等しい）。
  * - 角度 θ は電気角 [rad] で、U 相の巻線の向きから回転の向きに測る。
@@ -19,12 +18,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-/** @brief 円周率 π */
-#define VEC_PI 3.1415927f
-
-/** @brief vec_sincos が受け付ける角度の絶対値の上限 [rad]（これを超える角度と NaN では正弦・余弦とも 0 を返す） */
-#define VEC_ANGLE_LIMIT_RAD 1024.0f
 
 /** @brief 三相の量（U・V・W 相） */
 typedef struct VecAbc {
@@ -58,7 +51,7 @@ typedef struct VecSinCos {
  * （余弦は cos θ = sin(θ + π/2)）。−4π〜4π での誤差は 1e-5 以下。
  *
  * @param theta 角度 [rad]
- * @return sin θ と cos θ。|θ| が VEC_ANGLE_LIMIT_RAD を超えるときと NaN のときは、どちらも 0
+ * @return sin θ と cos θ。|θ| が LIB_ANGLE_LIMIT_RAD を超えるときと NaN のときは、どちらも 0
  * @trace SPEC-VEC-004
  */
 VecSinCos vec_sincos(float theta);
@@ -165,7 +158,7 @@ void vec_reset(VecController *vec);
  *
  * 電気角 = 極対数 × 機械角 とし、前の周期からの変化を −π〜π に戻してから、変化 ÷ (2π × 制御周期) とする。
  * リセット後の最初の呼び出しは、前の角度がないので 0 Hz とする。
- * 変化の絶対値が VEC_ANGLE_LIMIT_RAD を超えるとき（角度が NaN のときを含む）も 0 Hz とする。
+ * 変化の絶対値が LIB_ANGLE_LIMIT_RAD を超えるとき（角度が NaN のときを含む）も 0 Hz とする。
  *
  * @param vec        制御器
  * @param mech_angle 回転子の機械角 [rad]（0〜2π）

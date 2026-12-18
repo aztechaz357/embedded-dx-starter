@@ -1,5 +1,5 @@
 # CI: C 版・Rust 版それぞれ フォーマット検査 → 静的解析 → テスト → カバレッジ → 波形 → 設計書（just all）
-#     + C 版・Rust 版の実機ドライバ（STM32G4）のクロスビルド
+#     + C 版・Rust 版の実機の HAL（STM32G4）のクロスビルド
 #     + C 版・Rust 版のファームウェアを仮想評価ボード（Renode）で動かすテスト
 #     + C 版の割り込み共有のデータ競合の検査（ThreadSanitizer）
 #     + C 版と Rust 版のシミュレーション CSV 完全一致チェック
@@ -120,7 +120,7 @@ jobs:
           path: embedded-inverter-blueprint-c/docs/metrics/waveform.png
           if-no-files-found: ignore
 
-  # 実機ドライバ（STM32G4）: app 層とリンクできることを確かめる（単体テストは all ジョブで実行）
+  # 実機の HAL（STM32G4）: app 層とリンクできることを確かめる（単体テストは all ジョブで実行）
   stm32:
     runs-on: ubuntu-24.04
     steps:
@@ -142,7 +142,7 @@ jobs:
           uv tool install rust-just
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: 実機ドライバとファームウェアのクロスビルド
+      - name: 実機の HAL とファームウェアのクロスビルド
         run: just stm32
 
       # 仮想評価ボード（tools/virtual-board）: 実機に書き込むのと同じファームウェアを、仮想モータにつないで動かす
@@ -207,7 +207,7 @@ jobs:
       - name: no_std 層のベアメタル（Cortex-M4F）ビルド
         run: just nostd
 
-      - name: 実機ドライバとファームウェア（STM32G474）のビルド
+      - name: 実機の HAL とファームウェア（STM32G474）のビルド
         run: just stm32
 
       # C 版と同じ仮想評価ボードとテストで、Rust 版のファームウェアを動かす（stm32 ジョブを参照）

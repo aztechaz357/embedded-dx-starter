@@ -1,12 +1,15 @@
 # embedded-inverter-blueprint-rs: Cargo Workspace ルート
 #
-# 4 層レイヤードアーキテクチャ。依存方向は各クレートの [dependencies] だけで決まり、
+# レイヤードアーキテクチャ。依存方向は各クレートの [dependencies] だけで決まり、
 # 宣言していないクレートは `use` できない（コンパイルエラー）= 依存ルールの機械的な強制。
+# [dependencies] 自体が図から外れていないかは crates/app_main/tests/architecture.rs で検査する。
 #
-#   inv_app ──▶ inv_middleware
-#      └──────▶ inv_hal ◀── inv_driver_sim, inv_driver_stm32
-#   app_main ──▶ inv_app + inv_driver_sim + inv_command（DI の組み立てのみ）
-#   firmware ──▶ inv_app + inv_driver_stm32 + inv_command（評価ボード用の DI の組み立て）
+#   main（app_main・firmware）──▶ 01_app ──▶ 02_middleware ──▶ 03_hal
+#   main ──▶ 02_middleware・03_hal_*
+#   03_hal_sim           ──▶ 03_hal・04_hardware_sim
+#   03_hal_stm32         ──▶ 03_hal
+#   03_hal_nucleo_g474re ──▶ 03_hal_stm32・04_hardware_stm32
+#   01_app・02_middleware・03_hal_stm32 ──▶ library
 # Trace: SPEC-ARCH-002
 [workspace]
 resolver = "2"
@@ -14,11 +17,15 @@ members = [
     "crates/01_app",
     "crates/02_middleware",
     "crates/03_hal",
-    "crates/04_driver_sim",
-    "crates/04_driver_stm32",
+    "crates/03_hal_nucleo_g474re",
+    "crates/03_hal_sim",
+    "crates/03_hal_stm32",
+    "crates/04_hardware_sim",
+    "crates/04_hardware_stm32",
     "crates/app_main",
     "crates/command",
     "crates/firmware",
+    "crates/library",
 ]
 
 [workspace.package]

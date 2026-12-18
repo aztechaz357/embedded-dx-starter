@@ -18,7 +18,9 @@ body:
         - 01_app
         - 02_middleware
         - 03_hal
-        - 04_driver
+        - 04_hardware
+        - library
+        - main（app_main・firmware）
         - その他 (CI・ドキュメント)
     validations:
       required: true

@@ -1,6 +1,6 @@
 //! NUCLEO-G474RE で動くファームウェア（DI の組み立てと、UART による操作・記録）
 //!
-//! PC の `sim_inv` と同じ `inv_app` を、実機ドライバ `inv_driver_stm32` と組み合わせる。端子・UART の形式・
+//! PC の `sim_inv` と同じ `inv_app` を、HAL 層の実機の実装（`inv_hal_stm32`・`inv_hal_nucleo_g474re`）と組み合わせる。端子・UART の形式・
 //! 動作は C 言語版のファームウェアと同じなので、仮想評価ボードのテストと波形表示ツールを共用できる。
 //!
 //! - 出力: 制御周期ごとに CSV を 1 行（`time_s,state,freq_hz,voltage_v,current_a`）。`#` で始まる行は通知
@@ -10,23 +10,17 @@
 #![no_std]
 #![no_main]
 
-mod adc;
-mod board;
-mod tim1;
-mod uart;
-
 use core::fmt::Write;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use cortex_m::peripheral::{Peripherals as CorePeripherals, DWT};
 use cortex_m_rt::{entry, exception, ExceptionFrame};
 use inv_app::control_task::ControlTask;
 use inv_app::{ControlConfig, InverterApp, InverterState};
 use inv_command::{parse_command, Command, LineBuffer};
-use inv_driver_stm32::{Config, Stm32Inverter};
-use stm32g4xx_hal::stm32::{interrupt, Peripherals};
-
-use uart::Uart;
+use inv_hal_nucleo_g474re::uart::{self, Uart};
+use inv_hal_nucleo_g474re::{self as board, interrupt, Inverter};
+use inv_hal_stm32::Config;
+use inv_middleware::inverter_io::InverterIo;
 
 /// 制御周期の割り込みの周波数 \[Hz\]（0.01 s）
 const CONTROL_HZ: u32 = 100;
@@ -35,9 +29,9 @@ const FAULT_BLINK: u32 = 10;
 /// CSV に出す電流の上限 \[A\]（計測できないときの無限大を、表示ツールが読める数にする）
 const MAX_SHOWN_A: f64 = 999.999;
 
-/// ドライバの設定
+/// 実機インバータの設定
 const INVERTER: Config = Config {
-    carrier_hz: tim1::CARRIER_HZ,
+    carrier_hz: board::CARRIER_HZ,
     vdc_v: 320.0,
     max_duty: 0.95,
     current_a_per_count: 0.02,
@@ -51,18 +45,8 @@ const CONTROL: ControlConfig = ControlConfig {
     oc_threshold_a: 15.0,
 };
 
-/// このボードのドライバ
-type Inverter = Stm32Inverter<
-    tim1::Phase<0>,
-    tim1::Phase<1>,
-    tim1::Phase<2>,
-    tim1::MainOutput,
-    adc::InjectedAdc,
-    tim1::BreakInput,
->;
-
 /// 制御周期の処理（SysTick 割り込み・PWM の更新割り込み・メイン処理で共有する）
-static TASK: ControlTask<Inverter> =
+static TASK: ControlTask<InverterIo<Inverter>> =
     ControlTask::new(1.0 / CONTROL_HZ as f64, board::CLOCK_HZ / CONTROL_HZ);
 /// 制御周期の割り込みの回数
 static TICKS: AtomicU32 = AtomicU32::new(0);
@@ -72,9 +56,9 @@ static TICKS: AtomicU32 = AtomicU32::new(0);
 /// Trace: SPEC-FW-001
 #[exception]
 fn SysTick() {
-    TASK.on_timer(DWT::cycle_count, |app| {
+    TASK.on_timer(board::cycle_count, |app| {
         let freq_hz = app.freq_hz();
-        app.hal_mut().set_frequency(freq_hz);
+        app.io_mut().hal_mut().set_frequency(freq_hz);
     });
     TICKS.store(TICKS.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
 }
@@ -84,8 +68,8 @@ fn SysTick() {
 /// Trace: SPEC-HW-003
 #[interrupt]
 fn TIM1_UP_TIM16() {
-    tim1::clear_update();
-    TASK.with(|app| app.hal_mut().on_pwm_update());
+    board::clear_pwm_update();
+    TASK.with(|app| app.io_mut().hal_mut().on_pwm_update());
 }
 
 /// UART の受信割り込み
@@ -101,7 +85,7 @@ fn LPUART() {
 #[allow(unsafe_code)]
 #[exception]
 unsafe fn HardFault(_: &ExceptionFrame) -> ! {
-    halt()
+    board::halt()
 }
 
 /// パニック。PWM の出力を止めてから停止する
@@ -109,16 +93,7 @@ unsafe fn HardFault(_: &ExceptionFrame) -> ! {
 /// Trace: SPEC-FW-004
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    halt()
-}
-
-/// PWM の出力を止め、電源を入れ直すまで停止する
-fn halt() -> ! {
-    tim1::shutdown();
-    cortex_m::interrupt::disable();
-    loop {
-        cortex_m::asm::nop();
-    }
+    board::halt()
 }
 
 /// 制御周期 1 回分の状態
@@ -135,7 +110,7 @@ struct Status {
 
 impl Status {
     /// アプリケーションから読む
-    fn of(app: &InverterApp<Inverter>) -> Self {
+    fn of(app: &InverterApp<InverterIo<Inverter>>) -> Self {
         Self {
             state: app.state(),
             freq_hz: app.freq_hz(),
@@ -208,34 +183,29 @@ fn handle_line(uart: &mut Uart, line: &str) {
 /// Trace: SPEC-FW-001, SPEC-FW-002, SPEC-FW-004
 #[entry]
 fn main() -> ! {
-    let (Some(dp), Some(mut cp)) = (Peripherals::take(), CorePeripherals::take()) else {
-        halt(); // 起動直後の 1 回だけ呼ぶので、ここには来ない
-    };
-    cp.DCB.enable_trace();
-    cp.DWT.enable_cycle_counter();
-    let board::Board {
+    let Some(board::Board {
         mut uart,
         mut led,
-        pwm,
-        adc,
-    } = board::init(dp);
+        inverter,
+        interrupts,
+    }) = board::take()
+    else {
+        board::halt(); // 起動直後の 1 回だけ呼ぶので、ここには来ない
+    };
 
-    let inverter = adc.and_then(|adc| {
-        Stm32Inverter::new(pwm.phases, pwm.output, adc, pwm.break_input, INVERTER).ok()
-    });
-    let Some(inverter) = inverter else {
+    let Some(inverter) = inverter.build(INVERTER) else {
         // ゲートは遮断のまま。速い点滅で知らせる
         let _ = writeln!(uart, "# init error: gate is kept off");
         loop {
-            led.set_high();
+            led.set(true);
             board::delay_us(100_000);
-            led.set_low();
+            led.set(false);
             board::delay_us(100_000);
         }
     };
-    TASK.install(InverterApp::new(inverter, CONTROL));
+    TASK.install(InverterApp::new(InverterIo::new(inverter), CONTROL));
     let _ = writeln!(uart, "time_s,state,freq_hz,voltage_v,current_a");
-    board::start_interrupts(&mut cp, CONTROL_HZ);
+    interrupts.start(CONTROL_HZ);
 
     let mut line = LineBuffer::new();
     let mut sent = 0;
@@ -256,7 +226,7 @@ fn main() -> ! {
                 InverterState::Fault => (ticks / FAULT_BLINK).is_multiple_of(2),
                 InverterState::Stop => false,
             };
-            led.set_state(on.into());
+            led.set(on);
         }
         while let Some(byte) = uart::received() {
             match line.push(byte) {
@@ -267,6 +237,6 @@ fn main() -> ! {
                 None => {}
             }
         }
-        cortex_m::asm::wfi();
+        board::wait_for_interrupt();
     }
 }

@@ -31,13 +31,17 @@ from pathlib import Path
 from typing import NamedTuple
 
 # ファームウェアに入るコード（PC だけで動く部品は対象外。理由は逸脱一覧の文書の「対象」）
-TARGETS = ["layers", "firmware", "app_main/sim_command.c"]
+TARGETS = ["layers", "library", "firmware", "app_main/sim_command.c"]
 INCLUDES = [
     "layers/01_app/include",
     "layers/02_middleware/include",
     "layers/03_hal/include",
-    "layers/04_driver/sim/include",
-    "layers/04_driver/stm32/include",
+    "layers/03_hal/sim/include",
+    "layers/03_hal/stm32/include",
+    "layers/03_hal/nucleo_g474re/include",
+    "layers/04_hardware/sim/include",
+    "layers/04_hardware/stm32/include",
+    "library/include",
     "app_main",
     "firmware",
 ]
@@ -198,7 +202,7 @@ def cert_rule(checks: str) -> str:
 def run_clang_tidy(clang_tidy: str, cmsis: Path) -> list[Finding]:
     """SEI CERT C の検査（clang-tidy の cert-*）
 
-    PC 向けのビルド（PC のテストで実機ドライバもビルドする）と同じ定義で解析する。
+    PC 向けのビルド（PC のテストで実機の HAL もビルドする）と同じ定義で解析する。
     """
     header_dirs(cmsis)
     sources = target_files(".c")
@@ -216,7 +220,7 @@ def run_clang_tidy(clang_tidy: str, cmsis: Path) -> list[Finding]:
         "--checks=-*,cert-*",
         "--quiet",
         # 自分のヘッダの指摘も出す（CMSIS は -isystem で読むので出ない）
-        "--header-filter=(layers|firmware|app_main)/",
+        "--header-filter=(layers|library|firmware|app_main)/",
         *(f.as_posix() for f in sources),
         "--",
         "-std=c11",

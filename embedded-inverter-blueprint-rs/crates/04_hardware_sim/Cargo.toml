@@ -1,0 +1,13 @@
+[package]
+name = "inv_hardware_sim"
+description = "[Hardware layer] simulated motors: RL first-order circuit and PMSM (zero dependencies)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Hardware 層は、どの層も Library も使わない
+[dependencies]
+
+[lints]
+workspace = true

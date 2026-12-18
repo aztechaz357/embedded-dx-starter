@@ -3,7 +3,7 @@ group: FW
 title: 評価ボードのファームウェア
 control_modes: [common]
 summary: >-
-  実機ドライバと制御ロジックを評価ボードで動くファームウェアに組み立て、運転・停止・保護を、
+  HAL 層の実機の実装と制御ロジックを評価ボードで動くファームウェアに組み立て、運転・停止・保護を、
   仮想評価ボード（ソフトウェアで作った基板とモータ）と実機の両方で同じ手順で確かめる。
 
 requirements:
@@ -33,7 +33,7 @@ requirements:
         verification:
           - {method: test, by: 仮想評価ボードのテスト VB-11（CI の stm32 ジョブと rust ジョブ）}
       - id: SPEC-FW-004
-        text: 実機ドライバの初期化に失敗したときと、CPU の異常（HardFault）が起きたときは、ゲートを遮断し、電源を入れ直すまで運転しない
+        text: 実機インバータの初期化に失敗したときと、CPU の異常（HardFault）が起きたときは、ゲートを遮断し、電源を入れ直すまで運転しない
         targets: [c, rs]
         verification:
           - {method: test, by: 仮想評価ボードのテスト VB-09・VB-10（CI の stm32 ジョブと rust ジョブ）}

@@ -13,28 +13,29 @@
 //!     participant Main as app_main (100 µs 周期)
 //!     participant App as VectorApp::tick
 //!     participant VEC as inv_middleware::vector
-//!     participant HAL as H: HalVectorInverter
+//!     participant IO as P: VecInverterPort
 //!     Main->>App: tick(dt_s)
-//!     App->>HAL: read_phase_currents() / read_rotor_angle_rad() / poll_hw_trip()
+//!     App->>IO: measure()（三相の電流・機械角・ハードウェア遮断）
 //!     App->>VEC: update_speed → SinCos::new → clarke → park
 //!     alt 過電流（どれか 1 相）またはハードウェア遮断 (最優先)
-//!         App->>HAL: gate_shutdown()
+//!         App->>IO: shutdown()
 //!         Note over App: state = Fault
 //!     else state == Run
 //!         Note over App: SpeedRamp::step（速度の目標）
 //!         alt 停止指令かつ 0 Hz 到達
-//!             App->>HAL: gate_shutdown()
+//!             App->>IO: shutdown()
 //!             Note over App: state = Stop
 //!         else 運転継続
 //!             App->>VEC: speed_pi → current_pi（id* = 0）→ inv_park → inv_clarke
-//!             App->>HAL: set_phase_voltages(vu, vv, vw)
+//!             App->>IO: output(v_uvw)
 //!         end
 //!     end
 //! ```
 
-use inv_hal::HalVectorInverter;
+use inv_library::TWO_PI;
+use inv_middleware::inverter_io::VecInverterPort;
 use inv_middleware::vector::{
-    clarke, inv_clarke, inv_park, magnitude, park, Abc, Dq, SinCos, VectorController, PI,
+    clarke, inv_clarke, inv_park, magnitude, park, Dq, SinCos, VectorController,
 };
 use inv_middleware::{is_overcurrent, OcFilter};
 
@@ -87,11 +88,11 @@ const fn to_f32(x: f64) -> f32 {
     x as f32
 }
 
-/// ベクトル制御のインバータ（HAL をジェネリクスで注入する静的ディスパッチ）
+/// ベクトル制御のインバータ（入出力をジェネリクスで注入する静的ディスパッチ）
 #[derive(Debug)]
-pub struct VectorApp<H: HalVectorInverter> {
-    /// 注入されたハードウェア抽象（テストでは Fake、シミュレーションでは仮想 PMSM）
-    hal: H,
+pub struct VectorApp<P: VecInverterPort> {
+    /// 注入されたインバータの入出力（つなぐ HAL は、テストでは Fake、シミュレーションでは仮想 PMSM の模擬インバータ）
+    io: P,
     /// 過電流しきい値（V/f 制御と共通。`v_per_hz` は使わない）
     cfg: ControlConfig,
     /// 速度の目標のランプ
@@ -114,15 +115,15 @@ pub struct VectorApp<H: HalVectorInverter> {
     voltage_v: f32,
 }
 
-impl<H: HalVectorInverter> VectorApp<H> {
-    /// HAL を注入して生成する（`Stop` 状態から開始）
+impl<P: VecInverterPort> VectorApp<P> {
+    /// インバータの入出力を注入して生成する（`Stop` 状態から開始）
     ///
     /// `cfg` のうち、加減速レート（速度の目標のランプ）と過電流しきい値を使う。
     ///
     /// Trace: SPEC-CMD-001, SPEC-VEC-005, SPEC-PROT-012
-    pub const fn new(hal: H, cfg: ControlConfig, vec_cfg: VecConfig) -> Self {
+    pub const fn new(io: P, cfg: ControlConfig, vec_cfg: VecConfig) -> Self {
         Self {
-            hal,
+            io,
             ramp: SpeedRamp {
                 accel_rate_hz_s: to_f32(cfg.accel_rate_hz_s),
                 freq_hz: 0.0,
@@ -182,18 +183,17 @@ impl<H: HalVectorInverter> VectorApp<H> {
     ///
     /// Trace: SPEC-CMD-002, SPEC-CMD-003, SPEC-CMD-004, SPEC-PROT-001, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-007, SPEC-PROT-009, SPEC-PROT-011, SPEC-PROT-012, SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-016
     pub fn tick(&mut self, dt_s: f32) {
-        let [u, v, w] = self.hal.read_phase_currents();
-        let mech_angle = self.hal.read_rotor_angle_rad();
-        // 記録を残さないよう、Fault 中も毎周期読む
-        let hw_tripped = self.hal.poll_hw_trip();
+        // 遮断の記録を残さないよう、Fault 中も毎周期読む
+        let input = self.io.measure();
+        let abc = input.current_a;
 
-        self.speed_hz = self.vec.update_speed(mech_angle, dt_s);
-        let sc = SinCos::new(self.vec.config().pole_pairs * mech_angle);
-        self.current_dq = park(&clarke(&Abc { u, v, w }), &sc);
+        self.speed_hz = self.vec.update_speed(input.mech_angle_rad, dt_s);
+        let sc = SinCos::new(self.vec.config().pole_pairs * input.mech_angle_rad);
+        self.current_dq = park(&clarke(&abc), &sc);
         self.current_a = magnitude(&self.current_dq);
 
         // 三相のどれか 1 つでも過電流なら、絶対値が最大の相も過電流
-        let overcurrent = [u, v, w]
+        let overcurrent = [abc.u, abc.v, abc.w]
             .iter()
             .any(|&i| is_overcurrent(&self.cfg, f64::from(i)));
 
@@ -201,7 +201,7 @@ impl<H: HalVectorInverter> VectorApp<H> {
         if self.state != InverterState::Fault {
             // 過電流が OC_TRIP_COUNT 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ
             let oc_tripped = self.oc_filter.update(overcurrent);
-            if hw_tripped || oc_tripped {
+            if input.hw_tripped || oc_tripped {
                 self.state = InverterState::Fault;
                 self.run_cmd = false;
                 self.ramp.reset();
@@ -241,15 +241,11 @@ impl<H: HalVectorInverter> VectorApp<H> {
             d: 0.0,
             q: self.vec.speed_pi(ref_hz, self.speed_hz, dt_s),
         };
-        let v_dq = self.vec.current_pi(
-            &reference,
-            &self.current_dq,
-            (2.0 * PI) * self.speed_hz,
-            dt_s,
-        );
+        let v_dq = self
+            .vec
+            .current_pi(&reference, &self.current_dq, TWO_PI * self.speed_hz, dt_s);
         self.voltage_v = magnitude(&v_dq);
-        let v = inv_clarke(&inv_park(&v_dq, sc));
-        self.hal.set_phase_voltages(v.u, v.v, v.w);
+        self.io.output(&inv_clarke(&inv_park(&v_dq, sc)));
     }
 
     /// 出力を停止し、ゲートを遮断する
@@ -257,7 +253,7 @@ impl<H: HalVectorInverter> VectorApp<H> {
     /// Trace: SPEC-CMD-006, SPEC-PROT-003
     fn shutdown_output(&mut self) {
         self.voltage_v = 0.0;
-        self.hal.gate_shutdown();
+        self.io.shutdown();
     }
 
     /// 現在の状態
@@ -307,14 +303,14 @@ impl<H: HalVectorInverter> VectorApp<H> {
         self.run_cmd
     }
 
-    /// 注入した HAL への参照
-    pub const fn hal(&self) -> &H {
-        &self.hal
+    /// 注入した入出力への参照
+    pub const fn io(&self) -> &P {
+        &self.io
     }
 
-    /// 注入した HAL への可変参照（シミュレーションで仮想 PMSM を進めるために使う）
-    pub fn hal_mut(&mut self) -> &mut H {
-        &mut self.hal
+    /// 注入した入出力への可変参照（main が、つないだ HAL の実装で仮想 PMSM を進めるために使う）
+    pub fn io_mut(&mut self) -> &mut P {
+        &mut self.io
     }
 }
 
@@ -322,12 +318,14 @@ impl<H: HalVectorInverter> VectorApp<H> {
 mod tests {
     //! ベクトル制御のアプリ層の単体テスト（UT-AVEC-01〜08。C 言語版の `test_app_vec.cpp` と同じケース）
     //!
-    //! - テスト構成: 実ドライバの代わりに [`FakeVecHal`] を注入し、三相の電圧指令と呼び出し回数を記録する
+    //! - テスト構成: HAL の実装の代わりに [`FakeVecHal`] を注入し、三相の電圧指令と呼び出し回数を記録する
     //! - 共通の前提: ランプ 50 Hz/s・過電流しきい値 15 A（V/f 制御と同じ）、電流制御・速度制御は製品と同じ値、
     //!   周期 [`DT`] = 100 µs、開始時は `Stop`・電流 0 A・機械角 0 rad
 
     use super::*;
     use core::f64::consts::PI as PI64;
+    use inv_hal::HalVectorInverter;
+    use inv_middleware::inverter_io::VecInverterIo;
 
     /// テストの制御周期 \[s\]（1 周期のランプ幅 = 0.005 Hz）
     const DT: f32 = 1e-4;
@@ -372,7 +370,7 @@ mod tests {
     }
 
     /// Fake HAL を注入したアプリを作る
-    fn new_app() -> VectorApp<FakeVecHal> {
+    fn new_app() -> VectorApp<VecInverterIo<FakeVecHal>> {
         let cfg = ControlConfig {
             v_per_hz: 4.0,
             max_voltage_v: 200.0,
@@ -390,11 +388,11 @@ mod tests {
             flux_wb: 0.2,
             pole_pairs: 2.0,
         };
-        VectorApp::new(FakeVecHal::default(), cfg, vec_cfg)
+        VectorApp::new(VecInverterIo::new(FakeVecHal::default()), cfg, vec_cfg)
     }
 
     /// n 周期進める
-    fn tick(app: &mut VectorApp<FakeVecHal>, n: usize) {
+    fn tick(app: &mut VectorApp<VecInverterIo<FakeVecHal>>, n: usize) {
         for _ in 0..n {
             app.tick(DT);
         }
@@ -448,8 +446,8 @@ mod tests {
         assert_eq!(app.speed_hz(), 0.0);
         assert_eq!(app.voltage_v(), 0.0);
         assert_eq!(app.current_a(), 0.0);
-        assert_eq!(app.hal().pwm_calls, 0);
-        assert_eq!(app.hal().shutdown_calls, 0);
+        assert_eq!(app.io().hal().pwm_calls, 0);
+        assert_eq!(app.io().hal().shutdown_calls, 0);
         assert!(!app.run_cmd());
     }
 
@@ -473,11 +471,11 @@ mod tests {
         assert_eq!(app.state(), InverterState::Run);
         assert_near(app.freq_hz(), 0.005, 1e-9);
         assert_near(app.voltage_v(), 0.024, 1e-7);
-        let [vu, vv, vw] = app.hal().voltages;
+        let [vu, vv, vw] = app.io().hal().voltages;
         assert_near(vu, 0.0, 1e-7);
         assert_near(vv, 3.0_f64.sqrt() / 2.0 * 0.024, 1e-7);
         assert_near(vw, -3.0_f64.sqrt() / 2.0 * 0.024, 1e-7);
-        assert_eq!(app.hal().pwm_calls, 1);
+        assert_eq!(app.io().hal().pwm_calls, 1);
     }
 
     /// UT-AVEC-03 三相の電流と機械角から、dq 軸の電流と速度を毎周期求める（STOP 中も）
@@ -496,11 +494,11 @@ mod tests {
     #[test]
     fn measures_dq_current_and_speed_while_stopped() {
         let mut app = new_app();
-        app.hal_mut().angle_rad = 0.3;
+        app.io_mut().hal_mut().angle_rad = 0.3;
         tick(&mut app, 1);
-        app.hal_mut().angle_rad = 0.301;
-        let theta_e = 2.0 * f64::from(app.hal().angle_rad);
-        set_dq_current(app.hal_mut(), 1.0, 2.0, theta_e);
+        app.io_mut().hal_mut().angle_rad = 0.301;
+        let theta_e = 2.0 * f64::from(app.io().hal().angle_rad);
+        set_dq_current(app.io_mut().hal_mut(), 1.0, 2.0, theta_e);
         tick(&mut app, 1);
         let i = app.current_dq();
         assert_near(i.d, 1.0, 1e-5);
@@ -508,7 +506,7 @@ mod tests {
         assert_near(app.current_a(), 5.0_f64.sqrt(), 1e-5);
         assert_near(app.speed_hz(), 2.0 * 0.001 / (2.0 * PI64 * 1e-4), 0.01);
         assert_eq!(app.state(), InverterState::Stop);
-        assert_eq!(app.hal().pwm_calls, 0);
+        assert_eq!(app.io().hal().pwm_calls, 0);
     }
 
     /// UT-AVEC-04 三相のどれか 1 つでも過電流の周期が N 回続いたら FAULT にしてゲートを遮断する
@@ -535,35 +533,35 @@ mod tests {
         let mut app = new_app();
         app.start(10.0);
         tick(&mut app, 10);
-        let pwm_before = app.hal().pwm_calls;
-        app.hal_mut().currents = [7.5, 7.5, -15.0];
+        let pwm_before = app.io().hal().pwm_calls;
+        app.io_mut().hal_mut().currents = [7.5, 7.5, -15.0];
         tick(&mut app, 1);
         assert_eq!(app.state(), InverterState::Run);
 
-        app.hal_mut().currents[2] = -15.01;
+        app.io_mut().hal_mut().currents[2] = -15.01;
         tick(&mut app, N - 1);
         assert_eq!(app.state(), InverterState::Run);
-        assert_eq!(app.hal().pwm_calls, pwm_before + N);
+        assert_eq!(app.io().hal().pwm_calls, pwm_before + N);
 
         tick(&mut app, 1);
         assert_eq!(app.state(), InverterState::Fault);
         assert_eq!(app.freq_hz(), 0.0);
         assert_eq!(app.voltage_v(), 0.0);
-        assert_eq!(app.hal().shutdown_calls, 1);
-        assert_eq!(app.hal().pwm_calls, pwm_before + N);
+        assert_eq!(app.io().hal().shutdown_calls, 1);
+        assert_eq!(app.io().hal().pwm_calls, pwm_before + N);
 
-        app.hal_mut().currents = [0.0, f32::NAN, 0.0];
+        app.io_mut().hal_mut().currents = [0.0, f32::NAN, 0.0];
         app.reset_fault();
         assert_eq!(app.state(), InverterState::Stop);
         tick(&mut app, N);
         assert_eq!(app.state(), InverterState::Fault);
-        assert_eq!(app.hal().shutdown_calls, 2);
+        assert_eq!(app.io().hal().shutdown_calls, 2);
 
-        app.hal_mut().currents = [16.0, 0.0, 0.0];
+        app.io_mut().hal_mut().currents = [16.0, 0.0, 0.0];
         app.reset_fault();
         tick(&mut app, N);
         assert_eq!(app.state(), InverterState::Fault);
-        assert_eq!(app.hal().shutdown_calls, 3);
+        assert_eq!(app.io().hal().shutdown_calls, 3);
     }
 
     /// UT-AVEC-05 ハードウェア遮断の記録で FAULT にする
@@ -581,10 +579,10 @@ mod tests {
         let mut app = new_app();
         app.start(10.0);
         tick(&mut app, 10);
-        app.hal_mut().hw_trip = true;
+        app.io_mut().hal_mut().hw_trip = true;
         tick(&mut app, 1);
         assert_eq!(app.state(), InverterState::Fault);
-        assert_eq!(app.hal().shutdown_calls, 1);
+        assert_eq!(app.io().hal().shutdown_calls, 1);
     }
 
     /// UT-AVEC-06 停止指令で速度の目標を下げ、0 Hz に達したら STOP にしてゲートを遮断する
@@ -610,8 +608,8 @@ mod tests {
         let mut pwm_before = 0;
         while app.state() == InverterState::Run {
             assert!(ticks < 300, "STOP にならない");
-            assert_eq!(app.hal().shutdown_calls, 0);
-            pwm_before = app.hal().pwm_calls;
+            assert_eq!(app.io().hal().shutdown_calls, 0);
+            pwm_before = app.io().hal().pwm_calls;
             tick(&mut app, 1);
             ticks += 1;
         }
@@ -619,8 +617,8 @@ mod tests {
         assert_eq!(app.state(), InverterState::Stop);
         assert_eq!(app.freq_hz(), 0.0);
         assert_eq!(app.voltage_v(), 0.0);
-        assert_eq!(app.hal().shutdown_calls, 1);
-        assert_eq!(app.hal().pwm_calls, pwm_before);
+        assert_eq!(app.io().hal().shutdown_calls, 1);
+        assert_eq!(app.io().hal().pwm_calls, pwm_before);
     }
 
     /// UT-AVEC-07 FAULT 中は運転指令を無視し、リセット後の運転は積分項を消してから始める
@@ -640,15 +638,15 @@ mod tests {
         let mut app = new_app();
         app.start(10.0);
         tick(&mut app, 100);
-        app.hal_mut().hw_trip = true;
+        app.io_mut().hal_mut().hw_trip = true;
         tick(&mut app, 1);
         assert_eq!(app.state(), InverterState::Fault);
-        let pwm_before = app.hal().pwm_calls;
+        let pwm_before = app.io().hal().pwm_calls;
 
         app.start(10.0);
         tick(&mut app, 1);
         assert_eq!(app.state(), InverterState::Fault);
-        assert_eq!(app.hal().pwm_calls, pwm_before);
+        assert_eq!(app.io().hal().pwm_calls, pwm_before);
 
         app.reset_fault();
         app.reset_fault(); // Fault 以外では何もしない
@@ -673,11 +671,12 @@ mod tests {
     fn voltage_stays_inside_circle() {
         let mut app = new_app();
         app.start(10.0);
-        set_dq_current(app.hal_mut(), 0.0, -14.0, 0.0);
+        set_dq_current(app.io_mut().hal_mut(), 0.0, -14.0, 0.0);
         tick(&mut app, 300);
         assert_near(app.voltage_v(), 200.0, 1e-3);
         let amp = (2.0 / 3.0
             * app
+                .io()
                 .hal()
                 .voltages
                 .iter()

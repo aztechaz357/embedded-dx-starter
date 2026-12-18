@@ -6,7 +6,7 @@
  * → 三相の電圧指令 の順に計算する。
  * 状態（STOP / RUN / FAULT）と遷移の条件、過電流の判定、速度の目標のランプは V/f 制御（app_state）と同じものを使う。
  *
- * App 層は Middleware 層（control_vf・control_vec）と HAL 層（hal_inverter）のみに依存する。
+ * App 層は Middleware 層（control_vf・control_vec・inverter_io）と Library だけに依存する。
  *
  * ### 制御周期の処理
  * @mermaid
@@ -15,23 +15,23 @@
  *     participant App as App層 vec_app_tick
  *     participant VEC as Middleware層 control_vec
  *     participant VF as Middleware層 control_vf
- *     participant HAL as HAL (注入された Driver)
+ *     participant IO as Middleware層 inverter_io（HAL を呼ぶ）
  *     Main->>App: vec_app_tick(dt)
- *     App->>HAL: read_phase_currents() / read_rotor_angle_rad() / poll_hw_trip()
+ *     App->>IO: vec_inverter_io_measure()（三相の電流・機械角・ハードウェア遮断）
  *     App->>VEC: vec_update_speed → vec_sincos → vec_clarke → vec_park
  *     App->>VF: vf_is_overcurrent(各相の電流) → oc_filter_update
  *     alt 過電流が OC_TRIP_COUNT 周期連続 またはハードウェア遮断 (最優先)
- *         App->>HAL: gate_shutdown()
+ *         App->>IO: vec_inverter_io_shutdown()
  *         Note over App: state = FAULT
  *     else RUN 状態
  *         App->>VF: vf_ramp_step(dt)（速度の目標）
  *         alt 停止指令かつ 0 Hz 到達
- *             App->>HAL: gate_shutdown()
+ *             App->>IO: vec_inverter_io_shutdown()
  *             Note over App: state = STOP
  *         else 運転継続
  *             App->>VEC: vec_speed_pi → vec_current_pi（id* = 0）
  *             App->>VEC: vec_inv_park → vec_inv_clarke
- *             App->>HAL: set_phase_voltages(vu, vv, vw)
+ *             App->>IO: vec_inverter_io_output(vu, vv, vw)
  *         end
  *     end
  * @endmermaid
@@ -44,7 +44,7 @@
 #include "app_state.h"
 #include "control_vec.h"
 #include "control_vf.h"
-#include "hal_inverter.h"
+#include "inverter_io.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -52,7 +52,7 @@ extern "C" {
 
 /** @brief ベクトル制御のアプリケーションコンテキスト */
 typedef struct VecAppContext {
-    const HalVectorInverter *hal; /**< 注入された HAL */
+    VecInverterIo io; /**< 計測・電圧指令・遮断（ミドルウェア層） */
     VfController
         ramp; /**< 速度の目標のランプと過電流しきい値（V/f 制御と共通。v_per_hz は使わない） */
     VecController vec;  /**< 電流制御・速度制御 */
@@ -68,12 +68,12 @@ typedef struct VecAppContext {
 /**
  * @brief アプリケーションを初期化する（STOP 状態から開始）
  * @param app      アプリケーションコンテキスト
- * @param hal      注入する HAL（呼び出し側が寿命を管理する）
+ * @param io       注入する入出力（HAL をつないだもの。コピーされる）
  * @param ramp_cfg 速度の目標のランプ（accel_rate_hz_s）と過電流しきい値（oc_threshold_a）
  * @param vec_cfg  電流制御・速度制御のパラメータ
  * @trace SPEC-CMD-001 SPEC-VEC-005 SPEC-PROT-012
  */
-void vec_app_init(VecAppContext *app, const HalVectorInverter *hal, const VfConfig *ramp_cfg,
+void vec_app_init(VecAppContext *app, const VecInverterIo *io, const VfConfig *ramp_cfg,
                   const VecConfig *vec_cfg);
 
 /**

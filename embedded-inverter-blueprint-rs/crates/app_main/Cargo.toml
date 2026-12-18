@@ -10,11 +10,12 @@ publish.workspace = true
 name = "sim_inv"
 path = "src/main.rs"
 
-# DI の組み立てのため、App 層と Driver 層の両方を結合する
+# DI の組み立てのため、App・Middleware・HAL の 3 層を結合する（Hardware 層は直接使わない）
 [dependencies]
 inv_app = { path = "../01_app" }
 inv_command = { path = "../command" }
-inv_driver_sim = { path = "../04_driver_sim" }
+inv_hal_sim = { path = "../03_hal_sim" }
+inv_middleware = { path = "../02_middleware" }
 
 [dev-dependencies]
 # テストで仮想 PMSM に HAL の操作（電圧の指令）を直接行う

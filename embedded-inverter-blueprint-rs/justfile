@@ -7,8 +7,8 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 # cargo doc で Mermaid を描画するためのヘッダ（絶対パスで渡す）
 export RUSTDOCFLAGS := "--html-in-header " + join(justfile_directory(), "docs", "mermaid-header.html")
 
-# カバレッジ対象外（App 層・Middleware 層・実機ドライバだけを計測する）
-cov_ignore := "(03_hal|04_driver_sim|app_main)"
+# カバレッジ対象外（App 層・Middleware 層・Library・HAL 層の実装だけを計測する。「.」はパスの区切り）
+cov_ignore := "(03_hal.src|03_hal_nucleo_g474re|04_hardware|app_main)"
 
 # 分岐カバレッジ（-Z coverage-options=branch）だけに使う nightly。結果が日によって変わらないよう日付で固定する
 nightly := "nightly-2026-12-01"
@@ -41,10 +41,10 @@ run:
 test:
     cargo test --workspace
 
-# cargo-llvm-cov で inv_app / inv_middleware / inv_driver_stm32 のカバレッジ（行が 100% でなければ失敗）→ target/llvm-cov/html, target/lcov.info
+# cargo-llvm-cov で App・Middleware・Library・HAL の実装のカバレッジ（行が 100% でなければ失敗）→ target/llvm-cov/html, target/lcov.info
 cov:
     cargo llvm-cov clean --workspace
-    cargo llvm-cov --no-report -p inv_app -p inv_middleware -p inv_driver_stm32
+    cargo llvm-cov --no-report -p inv_app -p inv_middleware -p inv_library -p inv_hal_sim -p inv_hal_stm32
     cargo llvm-cov report --html --ignore-filename-regex "{{cov_ignore}}"
     cargo llvm-cov report --lcov --output-path target/lcov.info --ignore-filename-regex "{{cov_ignore}}"
     cargo llvm-cov report --summary-only --fail-under-lines 100 --ignore-filename-regex "{{cov_ignore}}"
@@ -53,7 +53,7 @@ cov:
 #   事前に: just setup-nightly
 cov-branch:
     cargo +{{nightly}} llvm-cov clean --workspace
-    cargo +{{nightly}} llvm-cov --no-report --branch -p inv_app -p inv_middleware -p inv_driver_stm32
+    cargo +{{nightly}} llvm-cov --no-report --branch -p inv_app -p inv_middleware -p inv_library -p inv_hal_sim -p inv_hal_stm32
     cargo +{{nightly}} llvm-cov report --branch --html --output-dir target/llvm-cov-branch --ignore-filename-regex "{{cov_ignore}}"
     cargo +{{nightly}} llvm-cov report --branch --json --output-path target/branch.json --ignore-filename-regex "{{cov_ignore}}"
     uv run scripts/check_branch_coverage.py target/branch.json
@@ -71,20 +71,20 @@ wave: build
 docs:
     cargo doc --workspace --no-deps --document-private-items
 
-# no_std 層（app / middleware / hal）と指令の解析がベアメタル Cortex-M4F 向けにビルドできることを確認
+# no_std 層（app / middleware / hal / library）と指令の解析がベアメタル Cortex-M4F 向けにビルドできることを確認
 #   事前に: rustup target add thumbv7em-none-eabihf
 # Verifies: SPEC-ARCH-003
 nostd:
-    cargo build -p inv_app -p inv_middleware -p inv_hal -p inv_command --target thumbv7em-none-eabihf
+    cargo build -p inv_app -p inv_middleware -p inv_hal -p inv_library -p inv_command --target thumbv7em-none-eabihf
 
-# 実機ドライバと、NUCLEO-G474RE のファームウェアを Cortex-M4F 向けにビルド
+# HAL 層の実機の実装と、NUCLEO-G474RE のファームウェアを Cortex-M4F 向けにビルド
 #   → target/thumbv7em-none-eabihf/release/nucleo_g474re（ELF）
 #   事前に: rustup target add thumbv7em-none-eabihf
 #   仮想評価ボードで動かす: tools/virtual-board で just test-rs
 # Verifies: SPEC-HW-001
 stm32:
-    cargo clippy -p inv_driver_stm32 --lib --target thumbv7em-none-eabihf -- -D warnings
-    cargo clippy -p inv_firmware --features stm32g474 --target thumbv7em-none-eabihf -- -D warnings
+    cargo clippy -p inv_hal_stm32 --lib --target thumbv7em-none-eabihf -- -D warnings
+    cargo clippy -p inv_firmware -p inv_hal_nucleo_g474re -p inv_hardware_stm32 --features stm32g474 --target thumbv7em-none-eabihf -- -D warnings
     cargo build --release -p inv_firmware --features stm32g474 --target thumbv7em-none-eabihf
 
 # C 言語版と Rust 版のシミュレーション CSV が 1 バイト残らず一致することを確認

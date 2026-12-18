@@ -52,11 +52,11 @@ static void update_interval(ControlTask *task, unsigned int now)
     task->has_last = true;
 }
 
-void control_task_init(ControlTask *task, const ControlPort *port, const HalInverter *hal,
+void control_task_init(ControlTask *task, const ControlPort *port, const InverterIo *io,
                        const VfConfig *cfg, float dt_s, unsigned int period_count)
 {
     task->port = *port;
-    app_init(&task->app, hal, cfg);
+    app_init(&task->app, io, cfg);
     task->dt_s = dt_s;
     task->period_count = period_count;
     clear_timing(task);

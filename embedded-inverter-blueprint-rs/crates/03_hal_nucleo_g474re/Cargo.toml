@@ -1,0 +1,34 @@
+[package]
+name = "inv_hal_nucleo_g474re"
+description = "[HAL layer] NUCLEO-G474RE board: clock, pins, UART, interrupts, PWM and ADC for inv_hal_stm32 (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Trace: SPEC-ARCH-002
+[dependencies]
+inv_hal_stm32 = { path = "../03_hal_stm32", optional = true }
+inv_hardware_stm32 = { path = "../04_hardware_stm32", optional = true }
+embedded-hal = { version = "1.0", optional = true }
+critical-section = { version = "1.2", optional = true }
+
+[features]
+# STM32G474 向けにビルドする（付けないと中身が空になる）
+stm32g474 = [
+    "dep:inv_hal_stm32",
+    "dep:inv_hardware_stm32",
+    "dep:embedded-hal",
+    "dep:critical-section",
+    "inv_hardware_stm32/stm32g474",
+]
+
+# レジスタの操作と割り込みの許可には unsafe が要るので、このクレートと inv_firmware だけ forbid を deny に下げ、
+# 必要な場所に理由（SAFETY）を書いて許可する
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"

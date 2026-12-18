@@ -30,7 +30,7 @@
 #include <stdio.h>
 
 #include "app_state.h"
-#include "sim_motor.h"
+#include "sim_inverter.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -84,10 +84,10 @@ SimCmdParseResult sim_command_parse(const char *line, SimCommand *out, char *err
  * @brief 指令を V/f 制御のソフトとシミュレーションに反映する（quit と torque は何もしない。quit は呼び出し側で終える）
  * @param cmd   指令
  * @param app   アプリケーションコンテキスト（run / stop / reset）
- * @param motor モータのシミュレーション（load）
+ * @param motor 模擬インバータ（load）
  * @trace SPEC-SIM-007
  */
-void sim_command_apply(const SimCommand *cmd, AppContext *app, SimMotor *motor);
+void sim_command_apply(const SimCommand *cmd, AppContext *app, SimInverter *motor);
 
 /** @brief 時刻付きの指令（反映する周期の番号と指令） */
 typedef struct {

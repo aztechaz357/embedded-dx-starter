@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <string>
 
+#include "inverter_io.h"
 #include "sim_command.h"
 #include "sim_command_vec.h"
 #include "sim_options.h"
@@ -180,11 +181,13 @@ TEST(SimCommandTest, RejectsMalformedCommands)
 TEST(SimCommandTest, AppliesCommandsToAppAndMotor)
 {
     const VfConfig cfg = {4.0f, 200.0f, 50.0f, 15.0f};
-    SimMotor motor;
-    sim_motor_init(&motor, 20.0f, 0.5f);
-    const HalInverter hal = sim_motor_as_hal(&motor);
+    SimInverter motor;
+    sim_inverter_init(&motor, 20.0f, 0.5f);
+    const HalInverter hal = sim_inverter_as_hal(&motor);
     AppContext app;
-    app_init(&app, &hal, &cfg);
+    InverterIo io;
+    inverter_io_init(&io, &hal);
+    app_init(&app, &io, &cfg);
 
     SimCommand c{SIM_CMD_RUN, 50.0};
     sim_command_apply(&c, &app, &motor);
@@ -193,9 +196,9 @@ TEST(SimCommandTest, AppliesCommandsToAppAndMotor)
 
     c = {SIM_CMD_LOAD, 1.0};
     sim_command_apply(&c, &app, &motor);
-    EXPECT_FLOAT_EQ(motor.r_ohm, 1.0f);
+    EXPECT_FLOAT_EQ(motor.motor.r_ohm, 1.0f);
     for (int k = 0; k < 300 && app_get_state(&app) != INV_STATE_FAULT; ++k) {
-        sim_motor_step(&motor, 0.01f);
+        sim_inverter_step(&motor, 0.01f);
         app_tick(&app, 0.01f);
     }
     EXPECT_EQ(app_get_state(&app), INV_STATE_FAULT);
@@ -368,17 +371,21 @@ TEST(SimCommandTest, AppliesCommandsToVectorAppAndPmsm)
 {
     const VfConfig cfg = {4.0f, 200.0f, 50.0f, 15.0f};
     const VecConfig vcfg = {6.0f, 600.0f, 0.8f, 5.0f, 10.0f, 200.0f, 0.005f, 0.2f, 2.0f};
-    const SimPmsmConfig pcfg = {0.5f, 0.005f, 0.2f, 0.005f, 0.001f, 2.0f};
-    SimPmsm pmsm;
-    sim_pmsm_init(&pmsm, &pcfg);
-    const HalVectorInverter vhal = sim_pmsm_as_hal(&pmsm);
+    const SimVecInverterConfig pcfg = {0.5f, 0.005f, 0.2f, 0.005f, 0.001f, 2.0f};
+    SimVecInverter pmsm;
+    sim_vec_inverter_init(&pmsm, &pcfg);
+    const HalVectorInverter vhal = sim_vec_inverter_as_hal(&pmsm);
     VecAppContext vapp;
-    vec_app_init(&vapp, &vhal, &cfg, &vcfg);
-    SimMotor motor;
-    sim_motor_init(&motor, 20.0f, 0.5f);
-    const HalInverter hal = sim_motor_as_hal(&motor);
+    VecInverterIo vio;
+    vec_inverter_io_init(&vio, &vhal);
+    vec_app_init(&vapp, &vio, &cfg, &vcfg);
+    SimInverter motor;
+    sim_inverter_init(&motor, 20.0f, 0.5f);
+    const HalInverter hal = sim_inverter_as_hal(&motor);
     AppContext app;
-    app_init(&app, &hal, &cfg);
+    InverterIo io;
+    inverter_io_init(&io, &hal);
+    app_init(&app, &io, &cfg);
 
     SimCommand c{SIM_CMD_RUN, 20.0};
     sim_command_apply_vec(&c, &vapp, &pmsm);
@@ -386,16 +393,16 @@ TEST(SimCommandTest, AppliesCommandsToVectorAppAndPmsm)
     sim_command_apply_vec(&c, &vapp, &pmsm);
     vec_app_tick(&vapp, 1e-4f);
     EXPECT_EQ(vec_app_get_state(&vapp), INV_STATE_RUN);
-    EXPECT_FLOAT_EQ(pmsm.load_nm, 1.5f);
+    EXPECT_FLOAT_EQ(pmsm.pmsm.load_nm, 1.5f);
 
     c = {SIM_CMD_LOAD, 1.0};
     sim_command_apply_vec(&c, &vapp, &pmsm);
-    EXPECT_FLOAT_EQ(pmsm.load_nm, 1.5f);
+    EXPECT_FLOAT_EQ(pmsm.pmsm.load_nm, 1.5f);
     c = {SIM_CMD_TORQUE, 3.0};
     sim_command_apply(&c, &app, &motor);
-    EXPECT_FLOAT_EQ(motor.r_ohm, 20.0f);
+    EXPECT_FLOAT_EQ(motor.motor.r_ohm, 20.0f);
 
-    pmsm.iq_a = 20.0f;
+    pmsm.pmsm.iq_a = 20.0f;
     for (unsigned int k = 0U; k < OC_TRIP_COUNT; ++k) {
         vec_app_tick(&vapp, 1e-4f);
     }

@@ -4,7 +4,7 @@
  */
 #include "sim_command_vec.h"
 
-void sim_command_apply_vec(const SimCommand *cmd, VecAppContext *app, SimPmsm *pmsm)
+void sim_command_apply_vec(const SimCommand *cmd, VecAppContext *app, SimVecInverter *pmsm)
 {
     switch (cmd->kind) {
     case SIM_CMD_RUN:
@@ -17,7 +17,7 @@ void sim_command_apply_vec(const SimCommand *cmd, VecAppContext *app, SimPmsm *p
         vec_app_reset_fault(app);
         break;
     case SIM_CMD_TORQUE:
-        sim_pmsm_set_load_torque(pmsm, (float)cmd->value);
+        sim_vec_inverter_set_load_torque(pmsm, (float)cmd->value);
         break;
     case SIM_CMD_LOAD: /* 仮想 PMSM に負荷抵抗はない */
     case SIM_CMD_QUIT:

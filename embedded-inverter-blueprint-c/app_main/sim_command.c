@@ -147,7 +147,7 @@ SimCmdParseResult sim_command_parse(const char *line, SimCommand *out, char *err
     return SIM_CMD_PARSE_OK;
 }
 
-void sim_command_apply(const SimCommand *cmd, AppContext *app, SimMotor *motor)
+void sim_command_apply(const SimCommand *cmd, AppContext *app, SimInverter *motor)
 {
     switch (cmd->kind) {
     case SIM_CMD_RUN:
@@ -160,7 +160,7 @@ void sim_command_apply(const SimCommand *cmd, AppContext *app, SimMotor *motor)
         app_reset_fault(app);
         break;
     case SIM_CMD_LOAD:
-        sim_motor_set_resistance(motor, (float)cmd->value);
+        sim_inverter_set_load_ohm(motor, (float)cmd->value);
         break;
     case SIM_CMD_TORQUE: /* V/f 制御の模擬モータに負荷トルクはない */
     case SIM_CMD_QUIT:

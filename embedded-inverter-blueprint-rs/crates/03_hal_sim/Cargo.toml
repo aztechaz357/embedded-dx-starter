@@ -1,0 +1,15 @@
+[package]
+name = "inv_hal_sim"
+description = "[HAL layer] simulated inverters implementing inv_hal on top of inv_hardware_sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Trace: SPEC-ARCH-002
+[dependencies]
+inv_hal = { path = "../03_hal" }
+inv_hardware_sim = { path = "../04_hardware_sim" }
+
+[lints]
+workspace = true

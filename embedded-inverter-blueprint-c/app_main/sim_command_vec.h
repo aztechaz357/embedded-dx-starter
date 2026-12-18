@@ -11,7 +11,7 @@
 
 #include "app_vec.h"
 #include "sim_command.h"
-#include "sim_pmsm.h"
+#include "sim_vec_inverter.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -21,10 +21,10 @@ extern "C" {
  * @brief 指令をベクトル制御のソフトと仮想 PMSM に反映する（quit と load は何もしない。quit は呼び出し側で終える）
  * @param cmd  指令
  * @param app  ベクトル制御のアプリケーションコンテキスト（run / stop / reset）
- * @param pmsm 仮想 PMSM（torque）
+ * @param pmsm 仮想 PMSM をつないだ模擬インバータ（torque）
  * @trace SPEC-SIM-007 SPEC-VEC-023
  */
-void sim_command_apply_vec(const SimCommand *cmd, VecAppContext *app, SimPmsm *pmsm);
+void sim_command_apply_vec(const SimCommand *cmd, VecAppContext *app, SimVecInverter *pmsm);
 
 #ifdef __cplusplus
 }

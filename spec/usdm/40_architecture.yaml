@@ -10,7 +10,7 @@ requirements:
     text: ハードウェアを交換しても制御ロジックをそのまま再利用できること
     reason: マイコンやパワー回路を変更するたびに制御ソフトを作り直す工数とリスクをなくすため
     description: >-
-      PC 上の模擬モータと実機ドライバを差し替えられる構造にする。
+      PC 用の模擬インバータと実機のインバータを、HAL 層の実装として差し替えられる構造にする。
       同じ仕組みで、単体テストではハードウェアの代わりにテストダブルを注入する。
     status: implemented
     since: 0.1.0
@@ -29,12 +29,14 @@ requirements:
     since: 0.1.0
     specs:
       - id: SPEC-ARCH-002
-        text: 層の依存方向を app → middleware、app → hal、driver → hal に限り、違反はビルドエラーにする
+        text: >-
+          層はすぐ下の層だけを使い（app → middleware → hal → hardware）、main は app・middleware・hal だけを、
+          library は app・middleware・hal だけから使う。これ以外の依存は、ビルドエラーか自動テストの失敗にする
         kind: constraint
         verification:
-          - method: inspection
-            by: 禁止した依存（app から driver）を書くとビルドが失敗することを確認する（テスト設計書 AT-02）
+          - method: test
+            by: app から HAL を使うコードがコンパイルエラーになることと、全ファイル・全クレートの依存が決めた向きだけであることを検査する（テスト設計書 AT-02）
             targets: [c, rs]
       - id: SPEC-ARCH-003
-        text: 上位 3 層（app・middleware・hal）は OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std）
+        text: app・middleware・library と hal のインタフェースは、OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std）
         kind: constraint

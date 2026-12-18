@@ -21,8 +21,9 @@ targets:
     sources:
       - layers/**/*.h
       - layers/**/*.c
+      - library/**/*.h
+      - library/**/*.c
       - app_main/*.c
-      - firmware/*.h
       - firmware/*.c
       - tests/*.cpp
       - CMakeLists.txt
@@ -30,6 +31,7 @@ targets:
     # パスからコンポーネント（XDDP マトリクスの列）を決める。上から順に最初に一致したもの
     components:
       - {pattern: '^layers/(\d\d_[a-z]+)/', name: '\1'}
+      - {pattern: '^library/', name: library}
       - {pattern: '^app_main/', name: app_main}
       - {pattern: '^firmware/', name: firmware}
       - {pattern: '^tests/', name: tests}

@@ -6,7 +6,7 @@
  * app_vec.h のベクトル制御のインバータ（状態遷移・保護・制御周期処理 vec_app_tick）。
  *
  * @par テスト構成
- * 実ドライバ（sim_pmsm）はリンクせず、HAL に Fake（FakeVecHal）を注入する。
+ * HAL の実装（sim_vec_inverter）はリンクせず、HAL に Fake（FakeVecHal）を注入する。
  * FakeVecHal は三相の電圧指令と呼び出し回数を記録し、三相の電流と機械角をテストから自由に設定できる。
  *
  * @par 共通の前提条件
@@ -26,6 +26,8 @@
 #include <limits>
 
 #include "app_vec.h"
+#include "hal_inverter.h"
+#include "inverter_io.h"
 
 namespace {
 
@@ -138,7 +140,8 @@ protected:
         vec.l_h = 0.005f;
         vec.flux_wb = 0.2f;
         vec.pole_pairs = 2.0f;
-        vec_app_init(&app_, &hal_, &ramp, &vec);
+        vec_inverter_io_init(&io_, &hal_);
+        vec_app_init(&app_, &io_, &ramp, &vec);
     }
 
     /**
@@ -169,6 +172,7 @@ protected:
 
     FakeVecHal fake_{};       /**< Fake HAL の状態 */
     HalVectorInverter hal_{}; /**< 注入する HAL */
+    VecInverterIo io_{};       ///< hal_ を使うミドルウェア層の入出力
     VecAppContext app_{};     /**< テスト対象 */
 };
 

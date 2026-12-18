@@ -2,64 +2,84 @@
 
 汎用インバータ模擬ソフトウェア `embedded-inverter-blueprint-c` は、組込み C 開発の
 モダン化（DX）を示すためのミニマムモデルケースです。
-物理フォルダ分割された **4 層レイヤードアーキテクチャ** と **依存性逆転の原則（DIP: Dependency Inversion Principle）** を採用し、
-許可されていない依存方向の `#include` は CMake のターゲット定義によりコンパイルエラーになります。
+物理フォルダ分割された **4 層レイヤードアーキテクチャ**（アプリ → ミドルウェア → HAL → Hardware）と共通の Library、**依存性逆転の原則（DIP: Dependency Inversion Principle）** を採用し、
+許可されていない依存は、コンパイルエラーか `ctest` の失敗になります。各層は 1 つのフォルダで、その中に複数のコンポーネント（C のソースファイル 1 つ = オブジェクトファイル 1 つ）を置きます。
 
 ## 4層レイヤード構造と DIP
 
 @mermaid
 flowchart TB
-    subgraph EXE["sim_inv (app_main/main.c) : DI のみ"]
+    subgraph EXE["main（app_main・firmware）: DI の組み立てのみ"]
         MAIN["main()"]
     end
-    subgraph L1["01_app : layer_app (STATIC)"]
+    subgraph L1["01_app : layer_app"]
         APP["app_state<br/>STOP / RUN / FAULT"]
+        AVEC["app_vec<br/>ベクトル制御の制御周期"]
     end
-    subgraph L2["02_middleware : layer_middleware (STATIC)"]
+    subgraph L2["02_middleware : layer_middleware"]
         VF["control_vf<br/>ランプ / V/f / 過電流判定"]
+        VEC["control_vec<br/>ベクトル制御"]
+        IO["inverter_io<br/>計測 / 電圧の指令 / 遮断"]
     end
-    subgraph L3["03_hal : layer_hal (INTERFACE)"]
-        HAL["HalInverter<br/>関数ポインタ + ctx"]
+    subgraph L3["03_hal"]
+        HAL["hal_inverter（layer_hal）<br/>HalInverter: 関数ポインタ + ctx"]
+        SIMI["sim_inverter・sim_vec_inverter<br/>（layer_hal_sim）"]
+        STM["stm32_inverter（layer_hal_stm32）<br/>board（layer_hal_board）"]
     end
-    subgraph L4["04_driver/sim : layer_driver_sim (STATIC)"]
-        SIM["sim_motor<br/>RL 一次遅れ模擬モータ"]
+    subgraph L4["04_hardware"]
+        SIM["sim_motor・sim_pmsm<br/>模擬モータ"]
+        REG["stm32_registers<br/>TIM1・ADC などのレジスタ"]
     end
-    subgraph L4B["04_driver/stm32 : layer_driver_stm32 (STATIC)"]
-        STM["stm32_inverter<br/>TIM1 の PWM・ADC"]
-    end
-
-    APP -->|"uses"| VF
-    APP -->|"depends on abstraction"| HAL
-    SIM -.->|"implements (sim_motor_as_hal)"| HAL
-    STM -.->|"implements (stm32_inverter_as_hal)"| HAL
-    MAIN -->|"links"| APP
-    MAIN -->|"links / injects HAL"| SIM
+    LIB["library : layer_library<br/>lib_math（正弦・平方根・定数）"]
+    APP --> VF
+    APP --> IO
+    AVEC --> VEC
+    AVEC --> VF
+    AVEC --> IO
+    IO -->|抽象に依存| HAL
+    SIMI -.->|実装| HAL
+    STM -.->|実装| HAL
+    SIMI --> SIM
+    STM --> REG
+    MAIN --> APP
+    MAIN -->|HAL の実装をつなぐ| IO
+    MAIN --> SIMI
+    MAIN --> STM
+    L1 --> LIB
+    L2 --> LIB
+    L3 --> LIB
 @endmermaid
 
-| ターゲット | 種別 | 参照できる層 | 役割 |
+| 層 | CMake ターゲット | 参照できる層 | 責務 |
 |---|---|---|---|
-| `layer_hal` | INTERFACE | なし（`03_hal/include` を公開） | ハードウェア抽象 I/F |
-| `layer_middleware` | STATIC | なし（純粋ロジック） | 加減速ランプ・V/f・過電流判定 |
-| `layer_app` | STATIC | `layer_middleware`, `layer_hal` | 状態遷移・制御ループ統括 |
-| `layer_driver_sim` | STATIC | `layer_hal` | PC 用 RL 模擬モータ |
-| `layer_driver_stm32` | STATIC | `layer_hal` | 実機 STM32G4 の PWM・電流計測・ゲート遮断 |
-| `sim_inv` | 実行ファイル | `layer_app`, `layer_driver_sim` | DI とシミュレーション実行 |
+| アプリ | `layer_app`（STATIC） | middleware, library | 状態遷移と制御周期処理の統括 |
+| ミドルウェア | `layer_middleware`（STATIC） | hal のインタフェース, library | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御（副作用のない純粋ロジック）と、HAL を呼ぶ `inverter_io` |
+| HAL | `layer_hal`（INTERFACE） | なし | ハードウェア抽象インタフェースの定義 |
+| HAL | `layer_hal_sim`（STATIC） | hal のインタフェース, hardware | PC 用の模擬インバータ（HAL の実装） |
+| HAL | `layer_hal_stm32`（STATIC） | hal のインタフェース, hardware, library | 実機 STM32G4 の PWM・電流計測・ゲート遮断（HAL の実装） |
+| HAL | `layer_hal_board`（STATIC） | `layer_hal_stm32`, hardware | NUCLEO-G474RE のクロック・ピン・UART・割り込み |
+| Hardware | `layer_hardware_sim`（STATIC） | なし | PC 用の模擬モータと仮想 PMSM |
+| Hardware | `layer_hardware_stm32`（INTERFACE） | なし（CMSIS） | STM32G474 のレジスタの定義への入口 |
+| Library | `layer_library`（STATIC） | なし | 共通の数学関数と定数 |
+| main | `sim_inv`・`nucleo_g474re`（実行ファイル） | app, middleware, hal | DI とシナリオ実行・UART の操作と記録 |
 
 ## DIP（依存性逆転の原則）
 
 **DIP**（Dependency Inversion Principle）は「上位のモジュールは下位のモジュールに依存せず、どちらも抽象に依存する」という設計原則です（SOLID の D）。
-アプリ層は抽象 `HalInverter`（関数ポインタ ＋ `ctx`）だけを知り、模擬モータ（ドライバ層）がそれを実装します。
-実行時の呼び出しは app → HAL → driver ですが、ソースコードの依存は driver → HAL と逆向きになります。
-どの実装を使うかは `main` だけが決めて渡します（DI：依存性の注入）。そのため、テストでは Fake HAL、実機では PWM ドライバに、アプリ層を変えずに差し替えられます。
+アプリ層はミドルウェア層の `inverter_io` を呼び、`inverter_io` は抽象 `HalInverter`（関数ポインタ ＋ `ctx`）だけを知ります。模擬インバータと実機のインバータがそれを実装します。
+実行時の呼び出しは app → middleware → HAL の実装 → Hardware ですが、ソースコードの依存は HAL の実装 → `HalInverter` と逆向きになります。
+どの実装を使うかは `main` だけが決めて渡します（DI：依存性の注入）。そのため、テストでは Fake HAL に、実機では STM32 の実装に、アプリ層とミドルウェア層を変えずに差し替えられます。
 詳しくは設計書「アーキテクチャ設計書」4.1 節を参照してください。
 
 ## 依存ルールの機械的な強制
 
 - グローバルな `include_directories()` は使わず、各層の include パスは
   `target_link_libraries` でリンクしたターゲットにだけ伝播します。
-- 例：`layer_app` から `#include "sim_motor.h"` と書くと、include パスが存在しないため
-  **コンパイルエラー** になります。
-- `01_app`〜`03_hal` は `<stdbool.h>` 以外の標準ヘッダを使用禁止です。
+- 例：`layer_app` から `#include "hal_inverter.h"` や `#include "sim_motor.h"` と書くと、include パスが存在しないため
+  **コンパイルエラー** になります（`ctest` の `arch.app_uses_hal_is_rejected` が毎回確かめます）。
+- include パスだけでは防げない依存（main から Hardware 層など）は、`ctest` の `arch.layer_dependencies` が全ファイルの
+  `#include` を調べて検査します。
+- `library`・`01_app`・`02_middleware` と HAL のインタフェース（`03_hal/include`）は `<stdbool.h>` 以外の標準ヘッダを使用禁止です。
   `ctest` の `arch.no_stdlib_in_upper_layers` テストが自動検査します。
 
 ## シミュレーションシナリオ

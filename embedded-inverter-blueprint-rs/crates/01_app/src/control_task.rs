@@ -32,7 +32,7 @@
 use core::cell::RefCell;
 
 use critical_section::Mutex;
-use inv_hal::HalInverter;
+use inv_middleware::inverter_io::InverterPort;
 
 use crate::InverterApp;
 
@@ -104,25 +104,25 @@ impl TimingMeter {
 
 /// 割り込みとメイン処理で共有するデータ
 #[derive(Debug)]
-struct Shared<H: HalInverter> {
+struct Shared<P: InverterPort> {
     /// アプリケーション（登録するまでは `None`）
-    app: Option<InverterApp<H>>,
+    app: Option<InverterApp<P>>,
     /// 計測
     meter: TimingMeter,
 }
 
 /// 制御周期の処理と、割り込みとメイン処理で共有するアプリケーション
 #[derive(Debug)]
-pub struct ControlTask<H: HalInverter> {
+pub struct ControlTask<P: InverterPort> {
     /// 共有データ
-    shared: Mutex<RefCell<Shared<H>>>,
+    shared: Mutex<RefCell<Shared<P>>>,
     /// 制御周期 \[s\]
     dt_s: f64,
     /// 制御周期 \[カウント\]
     period_count: u32,
 }
 
-impl<H: HalInverter> ControlTask<H> {
+impl<P: InverterPort> ControlTask<P> {
     /// アプリケーションを登録していない状態で作る（`static` の初期値にできる）
     ///
     /// `period_count` は、`on_timer` に渡すカウンタの単位で表した制御周期で、ジッタの基準にする。
@@ -140,21 +140,21 @@ impl<H: HalInverter> ControlTask<H> {
     /// 共有データを、割り込み禁止区間の中で使う
     ///
     /// Trace: SPEC-TASK-003, SPEC-TASK-004
-    fn lock<R>(&self, f: impl FnOnce(&mut Shared<H>) -> R) -> R {
+    fn lock<R>(&self, f: impl FnOnce(&mut Shared<P>) -> R) -> R {
         critical_section::with(|cs| f(&mut self.shared.borrow_ref_mut(cs)))
     }
 
     /// アプリケーションを登録する（登録済みなら置き換え、前のものを返す）
     ///
     /// Trace: SPEC-TASK-005
-    pub fn install(&self, app: InverterApp<H>) -> Option<InverterApp<H>> {
+    pub fn install(&self, app: InverterApp<P>) -> Option<InverterApp<P>> {
         self.lock(|s| s.app.replace(app))
     }
 
     /// タイマ割り込みの処理（間隔を計測し、制御周期の処理を 1 回行う）
     ///
     /// * `now` — 増え続ける 32 ビットのカウンタを読む関数
-    /// * `after_tick` — `tick` の直後に、同じ割り込み禁止区間の中で行う処理。実機ドライバへの周波数の受け渡しに使う
+    /// * `after_tick` — `tick` の直後に、同じ割り込み禁止区間の中で行う処理。実機の HAL への周波数の受け渡しに使う
     ///
     /// アプリケーションを登録するまでは何もしない。
     ///
@@ -163,7 +163,7 @@ impl<H: HalInverter> ControlTask<H> {
     /// `after_tick` の中から、同じ `ControlTask` の関数を呼んだとき。
     ///
     /// Trace: SPEC-TASK-001, SPEC-TASK-002, SPEC-TASK-003, SPEC-TASK-005
-    pub fn on_timer(&self, now: impl Fn() -> u32, after_tick: impl FnOnce(&mut InverterApp<H>)) {
+    pub fn on_timer(&self, now: impl Fn() -> u32, after_tick: impl FnOnce(&mut InverterApp<P>)) {
         let entered = now();
         self.lock(|s| {
             if let Some(app) = s.app.as_mut() {
@@ -186,7 +186,7 @@ impl<H: HalInverter> ControlTask<H> {
     /// `f` の中から、同じ `ControlTask` の関数を呼んだとき。
     ///
     /// Trace: SPEC-TASK-003, SPEC-TASK-005
-    pub fn with<R>(&self, f: impl FnOnce(&mut InverterApp<H>) -> R) -> Option<R> {
+    pub fn with<R>(&self, f: impl FnOnce(&mut InverterApp<P>) -> R) -> Option<R> {
         self.lock(|s| s.app.as_mut().map(f))
     }
 
@@ -218,12 +218,14 @@ mod tests {
     use super::*;
     use crate::{ControlConfig, InverterState};
     use core::cell::Cell;
+    use inv_hal::HalInverter;
+    use inv_middleware::inverter_io::InverterIo;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     /// 制御周期 [カウント]
     const PERIOD: u32 = 1000;
 
-    /// 実機ドライバと同じく、電圧と周波数を別々に受け取る HAL の Fake
+    /// 実機の HALと同じく、電圧と周波数を別々に受け取る HAL の Fake
     #[derive(Debug, Default)]
     struct FakeHal {
         /// `read_current_a()` が返す電流 [A]
@@ -253,9 +255,9 @@ mod tests {
     }
 
     /// 標準パラメータのアプリケーション
-    fn app() -> InverterApp<FakeHal> {
+    fn app() -> InverterApp<InverterIo<FakeHal>> {
         InverterApp::new(
-            FakeHal::default(),
+            InverterIo::new(FakeHal::default()),
             ControlConfig {
                 v_per_hz: 4.0,
                 max_voltage_v: 200.0,
@@ -266,20 +268,20 @@ mod tests {
     }
 
     /// アプリケーションを登録した制御タスク
-    fn task() -> ControlTask<FakeHal> {
+    fn task() -> ControlTask<InverterIo<FakeHal>> {
         let t = ControlTask::new(0.01, PERIOD);
         assert!(t.install(app()).is_none());
         t
     }
 
     /// `at` に割り込みを起こし、処理に `exec` カウント掛かったことにする
-    fn interrupt(t: &ControlTask<FakeHal>, at: u32, exec: u32) {
+    fn interrupt(t: &ControlTask<InverterIo<FakeHal>>, at: u32, exec: u32) {
         let count = Cell::new(at);
         t.on_timer(
             || count.get(),
             |app| {
                 let freq_hz = app.freq_hz();
-                app.hal_mut().freq_hz = freq_hz;
+                app.io_mut().hal_mut().freq_hz = freq_hz;
                 count.set(at.wrapping_add(exec));
             },
         );
@@ -292,7 +294,7 @@ mod tests {
 
     /// UT-TASK-01 割り込み 1 回で制御周期の処理を 1 回行う
     ///
-    /// - **目的**: 割り込みの回数と制御周期の回数が一致し、周波数が同じ周期のうちにドライバへ渡ることを確認する。
+    /// - **目的**: 割り込みの回数と制御周期の回数が一致し、周波数が同じ周期のうちに HAL の実装へ渡ることを確認する。
     /// - **技法**: 正常系
     /// - **手順**:
     ///   1. 50 Hz の運転指令を出す
@@ -300,8 +302,8 @@ mod tests {
     ///   3. 電流を 20 A にして割り込みを `OC_TRIP_COUNT`（3）回起こす
     /// - **期待値**:
     ///   - 手順 1: `Stop` のまま、PWM の指令 0 回
-    ///   - 手順 2: `Run`、1.5 Hz・6 V、PWM の指令 3 回、ドライバの周波数 1.5 Hz
-    ///   - 手順 3: `Fault`、ドライバの電圧 0 V
+    ///   - 手順 2: `Run`、1.5 Hz・6 V、PWM の指令 3 回、HAL の実装の周波数 1.5 Hz
+    ///   - 手順 3: `Fault`、HAL の実装の電圧 0 V
     /// - **Verifies**: SPEC-TASK-001
     #[test]
     fn one_interrupt_runs_one_tick() {
@@ -309,7 +311,7 @@ mod tests {
         t.with(|a| a.start(50.0));
         t.with(|a| {
             assert_eq!(a.state(), InverterState::Stop);
-            assert_eq!(a.hal().pwm_calls, 0);
+            assert_eq!(a.io().hal().pwm_calls, 0);
         });
         for i in 0..3 {
             interrupt(&t, i * PERIOD, 0);
@@ -318,16 +320,16 @@ mod tests {
             assert_eq!(a.state(), InverterState::Run);
             assert!((a.freq_hz() - 1.5).abs() < 1e-9);
             assert!((a.voltage_v() - 6.0).abs() < 1e-9);
-            assert!((a.hal().freq_hz - 1.5).abs() < 1e-9);
-            assert_eq!(a.hal().pwm_calls, 3);
+            assert!((a.io().hal().freq_hz - 1.5).abs() < 1e-9);
+            assert_eq!(a.io().hal().pwm_calls, 3);
         });
         assert!(checked.is_some());
 
-        t.with(|a| a.hal_mut().current_a = 20.0);
+        t.with(|a| a.io_mut().hal_mut().current_a = 20.0);
         for i in 3..3 + crate::OC_TRIP_COUNT {
             interrupt(&t, i * PERIOD, 0);
         }
-        let fault = t.with(|a| (a.state(), a.hal().voltage_v));
+        let fault = t.with(|a| (a.state(), a.io().hal().voltage_v));
         assert_eq!(fault, Some((InverterState::Fault, 0.0)));
     }
 
@@ -346,7 +348,7 @@ mod tests {
     /// - **Verifies**: SPEC-TASK-005
     #[test]
     fn does_nothing_until_installed() {
-        let t: ControlTask<FakeHal> = ControlTask::new(0.01, PERIOD);
+        let t: ControlTask<InverterIo<FakeHal>> = ControlTask::new(0.01, PERIOD);
         interrupt(&t, 0, 0);
         interrupt(&t, PERIOD, 0);
         assert_eq!(t.with(InverterApp::stop), None);
@@ -484,14 +486,14 @@ mod tests {
     /// - **前提**: 割り込みはスレッドで代用する
     /// - **手順**:
     ///   1. 制御周期の処理を 20000 回、別のスレッドで続けて行う
-    ///   2. その間、PWM の更新割り込みの代わりのスレッドで、ドライバに渡った電圧と周波数を読む
+    ///   2. その間、PWM の更新割り込みの代わりのスレッドで、HAL の実装に渡った電圧と周波数を読む
     ///   3. その間、メイン処理から運転・停止・状態と計測結果の読み出し・計測のやり直しを繰り返す
     /// - **期待値**:
     ///   - 読んだ値は、いつも 電圧 = 周波数 × 4 V/Hz（上限 200 V）を満たす
     /// - **Verifies**: SPEC-TASK-003
     #[test]
     fn concurrent_access_is_consistent() {
-        static TASK: ControlTask<FakeHal> = ControlTask::new(0.01, PERIOD);
+        static TASK: ControlTask<InverterIo<FakeHal>> = ControlTask::new(0.01, PERIOD);
         TASK.install(app());
         let done = AtomicBool::new(false);
         std::thread::scope(|scope| {
@@ -503,7 +505,7 @@ mod tests {
             });
             scope.spawn(|| {
                 while !done.load(Ordering::SeqCst) {
-                    let cmd = TASK.with(|a| (a.hal().voltage_v, a.hal().freq_hz));
+                    let cmd = TASK.with(|a| (a.io().hal().voltage_v, a.io().hal().freq_hz));
                     assert!(cmd.is_some_and(|(v, f)| is_consistent(v, f)), "{cmd:?}");
                 }
             });

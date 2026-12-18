@@ -28,13 +28,14 @@
 
 #include "app_state.h"
 #include "app_vec.h"
+#include "inverter_io.h"
 #include "sim_clock.h"
 #include "sim_command.h"
 #include "sim_command_vec.h"
 #include "sim_input.h"
-#include "sim_motor.h"
+#include "sim_inverter.h"
 #include "sim_options.h"
-#include "sim_pmsm.h"
+#include "sim_vec_inverter.h"
 
 /** @brief 標準シナリオ（0.1 s で 50 Hz 運転、1.5 s で負荷抵抗を 5 Ω に急減） */
 static SimTimedCommand g_scenario[] = {
@@ -50,11 +51,11 @@ static SimTimedCommand g_vec_scenario[] = {
 
 /** @brief 制御方式ごとの、指令を反映する先 */
 typedef struct {
-    SimControl control;  /**< 制御方式 */
-    AppContext *app;     /**< V/f 制御のソフト（SIM_CONTROL_VF のとき） */
-    SimMotor *motor;     /**< RL 一次遅れの模擬モータ（SIM_CONTROL_VF のとき） */
-    VecAppContext *vapp; /**< ベクトル制御のソフト（SIM_CONTROL_VECTOR のとき） */
-    SimPmsm *pmsm;       /**< 仮想 PMSM（SIM_CONTROL_VECTOR のとき） */
+    SimControl control;   /**< 制御方式 */
+    AppContext *app;      /**< V/f 制御のソフト（SIM_CONTROL_VF のとき） */
+    SimInverter *motor;   /**< RL 一次遅れの模擬モータ（SIM_CONTROL_VF のとき） */
+    VecAppContext *vapp;  /**< ベクトル制御のソフト（SIM_CONTROL_VECTOR のとき） */
+    SimVecInverter *pmsm; /**< 仮想 PMSM（SIM_CONTROL_VECTOR のとき） */
 } SimTarget;
 
 /**
@@ -167,7 +168,7 @@ static bool apply_commands(SimScript *script, long step, bool use_stdin, const S
  * @param pmsm   仮想 PMSM
  * @trace SPEC-VEC-010 SPEC-VEC-017 SPEC-VEC-018
  */
-static void run_vector_row(float t, VecAppContext *vapp, SimPmsm *pmsm)
+static void run_vector_row(float t, VecAppContext *vapp, SimVecInverter *pmsm)
 {
     const float vdt = (float)SIM_VEC_DT_S;
     int j;
@@ -181,7 +182,7 @@ static void run_vector_row(float t, VecAppContext *vapp, SimPmsm *pmsm)
                    vec_app_get_voltage_v(vapp), vec_app_get_current_a(vapp),
                    vec_app_get_speed_hz(vapp), i.d, i.q);
         }
-        sim_pmsm_step(pmsm, vdt);
+        sim_vec_inverter_step(pmsm, vdt);
     }
 }
 
@@ -215,7 +216,7 @@ int main(int argc, char *argv[])
         .flux_wb = 0.2f,
         .pole_pairs = 2.0f,
     };
-    const SimPmsmConfig pmsm_cfg = {
+    const SimVecInverterConfig pmsm_cfg = {
         .r_ohm = 0.5f,
         .l_h = 0.005f,
         .flux_wb = 0.2f,
@@ -226,13 +227,15 @@ int main(int argc, char *argv[])
     const float dt = (float)SIM_DT_S;
     SimOptions opt;
     char err[160];
-    SimMotor motor;
+    SimInverter motor;
     SimScript script;
     bool use_stdin = false;
     HalInverter hal;
+    InverterIo io;
     AppContext app;
-    SimPmsm pmsm;
+    SimVecInverter pmsm;
     HalVectorInverter vhal;
+    VecInverterIo vio;
     VecAppContext vapp;
     SimTarget target;
     long last_step;
@@ -255,13 +258,15 @@ int main(int argc, char *argv[])
         return 2;
     }
 
-    /* --- DI: Driver(sim) を HAL として App へ注入 --- */
-    sim_motor_init(&motor, 20.0f, 0.5f);
-    hal = sim_motor_as_hal(&motor);
-    app_init(&app, &hal, &cfg);
-    sim_pmsm_init(&pmsm, &pmsm_cfg);
-    vhal = sim_pmsm_as_hal(&pmsm);
-    vec_app_init(&vapp, &vhal, &cfg, &vec_cfg);
+    /* --- DI: HAL の実装（模擬インバータ）→ ミドルウェア層の入出力 → App の順につなぐ --- */
+    sim_inverter_init(&motor, 20.0f, 0.5f);
+    hal = sim_inverter_as_hal(&motor);
+    inverter_io_init(&io, &hal);
+    app_init(&app, &io, &cfg);
+    sim_vec_inverter_init(&pmsm, &pmsm_cfg);
+    vhal = sim_vec_inverter_as_hal(&pmsm);
+    vec_inverter_io_init(&vio, &vhal);
+    vec_app_init(&vapp, &vio, &cfg, &vec_cfg);
     target.control = opt.control;
     target.app = &app;
     target.motor = &motor;
@@ -300,7 +305,7 @@ int main(int argc, char *argv[])
         }
 
         if (opt.control != SIM_CONTROL_VECTOR) {
-            sim_motor_step(&motor, dt);
+            sim_inverter_step(&motor, dt);
         }
     }
     if (opt.realtime) {

@@ -1,12 +1,15 @@
-//! # inv_middleware — \[ミドルウェア層\] V/f 一定制御・加減速ランプ・過電流保護（連続 N 回の判定器 [`OcFilter`]）・ベクトル制御（[`vector`]）
+//! # inv_middleware — \[ミドルウェア層\] V/f 一定制御・加減速ランプ・過電流保護（連続 N 回の判定器 [`OcFilter`]）・ベクトル制御（[`vector`]）・インバータの入出力（[`inverter_io`]）
 //!
-//! 他層に一切依存しない純粋ロジック（`#![no_std]`・外部依存ゼロ）。
-//! 浮動小数点の絶対値も `core` の範囲で自前実装している（`f64::abs` は `std` 側のため）。
+//! HAL 層（`inv_hal`）を使うのは [`inverter_io`] だけで、制御の計算は入力から出力を求めるだけの純粋ロジックにする。
+//! 共通の数学関数は [`inv_library`] を使う（`#![no_std]`）。
 //!
 //! Trace: SPEC-ARCH-003（`no_std`）
 #![cfg_attr(not(test), no_std)]
 
+pub mod inverter_io;
 pub mod vector;
+
+use inv_library::abs_f64;
 
 /// V/f 制御パラメータ
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -122,7 +125,7 @@ pub fn calc_voltage(cfg: &ControlConfig, freq_hz: f64) -> f64 {
 // 「> しきい値」と書くと、比較が偽になる NaN を正常とみなしてしまう
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn is_overcurrent(cfg: &ControlConfig, current_a: f64) -> bool {
-    !(abs(current_a) <= cfg.oc_threshold_a)
+    !(abs_f64(current_a) <= cfg.oc_threshold_a)
 }
 
 /// 過電流でトリップするのに要る、過電流の判定が連続した制御周期の数（USDM のパラメータ `oc_trip_count`）
@@ -172,15 +175,6 @@ impl OcFilter {
     /// Trace: SPEC-PROT-011
     pub const fn count(&self) -> u32 {
         self.count
-    }
-}
-
-/// 絶対値（`no_std` 対応の自前実装）
-const fn abs(x: f64) -> f64 {
-    if x < 0.0 {
-        -x
-    } else {
-        x
     }
 }
 

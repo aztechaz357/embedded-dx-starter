@@ -1,6 +1,6 @@
 [package]
 name = "inv_firmware"
-description = "Firmware for NUCLEO-G474RE: dependency injection, board setup and UART console (no_std)"
+description = "Firmware for NUCLEO-G474RE: dependency injection and UART console (no_std)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,22 +13,22 @@ path = "src/main.rs"
 required-features = ["stm32g474"]
 test = false
 
-# DI の組み立てのため、App 層と Driver 層の両方を結合する
+# DI の組み立てのため、App・Middleware・HAL の 3 層を結合する（Hardware 層は直接使わない）
 [dependencies]
 inv_app = { path = "../01_app" }
+inv_middleware = { path = "../02_middleware" }
+inv_hal_stm32 = { path = "../03_hal_stm32" }
+inv_hal_nucleo_g474re = { path = "../03_hal_nucleo_g474re" }
 inv_command = { path = "../command" }
-inv_driver_stm32 = { path = "../04_driver_stm32" }
-embedded-hal = "1.0"
 critical-section = "1.2"
-stm32g4xx-hal = { version = "0.1", features = ["stm32g474"], optional = true }
+# 起動処理と割り込みベクタ
 cortex-m-rt = { version = "0.7", optional = true }
-cortex-m = { version = "0.7", features = ["critical-section-single-core"], optional = true }
 
 [features]
 # STM32G474 向けにビルドする
-stm32g474 = ["dep:stm32g4xx-hal", "dep:cortex-m-rt", "dep:cortex-m"]
+stm32g474 = ["dep:cortex-m-rt", "inv_hal_nucleo_g474re/stm32g474"]
 
-# レジスタの操作と割り込みの許可には unsafe が要るので、このクレートだけ forbid を deny に下げ、
+# CPU の異常の処理（HardFault）は unsafe fn にする決まりなので、このクレートと inv_hal_nucleo_g474re だけ forbid を deny に下げ、
 # 必要な場所に理由（SAFETY）を書いて許可する
 [lints.rust]
 unsafe_code = "deny"

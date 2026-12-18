@@ -8,7 +8,7 @@ C 版のコードを、cppcheck の MISRA アドオンで検査しています�
 
 | 対象 | 検査 | 理由 |
 |---|---|---|
-| `layers/`（全層） | ✅ | 制御ソフト本体 |
+| `layers/`（全層）、`library/` | ✅ | 制御ソフト本体 |
 | `firmware/`、`app_main/sim_command.c` | ✅ | ファームウェアに入る |
 | `app_main/` のそのほか | — | PC で動くシミュレータだけの部品で、ファームウェアに入らない |
 | `tests/` | — | C++（GoogleTest）のため対象外 |
@@ -28,9 +28,9 @@ C 版のコードを、cppcheck の MISRA アドオンで検査しています�
 
 | ID | ルール | 区分 | 対象 | 内容 | 逸脱する理由と、安全の確かめ方 |
 |---|---|---|---|---|---|
-| D-01 | 15.5 | 推奨 | `layers/*` `firmware/*` `app_main/sim_command.c` | 関数の途中で return する | 異常や対象外のときに先に抜ける書き方で、正常な処理の入れ子を浅くするため。途中で抜けるときに後始末を忘れないことは、分岐カバレッジ 100%（app・middleware・実機ドライバ）のテストで確かめる。割り込み禁止区間の関数（`control_task.c`）は途中で return しない |
-| D-02 | 11.5 | 推奨 | `layers/04_driver/*` | `void *` をドライバの構造体へのポインタに変換する | 上位層がドライバの型を知らずに済むよう、HAL の関数は `void *ctx` を受け取る（依存性逆転）。ctx と関数の組は `sim_motor_as_hal()`・`stm32_inverter_as_hal()` の中だけで作るので、型は食い違わない |
-| D-03 | 11.4 | 推奨 | `firmware/*` | 整数をポインタに変換する | CMSIS のマクロ（`TIM1`・`GPIOA` など）が、周辺回路の番地をポインタにするため。番地は ST のヘッダの定義だけを使い、自分で書かない。層の中のドライバは、番地を使わずポインタを注入で受け取る |
+| D-01 | 15.5 | 推奨 | `layers/*` `firmware/*` `app_main/sim_command.c` | 関数の途中で return する | 異常や対象外のときに先に抜ける書き方で、正常な処理の入れ子を浅くするため。途中で抜けるときに後始末を忘れないことは、分岐カバレッジ 100%（app・middleware・library・実機の HAL）のテストで確かめる。割り込み禁止区間の関数（`control_task.c`）は途中で return しない |
+| D-02 | 11.5 | 推奨 | `layers/03_hal/*` | `void *` を HAL の実装の構造体へのポインタに変換する | 上位層が実装の型を知らずに済むよう、HAL の関数は `void *ctx` を受け取る（依存性逆転）。ctx と関数の組は `sim_inverter_as_hal()`・`sim_vec_inverter_as_hal()`・`stm32_inverter_as_hal()` の中だけで作るので、型は食い違わない |
+| D-03 | 11.4 | 推奨 | `layers/03_hal/nucleo_g474re/*` | 整数をポインタに変換する | CMSIS のマクロ（`TIM1`・`GPIOA` など）が、周辺回路の番地をポインタにするため。番地は ST のヘッダの定義だけを使い、自分で書かない。使うのはボード（`board.c`）だけにし、`stm32_inverter` は番地を使わずポインタを注入で受け取る |
 | D-04 | 21.6 | 必要 | `firmware/main.c` `app_main/sim_command.c` | 標準入出力ライブラリを使う | ファームウェアが使うのは、文字列を作る `snprintf` だけ（大きさを必ず渡す）。制御周期の割り込みからは呼ばない。ファイルを読む関数は PC のシミュレータだけが使う |
 | D-05 | 21.3 | 必要 | `app_main/sim_command.c` | 動的にメモリを確保する | 指令ファイルを読む関数（`sim_script_load`・`sim_script_free`）だけが使い、ファームウェアからは呼ばない |
 | D-06 | 11.5 | 推奨 | `app_main/sim_command.c` | `realloc` の戻り値（`void *`）を変換する | D-05 と同じ |

@@ -1,6 +1,6 @@
 /**
  * @file test_stm32_inverter.cpp
- * @brief 実機ドライバ（STM32）の単体テスト（UT-STM-01〜17）
+ * @brief HAL 層の実機の実装（STM32）の単体テスト（UT-STM-01〜17）
  *
  * @par テスト対象
  * stm32_pwm_calc.h の計算と、stm32_inverter.h のレジスタ操作。
@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "app_state.h"
+#include "inverter_io.h"
 #include "stm32_inverter.h"
 #include "stm32_pwm_calc.h"
 
@@ -60,7 +61,7 @@ void FakeDelay(uint32_t us)
 constexpr uint32_t kBdtrGateOff =
     TIM_BDTR_OSSI | TIM_BDTR_OSSR | TIM_BDTR_BKE | (3U << TIM_BDTR_BKF_Pos) | 0x95U;
 
-/** @brief 実機ドライバのテストフィクスチャ（レジスタをリセット値に戻してから始める） */
+/** @brief 実機の HALのテストフィクスチャ（レジスタをリセット値に戻してから始める） */
 class Stm32Test : public ::testing::Test
 {
   protected:
@@ -79,7 +80,7 @@ class Stm32Test : public ::testing::Test
         SetCurrent(0.0f, 0.0f);
     }
     /**
-     * @brief ドライバを初期化し、HAL を取り出す（失敗したらテストも失敗させる）
+     * @brief 実機インバータを初期化し、HAL を取り出す（失敗したらテストも失敗させる）
      */
     void Init()
     {
@@ -121,7 +122,7 @@ class Stm32Test : public ::testing::Test
     }
     Stm32InverterPort port_{};  ///< 模擬の周辺回路
     Stm32InverterConfig cfg_{}; ///< 標準の設定
-    Stm32Inverter inv_{};       ///< テスト対象のドライバ
+    Stm32Inverter inv_{};       ///< テスト対象の実機インバータ
     HalInverter hal_{};         ///< テスト対象の HAL
 };
 
@@ -569,10 +570,10 @@ TEST_F(Stm32Test, InvalidCommandOutputsZeroVoltage)
 /**
  * @test UT-STM-14 app 層と組み合わせて、運転・過電流トリップ・遮断ができる
  * @par 目的
- * app 層を変えずに実機ドライバを差し込め、過電流のときに PWM の出力段が止まることを確認する。
+ * app 層を変えずに実機の HAL を差し込め、過電流のときに PWM の出力段が止まることを確認する。
  * @verifies SPEC-HW-001 SPEC-HW-008
  * @par 技法
- * 結合テスト（app 層 ＋ 実機ドライバ ＋ 模擬レジスタ）
+ * 結合テスト（app 層 ＋ 実機の HAL ＋ 模擬レジスタ）
  * @par 手順
  * -# app_start(50 Hz) の後、app_tick を 10 回行う
  * -# 電流を U = 16 A（しきい値 15 A）にして app_tick を OC_TRIP_COUNT（3）回行う
@@ -585,7 +586,9 @@ TEST_F(Stm32Test, WorksWithAppLayer)
     Init();
     const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f};
     AppContext app;
-    app_init(&app, &hal_, &vf);
+    InverterIo io;
+    inverter_io_init(&io, &hal_);
+    app_init(&app, &io, &vf);
     app_start(&app, 50.0f);
     for (int i = 0; i < 10; i++) {
         app_tick(&app, 0.01f);
@@ -646,7 +649,7 @@ TEST_F(Stm32Test, CommandDoesNotOverrideHardwareBreak)
  * 電流の計測値が正常でも、ハードウェアの遮断を次の制御周期で FAULT にし、リセットすれば運転できることを確認する。
  * @verifies SPEC-HW-016 SPEC-PROT-009
  * @par 技法
- * 結合テスト（app 層 ＋ 実機ドライバ ＋ 模擬レジスタ）
+ * 結合テスト（app 層 ＋ 実機の HAL ＋ 模擬レジスタ）
  * @par 手順
  * -# 50 Hz の運転中（電流 0 A）に、ハードウェアの遮断を起こして app_tick を 1 回行う
  * -# 異常リセットと運転指令を出して app_tick を 1 回行う
@@ -659,7 +662,9 @@ TEST_F(Stm32Test, HardwareBreakCausesFaultAndCanRecover)
     Init();
     const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f};
     AppContext app;
-    app_init(&app, &hal_, &vf);
+    InverterIo io;
+    inverter_io_init(&io, &hal_);
+    app_init(&app, &io, &vf);
     app_start(&app, 50.0f);
     for (int i = 0; i < 10; i++) {
         app_tick(&app, 0.01f);
@@ -683,7 +688,7 @@ TEST_F(Stm32Test, HardwareBreakCausesFaultAndCanRecover)
  * 変換が止まったときに最後の電流値を使い続けず、過電流保護で停止し、直れば運転できることを確認する。
  * @verifies SPEC-HW-014
  * @par 技法
- * 故障の注入・結合テスト（app 層 ＋ 実機ドライバ ＋ 模擬レジスタ）
+ * 故障の注入・結合テスト（app 層 ＋ 実機の HAL ＋ 模擬レジスタ）
  * @par 前提条件
  * ISR の JEOS は、変換が終わると 1 になり、1 を書くと消える。メモリでは消えないので、止まったことはテストが 0 にして表す
  * @par 手順
@@ -700,7 +705,9 @@ TEST_F(Stm32Test, StoppedAdcCausesFaultAndCanRecover)
     Init();
     const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f};
     AppContext app;
-    app_init(&app, &hal_, &vf);
+    InverterIo io;
+    inverter_io_init(&io, &hal_);
+    app_init(&app, &io, &vf);
     app_start(&app, 50.0f);
     for (int i = 0; i < 10; i++) {
         app_tick(&app, 0.01f);
