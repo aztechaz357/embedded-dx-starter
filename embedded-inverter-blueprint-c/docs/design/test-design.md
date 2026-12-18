@@ -506,7 +506,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | 仮想評価ボードのテスト | 15 件がすべて成功 | ✅ 15/15 |
 | 実機テスト | 10 章の項目がすべて合格 | ❌ 未実施 |
 | データ競合 | ThreadSanitizer の報告 0（`just tsan`） | ✅ |
-| 静的検査 | clang-format の差分 0、cppcheck の指摘 0、MISRA C:2012 の指摘は[逸脱一覧](misra-deviations.md)にあるものだけ、コンパイラ警告 0 | ✅ |
+| 静的検査 | clang-format の差分 0、cppcheck の指摘 0、MISRA C:2012 と SEI CERT C の指摘はそれぞれの逸脱一覧（[MISRA](misra-deviations.md)・[CERT](cert-deviations.md)）にあるものだけ、コンパイラ警告 0 | ✅ |
 | 仕様の網羅 | 対象の仕様すべてに、実装と検証のトレースがある（`trace.py --check` が CI で成功） | ✅（7 章） |
 
 カバレッジ 100% は合格の必要条件にすぎない。分岐の判定順序や、同じ周期で PWM を出さないことは、呼び出し回数を確かめるテスト（UT-APP-08、11）で別に保証している。
