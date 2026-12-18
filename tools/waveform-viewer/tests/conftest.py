@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -35,21 +36,32 @@ def fake_sim(lines: list[str], period_s: float = 0.0, forever: bool = False) -> 
     return [sys.executable, "-c", code]
 
 
-def built_sim_inv() -> Path | None:
-    """ビルド済みの sim_inv（C 版 → Rust 版の順に探す）. なければ None."""
+def built_sim_inv(version: str) -> Path | None:
+    """ビルド済みの sim_inv（version は c か rs）. なければ None."""
     exe = ".exe" if os.name == "nt" else ""
-    candidates = [
-        REPO_ROOT / "embedded-inverter-blueprint-c" / "build" / "bin" / f"sim_inv{exe}",
-        REPO_ROOT / "embedded-inverter-blueprint-rs" / "target" / "debug" / f"sim_inv{exe}",
-        REPO_ROOT / "embedded-inverter-blueprint-rs" / "target" / "release" / f"sim_inv{exe}",
-    ]
-    return next((p for p in candidates if p.is_file()), None)
+    candidates = {
+        "c": ["embedded-inverter-blueprint-c/build/bin"],
+        "rs": [
+            "embedded-inverter-blueprint-rs/target/debug",
+            "embedded-inverter-blueprint-rs/target/release",
+        ],
+    }[version]
+    paths = (REPO_ROOT / folder / f"sim_inv{exe}" for folder in candidates)
+    return next((p for p in paths if p.is_file()), None)
 
 
-@pytest.fixture
-def sim_inv() -> Path:
-    """ビルド済みの sim_inv のパス. なければテストを飛ばす."""
-    path = built_sim_inv()
+def missing_peer(name: str, why: str) -> NoReturn:
+    """つなぐ相手がないテストを飛ばす. 環境変数 SIT_REQUIRED に名前があれば失敗にする（CI での飛ばし忘れを防ぐ）."""
+    if name in os.environ.get("SIT_REQUIRED", "").split(","):
+        pytest.fail(f"SIT_REQUIRED にあるのに用意されていない: {name}（{why}）")
+    pytest.skip(why)
+
+
+@pytest.fixture(params=["c", "rs"])
+def sim_inv(request: pytest.FixtureRequest) -> Path:
+    """ビルド済みの sim_inv のパス（C 版と Rust 版で 1 回ずつ）. なければテストを飛ばす."""
+    path = built_sim_inv(request.param)
     if path is None:
-        pytest.skip("sim_inv がビルドされていない（C 版の just build か Rust 版の cargo build）")
+        build = {"c": "C 版の just build", "rs": "Rust 版の cargo build"}[request.param]
+        missing_peer(request.param, f"sim_inv がビルドされていない（{build}）")
     return path

@@ -183,7 +183,7 @@ Rust 版では、抽象をトレイト `HalInverter`（`inv_hal`）で表す。
 `main` が `InverterApp::new(InverterIo::new(SimInverter::new(..)), cfg)` で実装を渡すことを **DI**（Dependency Injection：依存性の注入）と呼ぶ。DIP は依存の向きの設計原則、DI はそれを実現する手段である。
 
 C 言語版は関数ポインタ構造体と `ctx` で実行時に差し替えるが、Rust 版はジェネリクスで型として注入する（静的ディスパッチ）。
-単体テストでは `FakeHal` を、実機では STM32 の実装を、`inv_app` と `inv_middleware` を変えずに差し込める。
+コンポーネントテストでは `FakeHal` を、実機では STM32 の実装を、`inv_app` と `inv_middleware` を変えずに差し込める。
 
 ### 4.2 HAL 層の実機の実装 `inv_hal_stm32`
 
@@ -288,7 +288,7 @@ NUCLEO-G474RE で動く実行ファイル `nucleo_g474re` を作る（SPEC-FW-00
 
 - **HAL クレートの範囲**: クロックと端子は `stm32g4xx-hal` で設定する。端子に割り当てられない周辺回路の番号は、コンパイルエラーになる。TIM1・ADC1・LPUART1 はレジスタを直接設定する。`stm32g4xx-hal` 0.1.0 の PWM は初期化の途中で出力を許可し、遮断中の端子のレベルと AD 変換の開始も設定できないためである（ADR-6）。
 - **AD 変換の停止の検出**: 前の制御周期から新しい変換が 1 回も終わっていなければ、計測の失敗として `Fault` にする（SPEC-HW-014）。このとき CSV の電流は 999.999 A と表示する。
-- **レジスタを使う場所**: レジスタと CPU の周辺回路は `inv_hal_nucleo_g474re` だけが操作する。`inv_firmware` は `stm32g4xx-hal`・`cortex-m` に依存せず、起動処理の `cortex-m-rt` だけを使う（`tests/architecture.rs` で検査する）。
+- **レジスタを使う場所**: レジスタと CPU の周辺回路は `inv_hal_nucleo_g474re` だけが操作する。`inv_firmware` は `stm32g4xx-hal`・`cortex-m` に依存せず、起動処理の `cortex-m-rt` だけを使う（`tests/static_architecture.rs` で検査する）。
 - **unsafe の範囲**: レジスタの操作と HardFault の処理に要るので、`inv_hal_nucleo_g474re` と `inv_firmware` だけ `forbid` を `deny` に下げた。使う場所ごとに理由（`SAFETY`）を書き、書いていなければ clippy が失敗する。ほかのクレートは `forbid` のままである。
 - **実機では未確認**: 仮想評価ボードで確かめた。実機で確かめる手順は C 言語版の [テスト設計書](../../../embedded-inverter-blueprint-c/docs/design/test-design.md) 10 章と同じで、書き込むファイルだけが違う。
 
@@ -874,7 +874,7 @@ embedded-inverter-blueprint-rs/
 │   ├── library/        inv_library     src/lib.rs（数学関数と定数）
 │   ├── command/        inv_command     src/lib.rs（指令の解析。PC と実機で共用）
 │   ├── firmware/       inv_firmware    src/main.rs（bin: nucleo_g474re）, memory.x
-│   └── app_main/       sim_inv         src/main.rs, tests/architecture.rs（依存の検査）ほか
+│   └── app_main/       sim_inv         src/main.rs, tests/static_architecture.rs（依存の検査）ほか
 ├── docs/mermaid-header.html    # cargo doc に Mermaid を埋め込むためのヘッダ
 └── justfile
 ```
@@ -883,7 +883,7 @@ embedded-inverter-blueprint-rs/
 
 1. Cargo は `[dependencies]` に書いたクレートしかリンクしない。
    - 例: `inv_app` で `use inv_hal::HalInverter;` と書くと `error[E0432]: unresolved import` になる。
-   - `[dependencies]` 自体が 4 章の図から外れていないかは、`crates/app_main/tests/architecture.rs` が全クレートの `Cargo.toml` を調べて検査する（SPEC-ARCH-002）。
+   - `[dependencies]` 自体が 4 章の図から外れていないかは、`crates/app_main/tests/static_architecture.rs` が全クレートの `Cargo.toml` を調べて検査する（SPEC-ARCH-002）。
 2. `just nostd` で、`inv_app`・`inv_middleware`・`inv_hal`・`inv_library` を `thumbv7em-none-eabihf`（Cortex-M4F、OS なし）向けにビルドする。`std` を使うとビルドに失敗する（SPEC-ARCH-003）。
 3. `cargo clippy -- -D warnings` と `unsafe_code = "forbid"` で、警告と unsafe を 1 件も残さない。レジスタを操作する `inv_hal_nucleo_g474re` と、HardFault を処理する `inv_firmware` だけは例外で、理由を書いた unsafe を許す（4.4 節）。
 
@@ -924,5 +924,5 @@ embedded-inverter-blueprint-rs/
 | ADR-7 | ベクトル制御は `f32` で計算する（V/f 制御は `f64` のまま） | C 言語版の `float` と同じ値になり、`just parity` で CSV がバイト単位で一致する。M4F の FPU で効率よく動く | `f64`: C 言語版と丸めが変わり、100 µs × 25 万回の積み重ねで CSV が一致しなくなる |
 | ADR-8 | ベクトル制御の角度は位置センサ（仮想 PMSM では真の角度）から読み、速度は角度の差分から求める | 制御の確かめを、角度の推定誤差と切り分けられる。HAL を変えずに、あとでセンサレスの推定器を middleware に足せる | センサレス（誘起電圧から推定）: 低速で推定できず、制御の不具合と推定の誤差の区別がつきにくい |
 | ADR-9 | ベクトル制御は 100 µs ごとに計算し、CSV は V/f 制御と同じ 10 ms ごとに 1 行出す | 電流制御の帯域（kp ÷ L = 1200 rad/s ≒ 190 Hz）の約 50 倍の頻度で計算しつつ、CSV の行数・時刻の列を V/f 制御と揃える | CSV も 100 µs ごとに出す: 行が 100 倍になり、波形を見るツールと期待値の扱いが変わる |
-| ADR-10 | 過電流は 3 周期連続で超えたときだけトリップし、判定器（`OcFilter`）を Middleware 層に置く | 1 周期だけの計測ノイズで Fault にならない。`InverterApp` と `VectorApp` が同じ判定器を使え、`no_std` の純粋ロジックとして単体テストできる。C 言語版と同じ振る舞いにし、CSV を一致させる。待つのは 2 周期だけで、速い過電流はハードウェアの遮断が受け持つ | 1 回で遮断する（従来）: ノイズで止まる。計測値の移動平均: 大きな過電流でも遮断が遅れ、NaN を扱いにくい |
+| ADR-10 | 過電流は 3 周期連続で超えたときだけトリップし、判定器（`OcFilter`）を Middleware 層に置く | 1 周期だけの計測ノイズで Fault にならない。`InverterApp` と `VectorApp` が同じ判定器を使え、`no_std` の純粋ロジックとして単体でテストできる。C 言語版と同じ振る舞いにし、CSV を一致させる。待つのは 2 周期だけで、速い過電流はハードウェアの遮断が受け持つ | 1 回で遮断する（従来）: ノイズで止まる。計測値の移動平均: 大きな過電流でも遮断が遅れ、NaN を扱いにくい |
 | ADR-11 | Application 層は HAL を直接使わず、Middleware 層のトレイト `InverterPort`・`VecInverterPort` を使う。main は Hardware 層を直接使わず、HAL 層の実装を通す | 層がすぐ下の層だけを使い、C 言語版と同じ構成になる。`inv_app` の `[dependencies]` から `inv_hal` がなくなるので、層を飛ばすとコンパイルエラーになる | `InverterApp<H: HalInverter>` のまま（従来）: トレイトは 1 組減るが、Application 層が 2 つ下の層を知ることになる |

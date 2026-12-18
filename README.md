@@ -202,7 +202,7 @@ just parity   # C 言語版と CSV が完全一致するか確認
 
 - 3 段のグラフと状態の帯、表示幅・一時停止・FAULT トリガ（pyqtgraph + Qt）
 - 操作パネル（運転・停止・異常リセット・負荷抵抗）、CSV の保存・再生と PNG の保存
-- uv で依存を管理（`uv.lock`）。CI で ruff と pytest（GUI 以外のカバレッジ 80 % 以上）を Linux・Windows で実行し、Linux では実物の `sim_inv` との結合テストも動かす
+- uv で依存を管理（`uv.lock`）。CI で ruff と pytest（GUI 以外のカバレッジ 80 % 以上）を Linux・Windows で実行し、Linux ではC 版・Rust 版の `sim_inv` とつなぐシステム統合テストも動かす
 
 ![FAULT トリガで止めた画面](tools/waveform-viewer/docs/screenshot-trigger.png)
 
@@ -222,8 +222,22 @@ uv run pytest --cov   # テスト（GUI 以外のカバレッジ 80 % 未満で�
 
 ```bash
 cd embedded-inverter-blueprint-c && just stm32    # ファームウェアをビルド
-cd ../tools/virtual-board && just install && just test   # Rust 版は、Rust 版のフォルダで just stm32 → just test-rs
+cd ../tools/virtual-board && just install && just test && just test-integration   # Rust 版は、Rust 版のフォルダで just stm32 → just test-rs && just test-integration-rs
 ```
+
+### テストの分類
+
+C 版・Rust 版・波形表示ツールのテストは、JSTQB Foundation Level シラバス V4.0 のテストレベルで分けています。ケース ID の接頭辞で分かり、分類の誤りは CI で検出します。
+
+| レベル | ID | 例 |
+|---|---|---|
+| コンポーネントテスト | `UT-` | 制御則の 1 つの関数、Fake HAL をつないだ Application 層 |
+| コンポーネント統合テスト | `IT-` | Application 層から模擬モータまでをつないだ閉ループ |
+| システムテスト | `ST-`・`VB-` | `sim_inv` 全体の標準シナリオ、仮想評価ボードで動かすファームウェア全体 |
+| システム統合テスト | `SIT-` | 波形表示ツールと、`sim_inv`・ファームウェアの接続 |
+| 受け入れテスト | `AT-` | 操作者の使い方で、要求が満たされているか |
+
+詳しくはテスト設計書（[C 版](embedded-inverter-blueprint-c/docs/design/test-design.md)・[Rust 版](embedded-inverter-blueprint-rs/docs/design/test-design.md)）の 2 章にあります。実機でのテストと、利用者による受け入れはまだ行っていません。
 
 ### [spec](spec/) — 要求仕様（USDM）とトレーサビリティ
 

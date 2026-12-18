@@ -1,0 +1,258 @@
+"""システム統合テスト（SIT-TOOL-01〜05）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
+
+テスト対象はツールと相手の間のインタフェース（標準入出力・CSV ファイル・UART）で、相手は本物を動かす。
+
+- シミュレータ: C 版と Rust 版の sim_inv のそれぞれで同じテストを行う
+- 評価ボード: 実機に書き込むのと同じファームウェアを仮想評価ボード（tools/virtual-board、Renode）で動かす。
+  ``just test-integration``（C 版）・``just test-integration-rs``（Rust 版）で動かす
+
+相手が用意されていないテストは飛ばす。環境変数 SIT_REQUIRED に c・rs・board を書くと、飛ばさずに失敗にする（CI 用）。
+"""
+
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+from conftest import REPO_ROOT, missing_peer
+from test_recording import replay
+
+from waveform_viewer import commands
+from waveform_viewer.acquisition import Acquisition, AcquisitionStats
+from waveform_viewer.buffer import SampleBuffer
+from waveform_viewer.recording import save_csv
+from waveform_viewer.samples import Sample
+from waveform_viewer.sources import ProcessSource, SerialSource
+
+
+def wait_until(
+    acq: Acquisition, what: str, cond: Callable[[Sample], bool], timeout_s: float = 3.0
+) -> None:
+    """最新のサンプルが条件を満たすまで待つ（満たさなければテストを失敗させる）."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        last = acq.buffer.snapshot(1)
+        if last and cond(last[0]):
+            return
+        time.sleep(0.02)
+    pytest.fail(f"{what} にならない")
+
+
+def wait_state(acq: Acquisition, state: str, timeout_s: float = 3.0) -> None:
+    """最新のサンプルがその状態になるまで待つ."""
+    wait_until(acq, state, lambda s: s.state == state, timeout_s)
+
+
+# SIT-TOOL-01 ビルド済みの sim_inv を実時間モードで起動して読む
+#
+# - **目的**: 実際のシミュレータ（C 版と Rust 版のそれぞれ）と、標準出力でつながることを確認する。
+# - **技法**: システム統合テスト（別のシステムとして動く sim_inv の標準出力につなぐ）
+# - **手順**:
+#   1. sim_inv --realtime --duration 0.2 を ProcessSource で起動し、lines() を最後まで回す
+# - **期待値**:
+#   - ヘッダ 1 行 ＋ 21 行（0.00〜0.20 s）
+#   - 最後の行は "0.20," で始まる
+#   - 読み終えるまでに 0.15 s 以上かかる（実時間で届いている）
+# - **Verifies**: SPEC-TOOL-006
+def test_reads_built_sim_inv_in_realtime(sim_inv):
+    src = ProcessSource([str(sim_inv), "--realtime", "--duration", "0.2"])
+    t0 = time.monotonic()
+    src.start()
+    lines = list(src.lines())
+    elapsed = time.monotonic() - t0
+    src.stop()
+    assert len(lines) == 22
+    assert lines[-1].startswith("0.20,")
+    assert elapsed >= 0.15
+
+
+# SIT-TOOL-02 ビルド済みの sim_inv を操作パネルの指令で動かす
+#
+# - **目的**: ツールから送った運転・負荷抵抗・異常リセット・終了の指令で、実物のシミュレータが動くことを確認する。
+# - **技法**: システム統合テスト（実物の sim_inv の標準入出力、標準シナリオなし）
+# - **手順**:
+#   1. sim_inv --realtime --manual --duration 0 で取得を始める
+#   2. run 50 を送り、RUN になるまで待つ
+#   3. load 1 を送り、FAULT になるまで待つ
+#   4. 電流が 1 A 未満に下がるまで待ち（下がる前のリセットは再び過電流で FAULT になる）、reset を送って STOP になるまで待つ
+#   5. quit を送り、取得が終わるまで待つ
+# - **期待値**:
+#   - 手順 2〜4: それぞれ 3 s 以内にその状態の行が届く
+#   - 手順 5: 3 s 以内に取得元が終わり、異常はない
+# - **Verifies**: SPEC-TOOL-009 SPEC-TOOL-010
+def test_controls_built_sim_inv(sim_inv):
+    acq = Acquisition(
+        ProcessSource([str(sim_inv), "--realtime", "--manual", "--duration", "0"]), SampleBuffer()
+    )
+
+    acq.start()
+    try:
+        wait_state(acq, "STOP")
+        acq.send(commands.run(50))
+        wait_state(acq, "RUN")
+        acq.send(commands.load(1))
+        wait_state(acq, "FAULT")
+        wait_until(acq, "電流 1 A 未満", lambda s: abs(s.current_a) < 1.0)
+        acq.send(commands.reset())
+        wait_state(acq, "STOP")
+        acq.send(commands.quit_())
+        acq.join(3.0)
+        assert not acq.running
+        assert acq.error is None
+    finally:
+        acq.stop()
+
+
+# SIT-TOOL-03 ビルド済みの sim_inv の出力を読み込み、そのまま保存し直す
+#
+# - **目的**: 本物のシミュレータの CSV（標準シナリオ 2.5 s）を読み込んで再生でき、保存した CSV が元と一致することを確認する。
+# - **技法**: システム統合テスト（実際の sim_inv のファイル形式）、往復
+# - **手順**:
+#   1. sim_inv を一括モードで実行し、標準出力を CSV ファイルにする
+#   2. そのファイルを一括で再生し、バッファ全体を保存する
+# - **期待値**:
+#   - 251 件すべてを変換し、捨てた行はない
+#   - 保存した CSV は sim_inv の出力と 1 バイトも変わらない
+# - **Verifies**: SPEC-TOOL-011
+def test_round_trips_built_sim_inv_output(sim_inv, tmp_path):
+    out = subprocess.run([str(sim_inv)], capture_output=True, check=True, timeout=30).stdout
+    src = tmp_path / "sim.csv"
+    src.write_bytes(out)
+    acq = replay(src)
+    assert acq.stats() == AcquisitionStats(received=251, accepted=251, rejected=0, dropped=0)
+    saved = tmp_path / "saved.csv"
+    save_csv(acq.buffer.snapshot(), saved)
+    assert saved.read_bytes() == out
+
+
+class VirtualBoard:
+    """実時間で動く仮想評価ボード（Renode）."""
+
+    def __init__(self, renode: Path, firmware: Path) -> None:
+        """空いているポートに UART をつなぎ、ボードの電源を入れる."""
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            self.port = s.getsockname()[1]
+        resc = REPO_ROOT / "tools" / "virtual-board" / "nucleo_g474re.resc"
+        script = (
+            f"$bin=@{firmware}; include @{resc}; "
+            f'emulation CreateServerSocketTerminal {self.port} "uart" false; '
+            "connector Connect lpuart1 uart; start"
+        )
+        self._proc = subprocess.Popen(
+            [str(renode), "--console", "--disable-gui", "-e", script],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+
+    def monitor(self, command: str) -> None:
+        """Renode のモニタに入力する（モータの負荷を変えるなど、ファームウェアの外の操作）."""
+        assert self._proc.stdin is not None
+        self._proc.stdin.write(command + "\n")
+        self._proc.stdin.flush()
+
+    def connect(self) -> Acquisition:
+        """UART の準備ができるのを待ち、実機と同じ取得元でつなぐ."""
+        deadline = time.monotonic() + 60.0
+        while True:
+            acq = Acquisition(SerialSource(f"socket://127.0.0.1:{self.port}"), SampleBuffer())
+            try:
+                acq.start()
+                return acq
+            except OSError:
+                if self._proc.poll() is not None or time.monotonic() > deadline:
+                    pytest.fail("仮想評価ボードにつながらない")
+                time.sleep(0.3)
+
+    def close(self) -> None:
+        """自分で起動した Renode を終わらせる."""
+        self._proc.terminate()
+        try:
+            self._proc.wait(10.0)
+        except subprocess.TimeoutExpired:
+            self._proc.kill()
+
+
+@pytest.fixture
+def board() -> Iterator[VirtualBoard]:
+    """ファームウェアを動かした仮想評価ボード. 用意されていなければテストを飛ばす."""
+    renode = Path(os.environ.get("SIT_RENODE", "renode"))
+    firmware = Path(os.environ.get("SIT_FIRMWARE", "firmware.elf"))
+    if not (renode.is_file() and firmware.is_file()):
+        missing_peer(
+            "board", "仮想評価ボードは tools/virtual-board の just test-integration で動かす"
+        )
+    b = VirtualBoard(renode, firmware)
+    yield b
+    b.close()
+
+
+# SIT-TOOL-04 評価ボードの UART につなぎ、運転・過負荷・異常リセット・停止を観測して操作する
+#
+# - **目的**: 実機に書き込むのと同じファームウェアと、UART の両方向（CSV と指令）でつながることを確認する。
+# - **技法**: システム統合テスト（仮想評価ボードの UART を TCP でつなぐ。それ以外は実機と同じ接続）
+# - **前提**: 仮想評価ボードが実時間で動いている
+# - **手順**:
+#   1. つないで、STOP の行が届くまで待つ
+#   2. run 20 を送り、20 Hz の RUN になるまで待つ
+#   3. モータの軸を固定し、run 50 を送って FAULT になるまで待つ
+#   4. 軸の固定を外し、reset を送って STOP、run 10 を送って RUN になるまで待つ
+#   5. stop を送り、STOP になるまで待つ
+# - **期待値**:
+#   - 手順 1〜5: それぞれの状態の行が届く（計算機が遅いことがあるので 30 s まで待つ）
+#   - 届いた時刻は増え続け、間隔はすべて制御周期の 0.01 s（行が欠けていない）
+# - **Verifies**: SPEC-TOOL-006 SPEC-TOOL-009
+def test_observes_and_controls_firmware(board):
+    acq = board.connect()
+    try:
+        wait_state(acq, "STOP", 30.0)
+        acq.send(commands.run(20))
+        wait_until(acq, "20 Hz", lambda s: s.state == "RUN" and s.freq_hz == 20.0, 30.0)
+        board.monitor("sysbus.tim1.motor Locked true")
+        acq.send(commands.run(50))
+        wait_state(acq, "FAULT", 30.0)
+        board.monitor("sysbus.tim1.motor Locked false")
+        acq.send(commands.reset())
+        wait_state(acq, "STOP", 30.0)
+        acq.send(commands.run(10))
+        wait_state(acq, "RUN", 30.0)
+        acq.send(commands.stop())
+        wait_state(acq, "STOP", 30.0)
+    finally:
+        acq.stop()
+    times = [s.time_s for s in acq.buffer.snapshot()]
+    assert all(
+        b - a == pytest.approx(0.01, abs=1e-6) for a, b in zip(times, times[1:], strict=False)
+    )
+
+
+# SIT-TOOL-05 評価ボードが指令を断っても、波形の受信を続ける
+#
+# - **目的**: ファームウェアが断った理由の行（CSV ではない）を、ツールが波形と取り違えないことを確認する。
+# - **技法**: システム統合テスト（エラー推測。シミュレータだけの指令を評価ボードに送る）
+# - **手順**:
+#   1. STOP の行が届いたら load 5 を送り、捨てた行が増えるまで待つ
+#   2. その後に届いた行を調べる
+# - **期待値**:
+#   - 手順 1: 理由の行を、変換できない行として数える
+#   - 手順 2: 受信は続き、状態は STOP のまま
+# - **Verifies**: SPEC-TOOL-006 SPEC-TOOL-007
+def test_keeps_receiving_after_firmware_rejects_command(board):
+    acq = board.connect()
+    try:
+        wait_state(acq, "STOP", 30.0)
+        before = acq.stats().rejected
+        acq.send(commands.load(5))
+        wait_until(acq, "理由の行", lambda _: acq.stats().rejected > before, 30.0)
+        last = acq.buffer.snapshot(1)[0].time_s
+        wait_until(acq, "受信の継続", lambda s: s.time_s > last + 0.1, 30.0)
+        assert acq.buffer.snapshot(1)[0].state == "STOP"
+        assert acq.error is None
+    finally:
+        acq.stop()

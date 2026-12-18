@@ -1,4 +1,4 @@
-//! 標準シナリオのシミュレーションテスト（ST-01〜06、C 言語版 `tests/test_sim_scenario.cpp` と同じケース）
+//! 標準シナリオのシステムテスト（ST-01〜06、C 言語版 `tests/system/test_sim_scenario.cpp` と同じケース）
 //!
 //! `sim_inv` をオプションなしで起動し、標準出力の CSV を期待値 `spec/expected/standard-scenario.csv` と比べる。
 //! 期待値は C 言語版と共通で、USDM の仕様の式から `sim_inv` とは別に計算した値である。

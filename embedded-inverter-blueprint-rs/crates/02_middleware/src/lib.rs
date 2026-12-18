@@ -180,7 +180,7 @@ impl OcFilter {
 
 #[cfg(test)]
 mod tests {
-    //! Middleware 層の単体テスト（UT-MW-01〜19）
+    //! Middleware 層のコンポーネントテスト（UT-MW-01〜19）
     //!
     //! - 共通の前提: `cfg()` のパラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s（1 周期のランプ幅 0.5 Hz）
     //! - 浮動小数の比較: `assert_close`（|実測 − 期待| < 1e-9）

@@ -316,7 +316,7 @@ impl<P: VecInverterPort> VectorApp<P> {
 
 #[cfg(test)]
 mod tests {
-    //! ベクトル制御の Application 層の単体テスト（UT-AVEC-01〜08。C 言語版の `test_app_vec.cpp` と同じケース）
+    //! ベクトル制御の Application 層のコンポーネントテスト（UT-AVEC-01〜08。C 言語版の `test_app_vec.cpp` と同じケース）
     //!
     //! - テスト構成: HAL の実装の代わりに [`FakeVecHal`] を注入し、三相の電圧指令と呼び出し回数を記録する
     //! - 共通の前提: ランプ 50 Hz/s・過電流しきい値 15 A（V/f 制御と同じ）、電流制御・速度制御は製品と同じ値、

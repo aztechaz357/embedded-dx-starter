@@ -27,8 +27,26 @@ flowchart LR
 ## 期待値
 
 [expected/standard-scenario.csv](expected/standard-scenario.csv) は、標準シナリオ（SPEC-SIM-002）の期待値（ヘッダ ＋ 251 行）。
-C 言語版と Rust 版のシミュレーションテスト（ST-01〜06）が、`sim_inv` の出力をこのファイルと比べる。
+C 言語版と Rust 版のシステムテスト（ST-01〜06）が、`sim_inv` の出力をこのファイルと比べる。
 値は `sim_inv` の出力の写しではなく、仕様の式から別に計算したもの。仕様を変えたときは、出力を写して上書きせず、変更後の仕様から値を求め直す。
+
+[acceptance/](acceptance/) は、受け入れテスト（AT-01〜05）で操作者が行う操作（`sim_inv --commands` の指令ファイル）。C 言語版と Rust 版に共通。
+
+## テストレベル
+
+テストは JSTQB Foundation Level シラバス V4.0 のテストレベルで分類し、ケース ID の接頭辞で示す。対応は `trace.yaml` の `test_levels` に書く。
+
+| 接頭辞 | レベル | 置き場所（C 言語版 / Rust 版 / 波形表示ツール） |
+|---|---|---|
+| `UT-` | コンポーネントテスト | `tests/component/` / `mod tests`・`tests/component_*.rs` / `tests/test_<モジュール>.py` |
+| `IT-` | コンポーネント統合テスト | `tests/integration/` / `tests/integration_*.rs`・`mod integration_tests` / `tests/test_integration.py` |
+| `ST-`・`VB-` | システムテスト | `tests/system/` / `tests/system_*.rs` / `tests/test_system.py`（`VB-` は `tools/virtual-board/tests/`） |
+| `SIT-` | システム統合テスト | `tools/waveform-viewer/tests/test_system_integration.py`（C 言語版・Rust 版を相手にする） |
+| `AT-` | 受け入れテスト | `tests/acceptance/` / `tests/acceptance.rs` / `tests/test_acceptance.py` |
+| `SA-` | 静的な検査（テストレベルではない） | `tests/arch/`・CMake / `tests/static_*.rs` / — |
+
+各レベルで何を確かめるかは、[C 言語版](../embedded-inverter-blueprint-c/docs/design/test-design.md)と [Rust 版](../embedded-inverter-blueprint-rs/docs/design/test-design.md)のテスト設計書の 2 章にある。
+受け入れテストのコメントには、仕様 ID のほかに、確かめる要求（REQ）を「要求」の項目に書く。
 
 ## 使い方
 
@@ -44,6 +62,7 @@ uv run --script spec/tools/trace.py --xlsx build/spec/usdm.xlsx   # Excel も出
 - タグが存在しない仕様 ID を参照している
 - 実装済の仕様に、実装（`kind: constraint` を除く）または検証のトレースがない
 - テスト（`TEST_F` / `TEST` / `#[test]`）に、検証する仕様のタグがない
+- テストのケース ID が、どのテストレベルにも属さない、置き場所のレベルと違う、または重複している
 - 生成物が YAML・ソースと食い違っている（生成し直してコミットしていない）
 
 ## フォルダ構成
@@ -58,6 +77,8 @@ spec/
 │   ├── 30_protection.yaml PROT 保護（共通）
 │   ├── 40_architecture.yaml ARCH ソフトウェア構造（共通）
 │   └── 50_simulation.yaml SIM  シミュレーション（共通）
+├── expected/             標準シナリオの期待値
+├── acceptance/           受け入れテストの操作（指令ファイル）
 ├── generated/            生成物（直接編集しない）
 ├── site/index.html       GitHub Pages 用のビューア
 └── tools/trace.py        生成・検査ツール（PEP 723。依存は uv が自動で用意する）

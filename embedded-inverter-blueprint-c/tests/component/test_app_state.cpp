@@ -1,6 +1,6 @@
 /**
  * @file test_app_state.cpp
- * @brief Application 層（app_state）の単体テスト（UT-APP-01〜22）
+ * @brief Application 層（app_state）のコンポーネントテスト（UT-APP-01〜22）
  *
  * @par テスト対象
  * app_state.h の状態遷移（STOP / RUN / FAULT）と制御周期処理 app_tick。

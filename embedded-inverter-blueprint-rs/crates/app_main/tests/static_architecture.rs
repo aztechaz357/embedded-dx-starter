@@ -1,4 +1,4 @@
-//! アーキテクチャ検査（UT-ARCH-01〜02）: クレートの依存が、コンポーネント図の矢印だけになっていること
+//! アーキテクチャの静的な検査（SA-ARCH-01〜02。ソフトウェアを動かさないので、テストレベルとは分ける）: クレートの依存が、コンポーネント図の矢印だけになっていること
 //!
 //! Cargo は、`[dependencies]` に書いていないクレートの `use` をコンパイルエラーにする。
 //! ここでは、その `[dependencies]` 自体が図から外れていないかを調べる（C 言語版の `check_layer_dependencies.cmake` に当たる）。
@@ -103,7 +103,7 @@ fn manifests() -> BTreeMap<String, String> {
         .collect()
 }
 
-/// UT-ARCH-01 クレートどうしの依存は、コンポーネント図の矢印だけにする
+/// SA-ARCH-01 クレートどうしの依存は、コンポーネント図の矢印だけにする
 ///
 /// - **目的**: 下の層を飛ばす依存（Application 層 → HAL 層、main → Hardware 層など）と、上の層への依存が入らないことを確認する。
 /// - **技法**: 全クレートの網羅
@@ -149,7 +149,7 @@ fn crate_dependencies_follow_the_component_diagram() {
     assert!(violations.is_empty(), "\n{}", violations.join("\n"));
 }
 
-/// UT-ARCH-02 マイコンのレジスタと CPU の周辺回路のクレートは、Hardware 層だけが使う
+/// SA-ARCH-02 マイコンのレジスタと CPU の周辺回路のクレートは、Hardware 層だけが使う
 ///
 /// - **目的**: main やほかの層が、HAL 層を通さずにレジスタを操作しないことを確認する。
 /// - **技法**: 全クレートの網羅

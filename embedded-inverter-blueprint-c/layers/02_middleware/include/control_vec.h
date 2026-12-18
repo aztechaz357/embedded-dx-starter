@@ -8,7 +8,7 @@
  * - 角度 θ は電気角 [rad] で、U 相の巻線の向きから回転の向きに測る。
  * - Rust 版（inv_middleware::vector）と同じ単精度・同じ順序で計算し、シミュレーションの CSV を一致させる（SPEC-SIM-004）。
  *
- * 単体テストは tests/test_middleware_vec.cpp を参照。
+ * コンポーネントテストは tests/component/test_middleware_vec.cpp を参照。
  */
 #ifndef CONTROL_VEC_H
 #define CONTROL_VEC_H

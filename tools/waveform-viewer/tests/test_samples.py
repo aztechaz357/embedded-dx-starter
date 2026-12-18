@@ -1,4 +1,4 @@
-"""行からサンプルへの変換（samples）の単体テスト（UT-SMP-01〜07）."""
+"""行からサンプルへの変換（samples）のコンポーネントテスト（UT-SMP-01〜07）."""
 
 from waveform_viewer.samples import CSV_HEADER, LineSplitter, Sample, parse_line
 

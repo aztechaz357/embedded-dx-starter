@@ -24,10 +24,10 @@ requirements:
         kind: constraint
         verification:
           - method: test
-            by: CI の stm32 ジョブで、arm-none-eabi-gcc により Application 層と HAL 層の実機の実装をリンクする（テスト設計書 AT-03）
+            by: CI の stm32 ジョブで、arm-none-eabi-gcc により Application 層と HAL 層の実機の実装をリンクする（テスト設計書 SA-03）
             targets: [c]
           - method: test
-            by: CI の rust ジョブで、inv_app と HAL 層の実機の実装を NUCLEO-G474RE のファームウェアとしてリンクする（Rust 版のテスト設計書 AT-04）
+            by: CI の rust ジョブで、inv_app と HAL 層の実機の実装を NUCLEO-G474RE のファームウェアとしてリンクする（Rust 版のテスト設計書 SA-04）
             targets: [rs]
       - id: SPEC-HW-002
         text: 指令された線間電圧（実効値）と周波数の三相正弦波（U → V → W の順に 120° ずつ遅れる）を PWM で出力する

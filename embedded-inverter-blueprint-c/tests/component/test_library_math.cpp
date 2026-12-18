@@ -1,6 +1,6 @@
 /**
  * @file test_library_math.cpp
- * @brief 共通ライブラリ（lib_math）の単体テスト（UT-LIB-01〜05）
+ * @brief 共通ライブラリ（lib_math）のコンポーネントテスト（UT-LIB-01〜05）
  *
  * @par テスト対象
  * lib_math.h の絶対値・角度の戻し・正弦・平方根。どの層からも使えるよう、どの層にも依存しない。

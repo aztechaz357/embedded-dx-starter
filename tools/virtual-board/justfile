@@ -23,6 +23,16 @@ _test elf out:
     cd {{out}} && uv run --no-project --python 3.12 --with-requirements ../requirements.txt \
         {{renode}}/renode-test --variable "FIRMWARE:{{elf}}" ../tests/nucleo_g474re.robot
 
+# 波形表示ツールと C 版のファームウェアをつなぐシステム統合テスト（SIT-TOOL-04・05）
+test-integration: (_test_integration firmware)
+
+# 波形表示ツールと Rust 版のファームウェアをつなぐシステム統合テスト
+test-integration-rs: (_test_integration firmware_rs)
+
+_test_integration elf:
+    cd ../waveform-viewer && SIT_REQUIRED=board SIT_RENODE="{{renode}}/renode" SIT_FIRMWARE="$(realpath "{{elf}}")" \
+        uv run --frozen pytest tests/test_system_integration.py -k firmware
+
 # C 版を実時間で動かす（UART は TCP のポート 3456。波形表示ツールは --serial socket://localhost:3456 でつなぐ）
 run: (_run firmware)
 

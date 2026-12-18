@@ -148,7 +148,7 @@ class Model:
     requirements: dict[str, Requirement]
     params: dict[str, dict]
     traces: list[Trace] = field(default_factory=list)
-    tests: dict[tuple[str, str], dict] = field(default_factory=dict)  # (target, symbol) -> test info
+    tests: dict[tuple[str, str], dict] = field(default_factory=dict)  # (target, "ファイル:symbol") -> test info
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -376,16 +376,17 @@ def parse_test_doc(block: list[str]) -> dict:
     Rust（rustdoc）・Python（# コメント）: 1 行目 "ID タイトル" / - **目的**: / - **技法**: / - **前提**: /
     - **手順**:（1.）/ - **期待値**:（-）
     """
-    info = {"id": "", "title": "", "purpose": "", "technique": "", "pre": "", "steps": [], "expected": []}
+    info = {"id": "", "title": "", "purpose": "", "technique": "", "pre": "", "steps": [], "expected": [], "reqs": []}
     keymap = {"目的": "purpose", "技法": "technique", "前提": "pre", "手順": "steps", "期待値": "expected"}
     cur = None
     for raw in block:
         line = raw.strip()
+        info["reqs"] += re.findall(r"REQ-[A-Z]+-\d+(?:-\d+)*", line)  # 受け入れテストが確かめる要求
         if not line:
             continue
         if m := re.match(r"@test\s+(\S+)\s*(.*)", line):
             info["id"], info["title"], cur = m[1], m[2], None
-        elif not info["id"] and (m := re.match(r"((?:UT|AT|ST)-[A-Z]*-?\d+)\s+(.*)", line)):
+        elif not info["id"] and (m := re.match(r"([A-Z]{2,3}-(?:[A-Z]+-)?\d+)\s+(.*)", line)):
             info["id"], info["title"], cur = m[1], m[2], None
         elif m := re.match(r"@par\s+(\S+)", line):
             cur = keymap.get(m[1])
@@ -439,8 +440,11 @@ def scan_sources(model: Model) -> None:
                     test = parse_test_doc(comment_block(lines, i))
                     case_id = test["id"]
                     tagged_tests.add(symbol)
-                    model.tests[(t["id"], symbol)] = {**test, "file": rel, "component": component,
+                    model.tests[(t["id"], f"{rel}:{symbol}")] = {**test, "file": rel, "component": component,
                                                      "symbol": symbol, "specs": [x for x in ids if x.startswith("SPEC-")]}
+                    for rid in test["reqs"]:
+                        if rid not in model.requirements:
+                            model.errors.append(f"{t['root']}/{rel}:{i + 1}: 存在しない要求 ID を参照している: {rid}")
                 for sid in ids:
                     where = f"{t['root']}/{rel}:{i + 1}"
                     if sid.startswith("REQ-"):
@@ -465,6 +469,58 @@ def scan_sources(model: Model) -> None:
                     name = m[1]
                 if name and name not in tagged_tests:
                     model.errors.append(f"{t['root']}/{rel}:{i + 1}: テスト {name} に検証する仕様（@verifies / Verifies:）がない")
+                elif name:
+                    check_level(model, t, rel, i + 1, model.tests[(t["id"], f"{rel}:{name}")]["id"])
+    for t in model.targets:
+        seen: dict[str, str] = {}
+        for (tid, _), v in model.tests.items():
+            if tid != t["id"] or not v["id"]:
+                continue
+            if v["id"] in seen:
+                model.errors.append(f"{t['root']}/{v['file']}: テストの ID {v['id']} が {seen[v['id']]} と重複している")
+            seen[v["id"]] = v["file"]
+
+
+# ---------------------------------------------------------------------------
+# テストレベル（trace.yaml の test_levels）
+# ---------------------------------------------------------------------------
+
+
+def level_of(model: Model, case_id: str) -> dict | None:
+    """テストケース ID の接頭辞からテストレベルを決める（UT-APP-08 → コンポーネントテスト）."""
+    return next((lv for lv in model.config["test_levels"] if case_id.split("-")[0] in lv["prefixes"]), None)
+
+
+def check_level(model: Model, target: dict, rel: str, line: int, case_id: str) -> None:
+    """テストの ID がどれかのテストレベルに属し、置き場所（target の level_paths）と合っているかを検査する."""
+    where = f"{target['root']}/{rel}:{line}"
+    level = level_of(model, case_id)
+    if level is None:
+        model.errors.append(f"{where}: テストの ID「{case_id}」がどのテストレベルにも属さない（trace.yaml の test_levels）")
+        return
+    expected = next((p["level"] for p in target.get("level_paths", []) if re.search(p["pattern"], rel)), None)
+    if expected and expected != level["id"]:
+        model.errors.append(f"{where}: {case_id} は{level['name']}の ID だが、置き場所は {expected} になっている")
+
+
+def level_cases(model: Model, target: str, level: dict) -> list[str]:
+    """ある実装の、あるテストレベルのケース ID（コードのコメントと、test_lists のファイルから集める）."""
+    ids = {v["id"] for (t, _), v in model.tests.items()
+           if v["id"] and level_of(model, v["id"]) is level
+           and (t == target or target in level.get("shared_from", {}).get(t, []))}
+    for src in model.config.get("test_lists", []):
+        if target in src["targets"]:
+            text = (model.root / src["file"]).read_text(encoding="utf-8")
+            ids |= {i for i in re.findall(src["pattern"], text, re.M) if level_of(model, i) is level}
+    return sorted(ids, key=lambda x: [int(y) if y.isdigit() else y for y in re.split(r"(\d+)", x)])
+
+
+def id_ranges(ids: list[str]) -> str:
+    """ID を系列ごとにまとめる（UT-APP-01, UT-APP-02, … → UT-APP 22 件）."""
+    counts: dict[str, int] = {}
+    for i in ids:
+        counts[i.rsplit("-", 1)[0]] = counts.get(i.rsplit("-", 1)[0], 0) + 1
+    return "、".join(f"{k} {n}" for k, n in counts.items())
 
 
 def check_coverage(model: Model) -> None:
@@ -704,15 +760,25 @@ def render_block(model: Model, name: str, doc_dir: Path) -> str:
         return "\n".join(lines)
     if parts[0] == "test-cases":
         target, prefix = parts[1], parts[2]
-        lines = ["| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |", "|---|---|---|---|---|"]
         tests = sorted((v for (t, _), v in model.tests.items() if t == target and v["id"].startswith(prefix)),
                        key=lambda v: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", v["id"])])
+        head = "確かめる要求・仕様" if any(v["reqs"] for v in tests) else "検証する仕様"
+        lines = [f"| ID | テスト名 | 前提・手順 | 期待値 | {head} |", "|---|---|---|---|---|"]
         for v in tests:
             name_ = v["symbol"].split(".")[-1]
             steps = ([f"前提: {esc(v['pre'])}"] if v["pre"] else []) + [f"{i}. {esc(s)}" for i, s in enumerate(v["steps"], 1)]
             exp = "<br>".join(f"・{esc(e)}" for e in v["expected"])
-            lines.append(f"| {v['id']} | `{name_}`<br>{esc(v['title'])} | {'<br>'.join(steps) or '—'} | {exp} | {'<br>'.join(v['specs'])} |")
+            lines.append(f"| {v['id']} | `{name_}`<br>{esc(v['title'])} | {'<br>'.join(steps) or '—'} | {exp} | {'<br>'.join(v['reqs'] + v['specs'])} |")
         lines += ["", "この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。"]
+        return "\n".join(lines)
+    if parts[0] == "test-levels":
+        lines = ["| テストレベル | ID | 件数 | 内訳 |", "|---|---|---|---|"]
+        for lv in model.config["test_levels"]:
+            ids = level_cases(model, parts[1], lv)
+            prefixes = "・".join(f"`{p}-`" for p in lv["prefixes"])
+            lines.append(f"| {lv['name']} | {prefixes} | {len(ids)} | {id_ranges(ids) or '—'} |")
+        lines += ["", "この表はテストコードの ID から `spec/tools/trace.py` が数えている。どのレベルにも属さない ID や、"
+                  "置き場所とレベルが違うテストがあると、生成と CI が失敗する。"]
         return "\n".join(lines)
     if parts[0] == "spec-trace":
         target = parts[1]

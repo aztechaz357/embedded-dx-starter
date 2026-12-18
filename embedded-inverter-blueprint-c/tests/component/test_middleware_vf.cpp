@@ -1,6 +1,6 @@
 /**
  * @file test_middleware_vf.cpp
- * @brief Middleware 層（control_vf）の単体テスト（UT-MW-01〜19）
+ * @brief Middleware 層（control_vf）のコンポーネントテスト（UT-MW-01〜19）
  *
  * @par テスト対象
  * control_vf.h の加減速ランプ（vf_ramp_step）・V/f 演算（vf_calc_voltage）・

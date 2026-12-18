@@ -88,9 +88,9 @@ impl SimMotor {
 
 #[cfg(test)]
 mod tests {
-    //! Hardware 層（模擬モータ）の単体テスト（UT-DRV-01〜03）
+    //! Hardware 層（模擬モータ）のコンポーネントテスト（UT-DRV-01〜03）
     //!
-    //! - 目的: シミュレーションの物理モデル（RL 一次遅れ回路）を検証する（C 言語版にはないテスト）
+    //! - 目的: シミュレーションの物理モデル（RL 一次遅れ回路）を検証する（C 言語版の `test_hardware_sim_motor.cpp` と同じケース）
     //! - テストケース ID（UT-xx-nn）は `docs/design/test-design.md`、仕様 ID（SPEC-xx-nnn）は `spec/usdm/*.yaml` と対応する。
     //! - 各テストの doc コメントに、目的・技法・前提・手順・期待値と、検証する仕様（Verifies）を書く。
 

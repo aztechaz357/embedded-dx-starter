@@ -1,4 +1,4 @@
-"""表示の判断（display）の単体テスト（UT-DSP-01〜10）. 画面を使わずに振る舞いを確かめる."""
+"""表示の判断（display）のコンポーネントテスト（UT-DSP-01〜10）. 画面を使わずに振る舞いを確かめる."""
 
 from __future__ import annotations
 

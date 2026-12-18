@@ -1,6 +1,6 @@
 /**
  * @file test_control_task.cpp
- * @brief 制御周期の割り込み処理と共有データの保護（control_task）の単体テスト（UT-TASK-01〜07）
+ * @brief 制御周期の割り込み処理と共有データの保護（control_task）のコンポーネントテスト（UT-TASK-01〜07）
  *
  * @par テスト対象
  * control_task.h の、制御周期の実行・ジッタの計測・割り込み禁止区間。

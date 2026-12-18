@@ -1,15 +1,13 @@
-"""記録と再生（recording）のテスト（UT-REC-01〜06、ST-TOOL-03）."""
+"""記録と再生（recording）のコンポーネントテスト（UT-REC-01〜05）."""
 
 from __future__ import annotations
 
-import subprocess
 import time
 from pathlib import Path
 
 import pytest
 from test_display import scenario
 
-from waveform_viewer.__main__ import build_parser, main, make_source
 from waveform_viewer.acquisition import Acquisition, AcquisitionStats
 from waveform_viewer.buffer import SampleBuffer
 from waveform_viewer.recording import FileSource, save_csv
@@ -158,56 +156,3 @@ def test_file_source_cannot_send_and_reports_missing_file(tmp_path):
         next(iter(src.lines()))
     with pytest.raises(OSError):
         FileSource(tmp_path / "missing.csv").start()
-
-
-# UT-REC-06 起動オプションで記録を再生する
-#
-# - **目的**: --file と --speed で記録を選んで再生でき、誤った指定を起動時に止めることを確認する。
-# - **技法**: 同値分割（正しい指定・負の速さ・数でない速さ・存在しないファイル）
-# - **手順**:
-#   1. --file wave.csv --speed 0.5 で取得元を作る
-#   2. --speed -1、--speed x、存在しないファイルで起動する
-#   3. --file wave.csv --speed 0 --headless で最後まで再生する
-# - **期待値**:
-#   - 手順 1: FileSource（速さ 0.5）。--speed を省くと 1
-#   - 手順 2: どれも終了コード 2（SystemExit）
-#   - 手順 3: 終了コード 0
-# - **Verifies**: SPEC-TOOL-011 SPEC-TOOL-006
-def test_command_line_replays_recording(tmp_path):
-    path = tmp_path / "wave.csv"
-    save_csv(scenario(11), path)
-    src = make_source(build_parser().parse_args(["--file", str(path), "--speed", "0.5"]))
-    assert isinstance(src, FileSource)
-    assert src.speed == 0.5
-    assert build_parser().parse_args(["--file", str(path)]).speed == 1.0
-    for argv in (
-        ["--file", str(path), "--speed", "-1"],
-        ["--file", str(path), "--speed", "x"],
-        ["--file", str(tmp_path / "missing.csv")],
-    ):
-        with pytest.raises(SystemExit) as e:
-            main(argv)
-        assert e.value.code == 2
-    assert main(["--file", str(path), "--speed", "0", "--headless"]) == 0
-
-
-# ST-TOOL-03 ビルド済みの sim_inv の出力を読み込み、そのまま保存し直す
-#
-# - **目的**: 本物のシミュレータの CSV（標準シナリオ 2.5 s）を読み込んで再生でき、保存した CSV が元と一致することを確認する。
-# - **技法**: 結合（実際の sim_inv）、往復
-# - **手順**:
-#   1. sim_inv を一括モードで実行し、標準出力を CSV ファイルにする
-#   2. そのファイルを一括で再生し、バッファ全体を保存する
-# - **期待値**:
-#   - 251 件すべてを変換し、捨てた行はない
-#   - 保存した CSV は sim_inv の出力と 1 バイトも変わらない
-# - **Verifies**: SPEC-TOOL-011
-def test_round_trips_built_sim_inv_output(sim_inv, tmp_path):
-    out = subprocess.run([str(sim_inv)], capture_output=True, check=True, timeout=30).stdout
-    src = tmp_path / "sim.csv"
-    src.write_bytes(out)
-    acq = replay(src)
-    assert acq.stats() == AcquisitionStats(received=251, accepted=251, rejected=0, dropped=0)
-    saved = tmp_path / "saved.csv"
-    save_csv(acq.buffer.snapshot(), saved)
-    assert saved.read_bytes() == out

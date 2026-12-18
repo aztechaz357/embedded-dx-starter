@@ -1,6 +1,6 @@
 /**
  * @file test_inverter_io.cpp
- * @brief Middleware 層の入出力（inverter_io）の単体テスト（UT-IO-01〜04）
+ * @brief Middleware 層の入出力（inverter_io）のコンポーネントテスト（UT-IO-01〜04）
  *
  * @par テスト対象
  * inverter_io.h の計測・電圧指令・遮断。Application 層の代わりに HAL を呼ぶ唯一の部品。

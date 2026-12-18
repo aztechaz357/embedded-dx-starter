@@ -11,7 +11,7 @@ requirements:
     reason: マイコンやパワー回路を変更するたびに制御ソフトを作り直す工数とリスクをなくすため
     description: >-
       PC 用の模擬インバータと実機のインバータを、HAL 層の実装として差し替えられる構造にする。
-      同じ仕組みで、単体テストではハードウェアの代わりにテストダブルを注入する。
+      同じ仕組みで、コンポーネントテストではハードウェアの代わりにテストダブルを注入する。
     status: implemented
     since: 0.1.0
     specs:
@@ -19,7 +19,7 @@ requirements:
         text: ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る
         verification:
           - method: test
-            by: Fake HAL を注入した Application 層の単体テストで、ハードウェアなしに全状態遷移を検証する
+            by: Fake HAL を注入した Application 層のコンポーネントテストで、ハードウェアなしに全状態遷移を検証する
             targets: [c, rs]
 
   - id: REQ-ARCH-02
@@ -35,7 +35,7 @@ requirements:
         kind: constraint
         verification:
           - method: test
-            by: app から HAL を使うコードがコンパイルエラーになることと、全ファイル・全クレートの依存が決めた向きだけであることを検査する（テスト設計書 AT-02）
+            by: app から HAL を使うコードがコンパイルエラーになることと、全ファイル・全クレートの依存が決めた向きだけであることを検査する（テスト設計書 SA-02）
             targets: [c, rs]
       - id: SPEC-ARCH-003
         text: app・middleware・library と hal のインタフェースは、OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std）

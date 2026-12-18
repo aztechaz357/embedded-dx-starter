@@ -26,9 +26,25 @@ build:
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
     cmake --build build -j
 
-# GoogleTest をビルド・実行
+# 全レベルのテストと、層の依存の検査をビルド・実行
 test: build
     ctest --test-dir build --output-on-failure
+
+# コンポーネントテスト（UT）だけを実行
+test-component: build
+    ctest --test-dir build --output-on-failure -L '^component$'
+
+# コンポーネント統合テスト（IT）だけを実行
+test-integration: build
+    ctest --test-dir build --output-on-failure -L '^integration$'
+
+# システムテスト（ST。sim_inv 全体）だけを実行。ファームウェア全体のテスト（VB）は tools/virtual-board の just test
+test-system: build
+    ctest --test-dir build --output-on-failure -L '^system$'
+
+# 受け入れテスト（AT）だけを実行
+test-acceptance: build
+    ctest --test-dir build --output-on-failure -L '^acceptance$'
 
 # NUCLEO-G474RE のファームウェアを Cortex-M4F 向けにビルド（arm-none-eabi-gcc が必要。build-stm32/bin/nucleo_g474re.elf・.bin）
 stm32:
