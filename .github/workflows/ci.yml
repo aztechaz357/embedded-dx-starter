@@ -65,6 +65,15 @@ jobs:
           clang-format --version
           cppcheck --version
 
+      # Ubuntu の cppcheck パッケージには CERT アドオン（cert.py）が入っていないので、
+      # 同じ版（2.13.0）の cppcheck のソースから取得して、MISRA アドオンと同じ場所に置く
+      - name: Install cppcheck CERT addon
+        run: |
+          addons=$(dirname "$(dpkg -L cppcheck | grep '/addons/misra.py$')")
+          sudo curl -fsSL -o "$addons/cert.py" \
+            https://raw.githubusercontent.com/danmar/cppcheck/2.13.0/addons/cert.py
+          echo "$addons"; ls "$addons"
+
       - name: Install uv
         uses: astral-sh/setup-uv@v6
 

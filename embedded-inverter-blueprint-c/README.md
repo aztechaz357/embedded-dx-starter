@@ -108,7 +108,7 @@ just fmt        # clang-format で layers/・app_main/・firmware/ を整形
 just fmt-check  # フォーマット違反の検知（違反があれば失敗）
 just lint       # cppcheck による静的解析と MISRA C:2012・SEI CERT C の検査（警告があれば失敗）
 just misra      # MISRA C:2012 の検査だけ（報告は build/misra-report.txt）
-just cert       # SEI CERT C の検査だけ（報告は build/cert-report.txt。CERT アドオンのある cppcheck 2.15 以前が必要）
+just cert       # SEI CERT C の検査だけ（報告は build/cert-report.txt。cppcheck の CERT アドオン `cert.py` が必要。CI は cppcheck 2.13.0 のものを取得して入れる）
 just charts     # 進捗 4 種チャートを metrics/history.csv から再描画（オフライン）
 just charts-live  # GitHub Projects から当日分を取得して再描画（GH_TOKEN / PROJECT_URL 必須）
 just site       # GitHub Pages 用の _site/ を組み立て（cov / wave / docs の後）
