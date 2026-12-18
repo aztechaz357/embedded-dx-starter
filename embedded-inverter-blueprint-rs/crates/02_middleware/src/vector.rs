@@ -1,26 +1,14 @@
-//! ベクトル制御（座標変換・電流制御・速度制御）と、その計算に使う数学関数
+//! ベクトル制御（座標変換・電流制御・速度制御）
 //!
 //! - 変換は振幅を保つ形とする（三相の振幅と、αβ 軸・dq 軸のベクトルの大きさが等しい）。
 //! - 角度 θ は電気角 \[rad\] で、U 相の巻線の向きから回転の向きに測る。
-//! - 正弦・余弦・平方根は `core` の範囲で自前で計算する（`f32::sin` などは `std` 側のため。SPEC-ARCH-003）。
+//! - 正弦・平方根などの数学関数は、共通の部品 [`inv_library`] を使う（SPEC-ARCH-003）。
 //! - C 版（`control_vec.c`）と同じ単精度・同じ定数・同じ順序で計算し、シミュレーションの CSV を一致させる
 //!   （SPEC-SIM-004）。式を変えるときは両方を同時に変え、`just parity` で確かめる。
 
-/// 円周率 π（C 版の `VEC_PI` = 3.1415927f と同じ値）
-pub const PI: f32 = core::f32::consts::PI;
-/// 2π（C 版の 6.2831855f と同じ値）
-const TWO_PI: f32 = core::f32::consts::TAU;
-/// π/2（C 版の 1.5707964f と同じ値）
-const HALF_PI: f32 = core::f32::consts::FRAC_PI_2;
-/// 1/√3
-const INV_SQRT3: f32 = 0.577_350_26;
-/// √3/2
-const SQRT3_HALF: f32 = 0.866_025_4;
-/// 1/(2π)（C 版の 0.15915494f と同じ値）
-const INV_TWO_PI: f32 = 0.159_154_94;
-
-/// [`SinCos::new`] が受け付ける角度の絶対値の上限 \[rad\]（これを超える角度と NaN では正弦・余弦とも 0 にする）
-pub const ANGLE_LIMIT_RAD: f32 = 1024.0;
+use inv_library::{
+    abs, sin, sqrt, wrap_pi, ANGLE_LIMIT_RAD, HALF_PI, INV_SQRT3, SQRT3_HALF, TWO_PI,
+};
 
 /// 三相の量（U・V・W 相）
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -70,7 +58,7 @@ impl SinCos {
     /// Trace: SPEC-VEC-004
     pub fn new(theta: f32) -> Self {
         // θ が上限ちょうどのとき、θ + π/2 が上限を超えて 0 になるのを防ぐため、先に −π〜π に戻す
-        let cos = if absf(theta) <= ANGLE_LIMIT_RAD {
+        let cos = if abs(theta) <= ANGLE_LIMIT_RAD {
             sin(wrap_pi(theta) + HALF_PI)
         } else {
             0.0
@@ -81,125 +69,6 @@ impl SinCos {
         }
     }
 }
-
-/// 絶対値（`no_std` 対応の自前実装）
-const fn absf(x: f32) -> f32 {
-    if x < 0.0 {
-        -x
-    } else {
-        x
-    }
-}
-
-/// −π/2〜π/2 の角度の正弦を、11 次までのテイラー多項式で計算する
-///
-/// 誤差は (π/2)^13 / 13! ≒ 6e-8 以下（f32 の丸めを除く）。
-fn sin_poly(r: f32) -> f32 {
-    let r2 = r * r;
-    let mut p: f32 = -2.505_210_8e-8; // −1/11!
-    p = (p * r2) + 2.755_731_9e-6; // 1/9!
-    p = (p * r2) - 1.984_127e-4; // −1/7!
-    p = (p * r2) + 8.333_334e-3; // 1/5!
-    p = (p * r2) - 1.666_666_7e-1; // −1/3!
-    p = (p * r2) + 1.0;
-    p * r
-}
-
-/// 角度を −π〜π に戻す
-///
-/// 2π で割った商を 0 に向けて整数に切り捨て、その回数だけ 2π を引いてから（−2π〜2π になる）、
-/// 外れた側に 2π を 1 回足すか引く。`x` は |x| ≤ [`ANGLE_LIMIT_RAD`] であること（C 版で商を int に収めるため）。
-fn wrap_pi(x: f32) -> f32 {
-    let turns = x * INV_TWO_PI;
-    let n = turns as i32;
-    let mut r = x - ((n as f32) * TWO_PI);
-    if r > PI {
-        r -= TWO_PI;
-    } else if r < -PI {
-        r += TWO_PI;
-    }
-    r
-}
-
-/// 正弦（−π〜π に戻し、−π/2〜π/2 に折り返してから多項式で計算する）
-///
-/// |x| が [`ANGLE_LIMIT_RAD`] を超えるときと NaN のときは 0 を返す。
-fn sin(x: f32) -> f32 {
-    // 範囲外と NaN は 0（比較が偽になる NaN もここで除く）
-    if absf(x) <= ANGLE_LIMIT_RAD {
-        let mut r = wrap_pi(x);
-        // sin(π − r) = sin r で −π/2〜π/2 に折り返す
-        if r > HALF_PI {
-            r = PI - r;
-        } else if r < -HALF_PI {
-            r = -PI - r;
-        }
-        sin_poly(r)
-    } else {
-        0.0
-    }
-}
-
-/// 平方根
-///
-/// 2 の偶数乗をかけて値 m を 1〜4 に移し（√x = s × √m。2 のべき乗をかけるので誤差は出ない）、
-/// √m 以上の値 (m + 1) / 2 から始めてニュートン法を 5 回行う（繰り返しの回数は一定）。
-/// `x` が 0 以下のときと NaN のときは 0、無限大のときは無限大を返す。
-fn sqrt(x: f32) -> f32 {
-    if x > f32::MAX {
-        x // 無限大
-    } else if x > 0.0 {
-        sqrt_positive(x)
-    } else {
-        0.0
-    }
-}
-
-/// 正の有限な値の平方根（[`sqrt`] の本体）
-fn sqrt_positive(x: f32) -> f32 {
-    let mut m = x;
-    let mut s: f32 = 1.0;
-    // 大きな値を 4 未満に移す（2^64 ・ 2^32 ・…・ 2^2 で割る）
-    for (big, inv_big, root) in BIG_STEPS {
-        if m >= big {
-            m *= inv_big;
-            s *= root;
-        }
-    }
-    // 小さな値を 1 以上に移す（2^64 ・ 2^32 ・…・ 2^2 をかけ、最後にもう一度 4 をかける）
-    for (small, inv_small, inv_root) in SMALL_STEPS {
-        if m < small {
-            m *= inv_small;
-            s *= inv_root;
-        }
-    }
-    let mut g = 0.5 * (m + 1.0);
-    for _ in 0..5 {
-        g = 0.5 * (g + (m / g));
-    }
-    s * g
-}
-
-/// 平方根の前に値を移す段（しきい値、かける値、√x にかける値）。C 版の `vec_sqrtf` の 6 つの `if` と同じ順
-const BIG_STEPS: [(f32, f32, f32); 6] = [
-    (1.844_674_4e19, 5.421_011e-20, 4_294_967_296.0),
-    (4_294_967_296.0, 2.328_306_4e-10, 65_536.0),
-    (65_536.0, 1.525_878_9e-5, 256.0),
-    (256.0, 0.003_906_25, 16.0),
-    (16.0, 0.062_5, 4.0),
-    (4.0, 0.25, 2.0),
-];
-
-/// 小さな値を移す段（しきい値、かける値、√x にかける値）。C 版の `vec_sqrtf` の 7 つの `if` と同じ順
-const SMALL_STEPS: [(f32, f32, f32); 7] = [
-    (5.421_011e-20, 1.844_674_4e19, 2.328_306_4e-10),
-    (2.328_306_4e-10, 4_294_967_296.0, 1.525_878_9e-5),
-    (1.525_878_9e-5, 65_536.0, 0.003_906_25),
-    (0.003_906_25, 256.0, 0.062_5),
-    (0.062_5, 16.0, 0.25),
-    (0.25, 4.0, 0.5),
-    (1.0, 4.0, 0.5),
-];
 
 /// dq 軸のベクトルの大きさ √(d² + q²)
 ///
@@ -348,7 +217,7 @@ impl VectorController {
         if let Some(prev) = self.prev_angle_rad {
             let delta = angle - prev;
             // 範囲外と NaN は 0 Hz（C 版で商を int に収めるため）
-            if absf(delta) <= ANGLE_LIMIT_RAD {
+            if abs(delta) <= ANGLE_LIMIT_RAD {
                 speed = wrap_pi(delta) / (TWO_PI * dt_s);
             }
         }
@@ -684,7 +553,7 @@ mod tests {
             },
         ];
         for input in inputs {
-            let scale = f64::from(absf(input.u).max(absf(input.v)).max(absf(input.w)));
+            let scale = f64::from(abs(input.u).max(abs(input.v)).max(abs(input.w)));
             let mut theta = -2.0 * PI64;
             while theta <= 4.0 * PI64 {
                 let sc = SinCos::new(f32_of(theta));

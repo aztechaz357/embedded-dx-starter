@@ -114,9 +114,10 @@
     <h2>アーキテクチャ</h2>
     <ul class="layers">
       <li><code>01_app</code> 状態遷移（STOP / RUN / FAULT）・制御ループ統括</li>
-      <li><code>02_middleware</code> 加減速ランプ・V/f 一定制御・過電流判定（純粋ロジック）</li>
-      <li><code>03_hal</code> ハードウェア抽象化インタフェース（関数ポインタ + ctx）</li>
-      <li><code>04_driver/sim</code> RL 一次遅れ模擬モータ（PC 用ドライバ）</li>
+      <li><code>02_middleware</code> 加減速ランプ・V/f 一定制御・ベクトル制御・過電流判定（純粋ロジック）と、HAL を呼ぶ inverter_io</li>
+      <li><code>03_hal</code> ハードウェア抽象化インタフェース（関数ポインタ + ctx）と、その実装（模擬インバータ・STM32G4・ボード）</li>
+      <li><code>04_hardware</code> 模擬モータ・仮想 PMSM、STM32G474 のレジスタの定義</li>
+      <li><code>library</code> 共通の数学関数と定数</li>
     </ul>
   </section>
 

@@ -1,0 +1,62 @@
+/**
+ * @file sim_vec_inverter.h
+ * @brief [HAL層] PC 用の模擬インバータ（ベクトル制御用の HalVectorInverter の実装）
+ *
+ * Hardware 層の仮想 PMSM（sim_pmsm）を HalVectorInverter として使えるようにする。
+ * main は、HAL にない操作（時間を進める・負荷を変える）もこのヘッダの関数で行い、Hardware 層を直接使わない。
+ */
+#ifndef SIM_VEC_INVERTER_H
+#define SIM_VEC_INVERTER_H
+
+#include "hal_inverter.h"
+#include "sim_pmsm.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief つなぐ仮想 PMSM のパラメータ */
+typedef SimPmsmConfig SimVecInverterConfig;
+
+/** @brief 模擬インバータ（メンバーを直接触らないこと） */
+typedef struct SimVecInverter {
+    SimPmsm pmsm; /**< つながっている仮想 PMSM */
+} SimVecInverter;
+
+/**
+ * @brief 模擬インバータと仮想 PMSM を初期化する（停止・電流 0 A・機械角 0 rad・負荷 0 N·m・ゲート遮断）
+ * @param inv 模擬インバータ
+ * @param cfg 仮想 PMSM のパラメータ（コピーして保持する）
+ * @trace SPEC-VEC-018
+ */
+void sim_vec_inverter_init(SimVecInverter *inv, const SimVecInverterConfig *cfg);
+
+/**
+ * @brief 負荷トルクを変える（正の向きに回っている間だけ働く）
+ * @param inv     模擬インバータ
+ * @param load_nm 負荷トルク [N·m]
+ * @trace SPEC-VEC-020
+ */
+void sim_vec_inverter_set_load_torque(SimVecInverter *inv, float load_nm);
+
+/**
+ * @brief 仮想 PMSM の時間を 1 ステップ進める
+ * @param inv  模擬インバータ
+ * @param dt_s 積分刻み [s]
+ * @trace SPEC-VEC-018
+ */
+void sim_vec_inverter_step(SimVecInverter *inv, float dt_s);
+
+/**
+ * @brief 模擬インバータを HAL インタフェースとして公開する
+ * @param inv 模擬インバータ（HAL の ctx として保持される）
+ * @return HalVectorInverter（関数ポインタテーブル）
+ * @trace SPEC-ARCH-001, SPEC-VEC-018
+ */
+HalVectorInverter sim_vec_inverter_as_hal(SimVecInverter *inv);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SIM_VEC_INVERTER_H */

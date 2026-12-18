@@ -35,6 +35,7 @@ REFERENCES_RELATION    = YES
 #---------------------------------------------------------------------------
 INPUT                  = docs/architecture.md \
                          layers \
+                         library \
                          app_main \
                          firmware \
                          tests

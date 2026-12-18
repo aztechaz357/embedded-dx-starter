@@ -8,7 +8,7 @@ PC 上で動く模擬モータを使って、レイヤード設計・TDD・カ�
 ## 目的
 
 - 物理フォルダ分割 + CMake ターゲットで **層間の依存方向を機械的に強制** する
-- HAL を関数ポインタで抽象化し、**依存性注入（DI）** で実機ドライバと模擬ドライバを差し替える
+- HAL を関数ポインタで抽象化し、**依存性注入（DI）** で実機のインバータと模擬インバータを差し替える
 - GoogleTest + gcovr で **TDD とカバレッジ（行 / 分岐）** を日常化する
 - Doxygen + Graphviz + Mermaid で **コードから設計書を自動生成** する
 
@@ -23,30 +23,40 @@ PC 上で動く模擬モータを使って、レイヤード設計・TDD・カ�
 
 GitHub 上でも Mermaid の図がそのまま表示されます。Pages では [設計書ビューア](https://aztechaz357.github.io/embedded-dx-starter/design/) で読めます。
 
-## 4層アーキテクチャ
+## アーキテクチャ（4 層 ＋ Library）
 
 ```text
 layers/
-├── 01_app/          [アプリ層]       状態遷移（STOP/RUN/FAULT）・制御ループ統括
-├── 02_middleware/   [ミドルウェア層] 加減速ランプ・V/f 一定制御・過電流判定（純粋ロジック）
-├── 03_hal/          [HAL層]          HalInverter（関数ポインタ + ctx）ヘッダのみ
-└── 04_driver/       [ドライバ層]
-    ├── sim/         RL 一次遅れ模擬モータ（オイラー法）
-    └── stm32/       実機 STM32G4（TIM1 の相補 PWM・ADC による電流計測・ゲート遮断）
-app_main/main.c      DI とシミュレーション実行のみ
+├── 01_app/            [アプリ層]       状態遷移（STOP/RUN/FAULT）・制御ループ統括
+├── 02_middleware/     [ミドルウェア層] 加減速ランプ・V/f・ベクトル制御・過電流判定（純粋ロジック）、inverter_io（HAL の呼び出し）
+├── 03_hal/            [HAL 層]
+│   ├── include/       HalInverter（関数ポインタ + ctx）のインタフェース
+│   ├── sim/           模擬インバータ（PC 用の実装）
+│   ├── stm32/         実機 STM32G4 の実装（TIM1 の相補 PWM・ADC による電流計測・ゲート遮断）
+│   └── nucleo_g474re/ ボード（クロック・ピン・UART・割り込み）
+└── 04_hardware/       [Hardware 層]
+    ├── sim/           RL 一次遅れ模擬モータ・仮想 PMSM（オイラー法）
+    └── stm32/         STM32G474 のレジスタの定義（CMSIS）への入口
+library/               [Library]        共通の数学関数と定数
+app_main/・firmware/   [main]           DI とシミュレーション実行 / 評価ボードのファームウェア
 ```
 
-| CMake ターゲット | 参照できる層 |
-|---|---|
-| `layer_hal` (INTERFACE) | なし |
-| `layer_middleware` (STATIC) | なし |
-| `layer_app` (STATIC) | `layer_middleware`, `layer_hal` |
-| `layer_driver_sim` (STATIC) | `layer_hal` |
-| `layer_driver_stm32` (STATIC) | `layer_hal` |
-| `sim_inv` (実行ファイル) | `layer_app`, `layer_driver_sim` |
+| 層 | CMake ターゲット | 参照できる層 | 責務 |
+|---|---|---|---|
+| アプリ | `layer_app`（STATIC） | middleware, library | 状態遷移と制御周期処理の統括 |
+| ミドルウェア | `layer_middleware`（STATIC） | hal のインタフェース, library | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御（副作用のない純粋ロジック）と、HAL を呼ぶ `inverter_io` |
+| HAL | `layer_hal`（INTERFACE） | なし | ハードウェア抽象インタフェースの定義 |
+| HAL | `layer_hal_sim`（STATIC） | hal のインタフェース, hardware | PC 用の模擬インバータ（HAL の実装） |
+| HAL | `layer_hal_stm32`（STATIC） | hal のインタフェース, hardware, library | 実機 STM32G4 の PWM・電流計測・ゲート遮断（HAL の実装） |
+| HAL | `layer_hal_board`（STATIC） | `layer_hal_stm32`, hardware | NUCLEO-G474RE のクロック・ピン・UART・割り込み |
+| Hardware | `layer_hardware_sim`（STATIC） | なし | PC 用の模擬モータと仮想 PMSM |
+| Hardware | `layer_hardware_stm32`（INTERFACE） | なし（CMSIS） | STM32G474 のレジスタの定義への入口 |
+| Library | `layer_library`（STATIC） | なし | 共通の数学関数と定数 |
+| main | `sim_inv`・`nucleo_g474re`（実行ファイル） | app, middleware, hal | DI とシナリオ実行・UART の操作と記録 |
 
-許可されていない `#include`（例：App 層から `sim_motor.h`）は include パスが見えないため
-コンパイルエラーになります。`01_app`〜`03_hal` は `<stdbool.h>` 以外の標準ヘッダ禁止で、
+許可されていない `#include`（例：App 層から `hal_inverter.h`）は include パスが見えないため
+コンパイルエラーになります。include パスだけでは防げない依存は `ctest` の `arch.layer_dependencies` が検査します。
+`library`・`01_app`・`02_middleware`・`03_hal/include` は `<stdbool.h>` 以外の標準ヘッダ禁止で、
 `ctest` の `arch.no_stdlib_in_upper_layers` が検査します。詳細は [docs/architecture.md](docs/architecture.md)。
 
 ## 使用ツールとライセンス
@@ -60,8 +70,8 @@ app_main/main.c      DI とシミュレーション実行のみ
 | Ninja（Windows 推奨） | ビルドジェネレータ | Apache-2.0 |
 | just | タスクランナー | CC0-1.0 |
 | GoogleTest v1.15.2 | 単体テスト（FetchContent で取得） | BSD-3-Clause |
-| CMSIS Core / Device G4（STM32 のレジスタ定義。FetchContent で取得） | 実機ドライバのビルド・テスト | Apache-2.0 |
-| Arm GNU Toolchain（`arm-none-eabi-gcc`） | 実機ドライバのクロスビルド | GPL-3.0（ランタイム例外付き。生成物に制約なし） |
+| CMSIS Core / Device G4（STM32 のレジスタ定義。FetchContent で取得） | 実機の HAL のビルド・テスト | Apache-2.0 |
+| Arm GNU Toolchain（`arm-none-eabi-gcc`） | 実機の HAL のクロスビルド | GPL-3.0（ランタイム例外付き。生成物に制約なし） |
 | gcovr（`uvx` で実行） | カバレッジレポート（HTML / LCOV） | BSD-3-Clause |
 | uv / uvx | Python ツール実行 | Apache-2.0 / MIT |
 | Doxygen | 設計書生成 | GPL-2.0（生成ドキュメントに制約なし） |
@@ -126,14 +136,14 @@ just clean      # build / build-cov / build-docs / _site を削除
 1.54,FAULT,0.00,0.00,20.317     # 過電流が 3 周期続いた → FAULT ＆ ゲート遮断
 ```
 
-### 実機ドライバ（STM32G4）
+### HAL 層の実機の実装（STM32G4）
 
-`layers/04_driver/stm32` は、app・middleware を変えずに実機の PWM と ADC を使うための HAL の実装です（[#40](https://github.com/aztechaz357/embedded-dx-starter/issues/40)）。
-クロック・ピンの設定、スタートアップ、割り込みの登録はボードごとに違うため、ドライバには含めていません。使い方は [stm32_inverter.h](layers/04_driver/stm32/include/stm32_inverter.h)、設計と注意点はアーキテクチャ設計書の 4.2 節を参照してください。
+`layers/03_hal/stm32` は、app・middleware を変えずに実機の PWM と ADC を使うための HAL の実装です（[#40](https://github.com/aztechaz357/embedded-dx-starter/issues/40)）。
+クロック・ピンの設定、スタートアップ、割り込みの登録はボードごとに違うため、`layers/03_hal/nucleo_g474re`（ボード）と `firmware/` に分けています。使い方は [stm32_inverter.h](layers/03_hal/stm32/include/stm32_inverter.h)、設計と注意点はアーキテクチャ設計書の 4.2 節を参照してください。
 
 ### ファームウェアと仮想評価ボード（NUCLEO-G474RE）
 
-`firmware/` は、ドライバと制御ロジックを NUCLEO-G474RE で動くファームウェアに組み立てたものです（[#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43)）。
+`firmware/` は、HAL 層の実機の実装と制御ロジックを NUCLEO-G474RE で動くファームウェアに組み立てたものです（[#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43)）。
 評価ボードがなくても、[仮想評価ボード](../tools/virtual-board/)（Renode で動く基板と誘導電動機）で、実機に書き込むのと同じファイルを動かせます。
 
 ```sh

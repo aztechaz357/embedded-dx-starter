@@ -1,17 +1,18 @@
 /**
  * @file link_check.c
- * @brief app 層と実機ドライバを Cortex-M4F 向けにリンクできることの確認（AT-03）
+ * @brief アプリ層と実機の HAL を Cortex-M4F 向けにリンクできることの確認（AT-03）
  *
  * ビルドの確認だけに使う。クロック・ピン・割り込みベクタを設定していないので、マイコンに書き込んでも動かない。
  * 割り込み禁止・カウンタ・割り込みの優先度の書き方は、ボード側のコードの見本になる。
  */
 #include "control_task.h"
+#include "inverter_io.h"
 #include "stm32_inverter.h"
 
 #define CORE_CLOCK_HZ 170000000U /**< CPU のクロック [Hz] */
 #define CONTROL_HZ 100U          /**< 制御周期の割り込みの周波数 [Hz]（0.01 s） */
 
-static Stm32Inverter g_inv; /**< 実機ドライバ（制御周期と PWM の更新の割り込みで共有） */
+static Stm32Inverter g_inv; /**< 実機の HAL（制御周期と PWM の更新の割り込みで共有） */
 static ControlTask g_task;  /**< 制御周期の処理 */
 
 /** @brief 待ち関数の代わり（何もしない） @param us 待ち時間 [µs] */
@@ -59,7 +60,7 @@ void TIM1_UP_TIM16_IRQHandler(void)
 }
 
 /**
- * @brief 実機ドライバを app 層に注入し、HAL の関数がすべて使われる形にする
+ * @brief 実機の HAL をミドルウェア層の入出力につなぎ、HAL の関数がすべて使われる形にする
  * @return 常に 0
  * @verifies SPEC-HW-001
  */
@@ -71,6 +72,7 @@ int main(void)
     static const ControlPort control_port = {irq_lock, irq_unlock, cycle_count};
     const Stm32InverterPort port = {TIM1, ADC1, ADC12_COMMON, delay_us};
     static HalInverter hal;
+    InverterIo io;
     ControlTiming timing;
 
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -79,7 +81,8 @@ int main(void)
 
     if (stm32_inverter_init(&g_inv, &port, &cfg)) {
         hal = stm32_inverter_as_hal(&g_inv);
-        control_task_init(&g_task, &control_port, &hal, &vf, 1.0f / (float)CONTROL_HZ,
+        inverter_io_init(&io, &hal);
+        control_task_init(&g_task, &control_port, &io, &vf, 1.0f / (float)CONTROL_HZ,
                           CORE_CLOCK_HZ / CONTROL_HZ);
         NVIC_SetPriority(TIM1_UP_TIM16_IRQn, 1U);
         NVIC_EnableIRQ(TIM1_UP_TIM16_IRQn);

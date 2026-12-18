@@ -4,18 +4,7 @@
  */
 #include "control_vf.h"
 
-/**
- * @brief 絶対値（math.h 非依存）
- *
- * 上位 3 層は標準ライブラリを使わない方針（SPEC-ARCH-003）のため、fabsf の代わりに使う。
- *
- * @param x 値
- * @return |x|
- */
-static float vf_absf(float x)
-{
-    return (x < 0.0f) ? -x : x;
-}
+#include "lib_math.h"
 
 void vf_init(VfController *vf, const VfConfig *cfg)
 {
@@ -71,7 +60,7 @@ float vf_calc_voltage(const VfConfig *cfg, float freq_hz)
 bool vf_is_overcurrent(const VfConfig *cfg, float current_a)
 {
     /* 「> しきい値」と書くと、比較が偽になる NaN を正常とみなしてしまう */
-    return !(vf_absf(current_a) <= cfg->oc_threshold_a);
+    return !(lib_absf(current_a) <= cfg->oc_threshold_a);
 }
 
 void oc_filter_reset(OcFilter *filter)

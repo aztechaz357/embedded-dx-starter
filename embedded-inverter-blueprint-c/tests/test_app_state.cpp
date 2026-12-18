@@ -6,7 +6,7 @@
  * app_state.h の状態遷移（STOP / RUN / FAULT）と制御周期処理 app_tick。
  *
  * @par テスト構成
- * 実ドライバ（sim_motor）はリンクせず、HAL に Fake（FakeHal）を注入する。
+ * HAL の実装（sim_inverter）はリンクせず、HAL に Fake（FakeHal）を注入する。
  * FakeHal は HAL の呼び出し回数と最後の引数を記録し、read_current_a が返す電流をテストから自由に設定できる。
  * これにより「同じ周期に PWM を出さない」「遮断を重複して呼ばない」といった呼び出しの順序・回数まで検証する。
  *
@@ -28,6 +28,8 @@
 #include <limits>
 
 #include "app_state.h"
+#include "hal_inverter.h"
+#include "inverter_io.h"
 
 namespace {
 
@@ -120,7 +122,8 @@ protected:
         cfg_.max_voltage_v = 200.0f;
         cfg_.accel_rate_hz_s = 50.0f;
         cfg_.oc_threshold_a = 15.0f;
-        app_init(&app_, &hal_, &cfg_);
+        inverter_io_init(&io_, &hal_);
+        app_init(&app_, &io_, &cfg_);
     }
 
     /**
@@ -136,6 +139,7 @@ protected:
 
     FakeHal fake_{};     ///< HAL の Fake（入力の設定と呼び出しの記録）
     HalInverter hal_{};  ///< fake_ を ctx に持つ HAL
+    InverterIo io_{};    ///< hal_ を使うミドルウェア層の入出力
     VfConfig cfg_{};     ///< 標準パラメータ
     AppContext app_{};   ///< テスト対象
 };
@@ -643,7 +647,7 @@ TEST_F(AppStateTest, HardwareTripCausesFault)
     EXPECT_EQ(fake_.shutdown_calls, 1);
     EXPECT_EQ(fake_.pwm_calls, 10);
 
-    app_init(&app_, &hal_, &cfg_);
+    app_init(&app_, &io_, &cfg_);
     fake_.hw_latched = true;
     Tick(1);
     EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);

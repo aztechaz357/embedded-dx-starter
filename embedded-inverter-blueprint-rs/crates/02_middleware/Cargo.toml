@@ -1,13 +1,16 @@
 [package]
 name = "inv_middleware"
-description = "[Middleware layer] V/f control, accel/decel ramp and overcurrent protection (no_std, zero dependencies)"
+description = "[Middleware layer] V/f and vector control, overcurrent protection and inverter I/O over inv_hal (no_std)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# 他層に一切依存しない純粋ロジック
+# Trace: SPEC-ARCH-002
+# すぐ下の HAL 層のインタフェースと Library だけを使う（HAL 層の実装は使えない）
 [dependencies]
+inv_hal = { path = "../03_hal" }
+inv_library = { path = "../library" }
 
 # テストだけで使う（製品のビルドには入らない。no_std の確認は just nostd）
 [dev-dependencies]

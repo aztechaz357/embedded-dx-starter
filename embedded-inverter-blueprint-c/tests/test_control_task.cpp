@@ -26,6 +26,8 @@
 #include <thread>
 
 #include "control_task.h"
+#include "hal_inverter.h"
+#include "inverter_io.h"
 
 namespace {
 
@@ -106,7 +108,8 @@ protected:
         g_current_a = 0.0f;
         g_unprotected_calls = 0;
         g_pwm_calls = 0;
-        control_task_init(&task_, &port_, &hal_, &kVf, kDt, kPeriod);
+        inverter_io_init(&io_, &hal_);
+        control_task_init(&task_, &port_, &io_, &kVf, kDt, kPeriod);
     }
     /**
      * @brief 指定した時刻に割り込みを起こす
@@ -121,6 +124,7 @@ protected:
     const ControlPort port_ = {FakeLock, FakeUnlock, FakeNow}; ///< 割り込み禁止とカウンタの Fake
     const HalInverter hal_ = {FakeSetPwm, FakeReadCurrent, FakeGateShutdown, FakePollHwTrip,
                               nullptr}; ///< HAL の Fake
+    InverterIo io_{}; ///< hal_ を使うミドルウェア層の入出力
     ControlTask task_{}; ///< テスト対象
 };
 
@@ -355,7 +359,7 @@ unsigned int SteadyNowUs()
         std::chrono::duration_cast<std::chrono::microseconds>(t).count());
 }
 
-/** @brief 実機ドライバと同じく、指令を 2 つの変数で割り込みに渡す HAL の状態 */
+/** @brief 実機の HALと同じく、指令を 2 つの変数で割り込みに渡す HAL の状態 */
 struct SharedCommand {
     float voltage_v; ///< 電圧の指令 [V]
     float freq_hz;   ///< 周波数の指令 [Hz]
@@ -389,7 +393,9 @@ TEST(ControlTaskConcurrencyTest, NoDataRace)
     };
     const ControlPort port = {MutexLock, MutexUnlock, SteadyNowUs};
     ControlTask task;
-    control_task_init(&task, &port, &hal, &kVf, kDt, kPeriod);
+    InverterIo io;
+    inverter_io_init(&io, &hal);
+    control_task_init(&task, &port, &io, &kVf, kDt, kPeriod);
 
     const auto is_consistent = [](float v, float f) {
         return v == ((f * 4.0f > 200.0f) ? 200.0f : f * 4.0f);

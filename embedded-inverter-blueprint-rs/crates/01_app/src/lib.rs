@@ -1,33 +1,35 @@
 //! # inv_app — \[アプリ層\] インバータ状態遷移・制御ループ統括
 //!
-//! App 層は [`inv_middleware`]（V/f 制御）と [`inv_hal`]（HAL trait）のみに依存する。
-//! 具体的なドライバ（`inv_driver_sim`）は `Cargo.toml` に宣言していないため `use` できず、
+//! App 層が使うのは、すぐ下のミドルウェア層 [`inv_middleware`]（制御の計算とインバータの入出力）と共通の部品 `inv_library` だけである。
+//! HAL 層（`inv_hal` とその実装）は `Cargo.toml` に宣言していないため `use` できず、
 //! 誤って参照するとコンパイルエラーになる（依存ルールの機械的な強制）。
 //!
-//! ## 4 層レイヤード構造と DIP
+//! ## レイヤード構造と DIP
 //!
 //! ```mermaid
 //! flowchart TB
-//!     subgraph EXE["app_main (bin) : DI の組み立てのみ"]
-//!         MAIN["main()"]
-//!     end
-//!     subgraph L1["01_app : inv_app (no_std)"]
-//!         APP["InverterApp#lt;H: HalInverter#gt;<br/>Stop / Run / Fault"]
-//!     end
-//!     subgraph L2["02_middleware : inv_middleware (no_std)"]
+//!     MAIN["app_main (bin)<br/>DI の組み立てのみ"]
+//!     APP["01_app : inv_app<br/>InverterApp#lt;P: InverterPort#gt;<br/>Stop / Run / Fault"]
+//!     subgraph L2["02_middleware : inv_middleware"]
 //!         VF["ControlVf / OcFilter<br/>ランプ / V/f / 過電流判定（連続 N 回）"]
+//!         IO["InverterIo#lt;H: HalInverter#gt;<br/>計測 / 指令 / 遮断"]
 //!     end
-//!     subgraph L3["03_hal : inv_hal (no_std)"]
-//!         HAL["trait HalInverter"]
+//!     subgraph L3["03_hal"]
+//!         HAL["inv_hal<br/>trait HalInverter"]
+//!         SIMI["inv_hal_sim<br/>SimInverter"]
 //!     end
-//!     subgraph L4["04_driver_sim : inv_driver_sim"]
-//!         SIM["SimMotor<br/>RL 一次遅れ模擬モータ"]
-//!     end
-//!     APP -->|"uses"| VF
-//!     APP -->|"depends on abstraction"| HAL
-//!     SIM -.->|"impl HalInverter"| HAL
-//!     MAIN -->|"InverterApp::new(SimMotor)"| APP
-//!     MAIN -->|"constructs"| SIM
+//!     HW["04_hardware : inv_hardware_sim<br/>SimMotor"]
+//!     LIB["library : inv_library<br/>数学関数"]
+//!     MAIN -->|"InverterApp::new(InverterIo::new(SimInverter))"| APP
+//!     MAIN --> IO
+//!     MAIN --> SIMI
+//!     APP --> VF
+//!     APP --> IO
+//!     IO --> HAL
+//!     SIMI -.->|"impl"| HAL
+//!     SIMI --> HW
+//!     APP --> LIB
+//!     VF --> LIB
 //! ```
 //!
 //! ## 状態遷移図
@@ -49,7 +51,7 @@
 pub mod control_task;
 pub mod vector;
 
-use inv_hal::HalInverter;
+use inv_middleware::inverter_io::InverterPort;
 use inv_middleware::{calc_voltage, is_overcurrent, ControlVf, OcFilter};
 
 /// 制御パラメータ（`app_main` が middleware に直接依存せずに済むよう App 層の公開 API として再エクスポート）
@@ -82,11 +84,11 @@ impl InverterState {
     }
 }
 
-/// インバータアプリケーション（HAL をジェネリクスで注入する静的ディスパッチ）
+/// インバータアプリケーション（入出力をジェネリクスで注入する静的ディスパッチ）
 #[derive(Debug)]
-pub struct InverterApp<H: HalInverter> {
-    /// 注入されたハードウェア抽象（テストでは `FakeHal`、シミュレーションでは `SimMotor`）
-    hal: H,
+pub struct InverterApp<P: InverterPort> {
+    /// 注入されたインバータの入出力（つなぐ HAL は、テストでは `FakeHal`、シミュレーションでは模擬インバータ）
+    io: P,
     /// V/f 制御器（加減速ランプの状態）
     vf: ControlVf,
     /// 過電流の連続 N 回判定器
@@ -101,13 +103,13 @@ pub struct InverterApp<H: HalInverter> {
     voltage_v: f64,
 }
 
-impl<H: HalInverter> InverterApp<H> {
-    /// HAL を注入して生成する（`Stop` 状態から開始）
+impl<P: InverterPort> InverterApp<P> {
+    /// インバータの入出力を注入して生成する（`Stop` 状態から開始）
     ///
     /// Trace: SPEC-CMD-001, SPEC-PROT-012
-    pub const fn new(hal: H, cfg: ControlConfig) -> Self {
+    pub const fn new(io: P, cfg: ControlConfig) -> Self {
         Self {
-            hal,
+            io,
             vf: ControlVf::new(cfg),
             oc_filter: OcFilter::new(),
             state: InverterState::Stop,
@@ -158,39 +160,36 @@ impl<H: HalInverter> InverterApp<H> {
     ///     participant Main as app_main (10ms周期)
     ///     participant App as inv_app InverterApp::tick
     ///     participant VF as inv_middleware ControlVf
-    ///     participant HAL as H: HalInverter (注入された Driver)
+    ///     participant IO as P: InverterPort (注入された入出力)
     ///     Main->>App: tick(dt_s)
-    ///     App->>HAL: read_current_a()
-    ///     HAL-->>App: current_a
-    ///     App->>HAL: poll_hw_trip()
-    ///     HAL-->>App: hw_tripped
+    ///     App->>IO: measure()
+    ///     IO-->>App: current_a / hw_tripped
     ///     App->>VF: is_overcurrent(current_a)
     ///     App->>VF: OcFilter::update(過電流か)
     ///     VF-->>App: oc_tripped（OC_TRIP_COUNT 周期連続で true）
     ///     alt oc_tripped またはハードウェア遮断 (最優先)
     ///         App->>VF: OcFilter::reset()
-    ///         App->>HAL: gate_shutdown()
+    ///         App->>IO: shutdown()
     ///         Note over App: state = Fault
     ///     else state == Run
     ///         App->>VF: ramp_step(dt_s)
     ///         VF-->>App: freq_hz
     ///         alt 停止指令かつ 0 Hz 到達
-    ///             App->>HAL: gate_shutdown()
+    ///             App->>IO: shutdown()
     ///             Note over App: state = Stop
     ///         else 運転継続
     ///             App->>VF: calc_voltage(freq_hz)
     ///             VF-->>App: voltage_v
-    ///             App->>HAL: set_pwm_voltage(voltage_v)
+    ///             App->>IO: output(voltage_v)
     ///         end
     ///     end
     /// ```
     ///
     /// Trace: SPEC-CMD-002, SPEC-CMD-003, SPEC-CMD-004, SPEC-PROT-001, SPEC-PROT-003, SPEC-PROT-004, SPEC-PROT-005, SPEC-PROT-007, SPEC-PROT-009, SPEC-PROT-011, SPEC-PROT-012
     pub fn tick(&mut self, dt_s: f64) {
-        self.current_a = self.hal.read_current_a();
-
-        // 記録を残さないよう、Fault 中も毎周期読む
-        let hw_tripped = self.hal.poll_hw_trip();
+        // 遮断の記録を残さないよう、Fault 中も毎周期読む
+        let input = self.io.measure();
+        self.current_a = input.current_a;
 
         // 過電流保護は全状態に優先する（Fault 中は判定を繰り返さない）
         if self.state != InverterState::Fault {
@@ -198,7 +197,7 @@ impl<H: HalInverter> InverterApp<H> {
             let oc_tripped = self
                 .oc_filter
                 .update(is_overcurrent(self.vf.config(), self.current_a));
-            if hw_tripped || oc_tripped {
+            if input.hw_tripped || oc_tripped {
                 self.state = InverterState::Fault;
                 self.run_cmd = false;
                 self.vf.reset();
@@ -233,7 +232,7 @@ impl<H: HalInverter> InverterApp<H> {
             return;
         }
         self.voltage_v = calc_voltage(self.vf.config(), freq_hz);
-        self.hal.set_pwm_voltage(self.voltage_v);
+        self.io.output(self.voltage_v);
     }
 
     /// 出力を停止し、ゲートを遮断する
@@ -241,7 +240,7 @@ impl<H: HalInverter> InverterApp<H> {
     /// Trace: SPEC-CMD-006, SPEC-PROT-003
     fn shutdown_output(&mut self) {
         self.voltage_v = 0.0;
-        self.hal.gate_shutdown();
+        self.io.shutdown();
     }
 
     /// 現在の状態
@@ -272,14 +271,14 @@ impl<H: HalInverter> InverterApp<H> {
         self.current_a
     }
 
-    /// 注入した HAL への参照
-    pub const fn hal(&self) -> &H {
-        &self.hal
+    /// 注入した入出力への参照
+    pub const fn io(&self) -> &P {
+        &self.io
     }
 
-    /// 注入した HAL への可変参照（シミュレーションで模擬モータを進めるために使う）
-    pub fn hal_mut(&mut self) -> &mut H {
-        &mut self.hal
+    /// 注入した入出力への可変参照（main が、つないだ HAL の実装で模擬モータを進めるためなどに使う）
+    pub fn io_mut(&mut self) -> &mut P {
+        &mut self.io
     }
 }
 
@@ -287,7 +286,7 @@ impl<H: HalInverter> InverterApp<H> {
 mod tests {
     //! アプリ層の単体テスト（UT-APP-01〜22）
     //!
-    //! - テスト構成: 実ドライバの代わりに [`FakeHal`] を注入し、HAL の呼び出し回数と最後の引数まで検証する
+    //! - テスト構成: HAL の実装の代わりに [`FakeHal`] を注入し、HAL の呼び出し回数と最後の引数まで検証する
     //! - 共通の前提: 標準パラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s、開始時は `Stop`・電流 0 A、
     //!   過電流でトリップする連続の周期数 `N` = `OC_TRIP_COUNT` = 3
     //! - 浮動小数の比較: `assert_close`（|実測 − 期待| < 1e-9）
@@ -296,6 +295,8 @@ mod tests {
     //! - 各テストの doc コメントに、目的・技法・前提・手順・期待値と、検証する仕様（Verifies）を書く。
 
     use super::*;
+    use inv_hal::HalInverter;
+    use inv_middleware::inverter_io::InverterIo;
 
     /// テストの制御周期 [s]（1 周期のランプ幅 = 0.5 Hz）
     const DT: f64 = 0.01;
@@ -339,9 +340,9 @@ mod tests {
     }
 
     /// `FakeHal` を注入し、標準パラメータで生成したテスト対象（各テストで新しく作る）
-    fn app() -> InverterApp<FakeHal> {
+    fn app() -> InverterApp<InverterIo<FakeHal>> {
         InverterApp::new(
-            FakeHal::default(),
+            InverterIo::new(FakeHal::default()),
             ControlConfig {
                 v_per_hz: 4.0,
                 max_voltage_v: 200.0,
@@ -352,7 +353,7 @@ mod tests {
     }
 
     /// 制御周期を `n` 回進める（`app.tick(DT)` を `n` 回呼ぶ）
-    fn tick(app: &mut InverterApp<FakeHal>, n: usize) {
+    fn tick(app: &mut InverterApp<InverterIo<FakeHal>>, n: usize) {
         for _ in 0..n {
             app.tick(DT);
         }
@@ -399,7 +400,7 @@ mod tests {
         let mut a = app();
         tick(&mut a, 5);
         assert_eq!(a.state(), InverterState::Stop);
-        assert_eq!(a.hal().pwm_calls, 0);
+        assert_eq!(a.io().hal().pwm_calls, 0);
     }
 
     // ---- 通常運転 ----
@@ -423,7 +424,7 @@ mod tests {
         tick(&mut a, 1);
         assert_eq!(a.state(), InverterState::Run);
         assert_close(a.freq_hz(), 0.5);
-        assert_close(a.hal().last_voltage_v.unwrap(), 2.0);
+        assert_close(a.io().hal().last_voltage_v.unwrap(), 2.0);
         assert_close(a.voltage_v(), 2.0);
     }
 
@@ -446,8 +447,8 @@ mod tests {
         tick(&mut a, 120);
         assert_eq!(a.state(), InverterState::Run);
         assert_close(a.freq_hz(), 50.0);
-        assert_close(a.hal().last_voltage_v.unwrap(), 200.0);
-        assert_eq!(a.hal().shutdown_calls, 0);
+        assert_close(a.io().hal().last_voltage_v.unwrap(), 200.0);
+        assert_eq!(a.io().hal().shutdown_calls, 0);
     }
 
     /// UT-APP-05 電流は毎周期 HAL から読み出される
@@ -463,7 +464,7 @@ mod tests {
     #[test]
     fn current_is_sampled_every_tick() {
         let mut a = app();
-        a.hal_mut().current_a = 3.5;
+        a.io_mut().hal_mut().current_a = 3.5;
         tick(&mut a, 1);
         assert_close(a.current_a(), 3.5);
     }
@@ -493,13 +494,13 @@ mod tests {
         tick(&mut a, 1);
         assert_eq!(a.state(), InverterState::Run); // 減速中は Run
         assert_close(a.freq_hz(), 9.5);
-        assert_eq!(a.hal().shutdown_calls, 0);
+        assert_eq!(a.io().hal().shutdown_calls, 0);
 
         tick(&mut a, 19); // 0 Hz 到達
         assert_eq!(a.state(), InverterState::Stop);
         assert_close(a.freq_hz(), 0.0);
         assert_close(a.voltage_v(), 0.0);
-        assert_eq!(a.hal().shutdown_calls, 1);
+        assert_eq!(a.io().hal().shutdown_calls, 1);
     }
 
     /// UT-APP-07 停止後に再び運転を開始できる
@@ -550,17 +551,17 @@ mod tests {
         a.start(50.0);
         tick(&mut a, 10);
 
-        a.hal_mut().current_a = 20.0;
+        a.io_mut().hal_mut().current_a = 20.0;
         tick(&mut a, N - 1);
         assert_eq!(a.state(), InverterState::Run);
-        assert_eq!(a.hal().shutdown_calls, 0);
-        assert_eq!(a.hal().pwm_calls, 10 + (N - 1));
-        let pwm_before = a.hal().pwm_calls;
+        assert_eq!(a.io().hal().shutdown_calls, 0);
+        assert_eq!(a.io().hal().pwm_calls, 10 + (N - 1));
+        let pwm_before = a.io().hal().pwm_calls;
 
         tick(&mut a, 1);
         assert_eq!(a.state(), InverterState::Fault);
-        assert_eq!(a.hal().shutdown_calls, 1);
-        assert_eq!(a.hal().pwm_calls, pwm_before); // 同一周期で PWM を出さない
+        assert_eq!(a.io().hal().shutdown_calls, 1);
+        assert_eq!(a.io().hal().pwm_calls, pwm_before); // 同一周期で PWM を出さない
         assert_close(a.voltage_v(), 0.0);
         assert_close(a.freq_hz(), 0.0);
     }
@@ -582,10 +583,10 @@ mod tests {
         let mut a = app();
         a.start(50.0);
         tick(&mut a, 5);
-        a.hal_mut().current_a = -20.0;
+        a.io_mut().hal_mut().current_a = -20.0;
         tick(&mut a, N);
         assert_eq!(a.state(), InverterState::Fault);
-        assert_eq!(a.hal().shutdown_calls, 1);
+        assert_eq!(a.io().hal().shutdown_calls, 1);
     }
 
     /// UT-APP-10 停止中の過電流でもトリップする
@@ -603,10 +604,10 @@ mod tests {
     #[test]
     fn overcurrent_in_stop_also_trips() {
         let mut a = app();
-        a.hal_mut().current_a = 16.0;
+        a.io_mut().hal_mut().current_a = 16.0;
         tick(&mut a, N);
         assert_eq!(a.state(), InverterState::Fault);
-        assert_eq!(a.hal().shutdown_calls, 1);
+        assert_eq!(a.io().hal().shutdown_calls, 1);
     }
 
     /// UT-APP-11 しきい値ちょうど（15.0 A）ではトリップしない
@@ -623,7 +624,7 @@ mod tests {
     #[test]
     fn current_at_threshold_does_not_trip() {
         let mut a = app();
-        a.hal_mut().current_a = 15.0;
+        a.io_mut().hal_mut().current_a = 15.0;
         tick(&mut a, 1);
         assert_eq!(a.state(), InverterState::Stop);
     }
@@ -645,15 +646,15 @@ mod tests {
     #[test]
     fn fault_holds_output_off_and_ignores_start() {
         let mut a = app();
-        a.hal_mut().current_a = 20.0;
+        a.io_mut().hal_mut().current_a = 20.0;
         tick(&mut a, N);
-        a.hal_mut().current_a = 0.0;
+        a.io_mut().hal_mut().current_a = 0.0;
 
         a.start(50.0);
         tick(&mut a, 10);
         assert_eq!(a.state(), InverterState::Fault);
-        assert_eq!(a.hal().pwm_calls, 0);
-        assert_eq!(a.hal().shutdown_calls, 1); // 再遮断はしない
+        assert_eq!(a.io().hal().pwm_calls, 0);
+        assert_eq!(a.io().hal().shutdown_calls, 1); // 再遮断はしない
     }
 
     // ---- Fault リセット ----
@@ -672,9 +673,9 @@ mod tests {
     #[test]
     fn reset_fault_returns_to_stop() {
         let mut a = app();
-        a.hal_mut().current_a = 20.0;
+        a.io_mut().hal_mut().current_a = 20.0;
         tick(&mut a, N);
-        a.hal_mut().current_a = 0.0;
+        a.io_mut().hal_mut().current_a = 0.0;
 
         a.reset_fault();
         assert_eq!(a.state(), InverterState::Stop);
@@ -744,8 +745,8 @@ mod tests {
         assert_eq!(a.state(), InverterState::Stop);
         assert_close(a.freq_hz(), 0.0);
         assert_close(a.voltage_v(), 0.0);
-        assert_eq!(a.hal().pwm_calls, 0);
-        assert_eq!(a.hal().shutdown_calls, 0);
+        assert_eq!(a.io().hal().pwm_calls, 0);
+        assert_eq!(a.io().hal().shutdown_calls, 0);
 
         a.start(50.0);
         a.reset_fault();
@@ -775,8 +776,8 @@ mod tests {
         assert_eq!(a.state(), InverterState::Stop);
         assert_close(a.freq_hz(), 0.0);
         assert_close(a.voltage_v(), 0.0);
-        assert_eq!(a.hal().pwm_calls, 0);
-        assert_eq!(a.hal().shutdown_calls, 0);
+        assert_eq!(a.io().hal().pwm_calls, 0);
+        assert_eq!(a.io().hal().shutdown_calls, 0);
     }
 
     // ---- ハードウェアの遮断 ----
@@ -800,12 +801,12 @@ mod tests {
                 a.start(50.0);
             }
             tick(&mut a, run_ticks);
-            let pwm_before = a.hal().pwm_calls;
-            a.hal_mut().hw_latched = true;
+            let pwm_before = a.io().hal().pwm_calls;
+            a.io_mut().hal_mut().hw_latched = true;
             tick(&mut a, 1);
             assert_eq!(a.state(), InverterState::Fault);
-            assert_eq!(a.hal().shutdown_calls, 1);
-            assert_eq!(a.hal().pwm_calls, pwm_before);
+            assert_eq!(a.io().hal().shutdown_calls, 1);
+            assert_eq!(a.io().hal().pwm_calls, pwm_before);
             assert_close(a.freq_hz(), 0.0);
             assert_close(a.voltage_v(), 0.0);
         }
@@ -826,15 +827,15 @@ mod tests {
     #[test]
     fn hardware_trip_persists_until_cause_is_removed() {
         let mut a = app();
-        a.hal_mut().hw_input = true;
+        a.io_mut().hal_mut().hw_input = true;
         tick(&mut a, 1);
         a.reset_fault();
         a.start(50.0);
         tick(&mut a, 1);
         assert_eq!(a.state(), InverterState::Fault);
-        assert_eq!(a.hal().pwm_calls, 0);
+        assert_eq!(a.io().hal().pwm_calls, 0);
 
-        a.hal_mut().hw_input = false;
+        a.io_mut().hal_mut().hw_input = false;
         tick(&mut a, 1);
         a.reset_fault();
         a.start(50.0);
@@ -863,20 +864,20 @@ mod tests {
         tick(&mut a, 10);
         assert_eq!(a.state(), InverterState::Run);
 
-        a.hal_mut().current_a = f64::NAN;
+        a.io_mut().hal_mut().current_a = f64::NAN;
         tick(&mut a, N);
         assert_eq!(a.state(), InverterState::Fault);
         assert_close(a.freq_hz(), 0.0);
         assert_close(a.voltage_v(), 0.0);
-        assert_eq!(a.hal().shutdown_calls, 1);
-        assert_eq!(a.hal().pwm_calls, 10 + (N - 1));
+        assert_eq!(a.io().hal().shutdown_calls, 1);
+        assert_eq!(a.io().hal().pwm_calls, 10 + (N - 1));
 
         a.reset_fault();
         assert_eq!(a.state(), InverterState::Stop);
         tick(&mut a, N);
         assert_eq!(a.state(), InverterState::Fault);
 
-        a.hal_mut().current_a = 0.0;
+        a.io_mut().hal_mut().current_a = 0.0;
         a.reset_fault();
         a.start(50.0);
         tick(&mut a, 1);
@@ -903,19 +904,19 @@ mod tests {
         a.start(50.0);
         tick(&mut a, 10);
 
-        a.hal_mut().current_a = 20.0;
+        a.io_mut().hal_mut().current_a = 20.0;
         tick(&mut a, N - 1);
-        a.hal_mut().current_a = 0.0;
+        a.io_mut().hal_mut().current_a = 0.0;
         tick(&mut a, 1);
-        a.hal_mut().current_a = 20.0;
+        a.io_mut().hal_mut().current_a = 20.0;
         tick(&mut a, N - 1);
         assert_eq!(a.state(), InverterState::Run);
-        assert_eq!(a.hal().shutdown_calls, 0);
-        assert_eq!(a.hal().pwm_calls, 10 + (N - 1) + 1 + (N - 1));
+        assert_eq!(a.io().hal().shutdown_calls, 0);
+        assert_eq!(a.io().hal().pwm_calls, 10 + (N - 1) + 1 + (N - 1));
 
         tick(&mut a, 1);
         assert_eq!(a.state(), InverterState::Fault);
-        assert_eq!(a.hal().shutdown_calls, 1);
+        assert_eq!(a.io().hal().shutdown_calls, 1);
     }
 
     /// UT-APP-22 Fault への遷移で連続の数を 0 に戻し、リセット後は数え直す
@@ -938,12 +939,12 @@ mod tests {
         a.start(50.0);
         tick(&mut a, 10);
 
-        a.hal_mut().current_a = 20.0;
+        a.io_mut().hal_mut().current_a = 20.0;
         tick(&mut a, N - 1);
-        a.hal_mut().hw_latched = true;
+        a.io_mut().hal_mut().hw_latched = true;
         tick(&mut a, 1);
         assert_eq!(a.state(), InverterState::Fault);
-        assert_eq!(a.hal().shutdown_calls, 1);
+        assert_eq!(a.io().hal().shutdown_calls, 1);
 
         a.reset_fault();
         tick(&mut a, N - 1);
@@ -951,6 +952,6 @@ mod tests {
 
         tick(&mut a, 1);
         assert_eq!(a.state(), InverterState::Fault);
-        assert_eq!(a.hal().shutdown_calls, 2);
+        assert_eq!(a.io().hal().shutdown_calls, 2);
     }
 }

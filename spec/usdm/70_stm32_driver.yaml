@@ -1,6 +1,6 @@
-# USDM: 実機ドライバ（STM32G4 の PWM タイマ・ADC）
+# USDM: HAL 層の実機の実装（STM32G4 の PWM タイマ・ADC）
 group: HW
-title: 実機ドライバ（STM32）
+title: HAL 層の実機の実装（STM32）
 control_modes: [common]
 summary: >-
   HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断）をマイコンの周辺回路で実現し、
@@ -11,23 +11,23 @@ requirements:
     text: PC で確かめた制御ロジックで、三相モータを駆動できること
     reason: シミュレーションで検証した結果を、作り直しによる誤りなしに実機へ持ち込むため
     description: >-
-      HAL の電圧指令は、線間電圧の実効値として扱う。クロックとピンの設定はボードごとに違うので、ドライバには含めない。
-      Rust 版のドライバは embedded-hal のトレイトの上に作るため、PWM の方式・デッドタイム・AD 変換の同期・遮断信号
+      HAL の電圧指令は、線間電圧の実効値として扱う。クロックとピンの設定はボードごとに違うので、別の部品（ボード）に分ける。
+      Rust 版は embedded-hal のトレイトの上に作るため、PWM の方式・デッドタイム・AD 変換の同期・遮断信号
       （SPEC-HW-003・004・006・015）は、ファームウェアによるボードの初期化で満たす。
       直流電圧は設定値（固定）とし、計測による補正は行わない。
     status: implemented
     since: 0.6.0
     specs:
       - id: SPEC-HW-001
-        text: app・middleware・hal を変更せずに、実機ドライバと組み合わせて Cortex-M4F 向けにビルドできる
+        text: app・middleware・hal のインタフェースを変更せずに、HAL 層の実機の実装と組み合わせて Cortex-M4F 向けにビルドできる
         targets: [c, rs]
         kind: constraint
         verification:
           - method: test
-            by: CI の stm32 ジョブで、arm-none-eabi-gcc により app 層と実機ドライバをリンクする（テスト設計書 AT-03）
+            by: CI の stm32 ジョブで、arm-none-eabi-gcc により app 層と HAL 層の実機の実装をリンクする（テスト設計書 AT-03）
             targets: [c]
           - method: test
-            by: CI の rust ジョブで、inv_app と実機ドライバを NUCLEO-G474RE のファームウェアとしてリンクする（Rust 版のテスト設計書 AT-04）
+            by: CI の rust ジョブで、inv_app と HAL 層の実機の実装を NUCLEO-G474RE のファームウェアとしてリンクする（Rust 版のテスト設計書 AT-04）
             targets: [rs]
       - id: SPEC-HW-002
         text: 指令された線間電圧（実効値）と周波数の三相正弦波（U → V → W の順に 120° ずつ遅れる）を PWM で出力する

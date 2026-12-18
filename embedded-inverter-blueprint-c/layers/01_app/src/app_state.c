@@ -7,15 +7,15 @@
 /**
  * @brief 出力を停止し、ゲートを遮断する
  *
- * 電圧の記録を 0 V にしてから HAL の gate_shutdown を呼ぶ（STOP への遷移と過電流トリップで共用）。
+ * 電圧の記録を 0 V にしてからゲートを遮断する（STOP への遷移と過電流トリップで共用）。
  *
- * @param app アプリ層のコンテキスト（hal が設定済みであること）
+ * @param app アプリ層のコンテキスト（io が設定済みであること）
  * @trace SPEC-CMD-006 SPEC-PROT-003
  */
 static void app_shutdown_output(AppContext *app)
 {
     app->voltage_v = 0.0f;
-    app->hal->gate_shutdown(app->hal->ctx);
+    inverter_io_shutdown(&app->io);
 }
 
 /**
@@ -40,12 +40,12 @@ static void app_handle_run(AppContext *app, float dt_s)
     }
 
     app->voltage_v = vf_calc_voltage(&app->vf.cfg, freq_hz);
-    app->hal->set_pwm_voltage(app->hal->ctx, app->voltage_v, freq_hz);
+    inverter_io_output(&app->io, app->voltage_v, freq_hz);
 }
 
-void app_init(AppContext *app, const HalInverter *hal, const VfConfig *cfg)
+void app_init(AppContext *app, const InverterIo *io, const VfConfig *cfg)
 {
-    app->hal = hal;
+    app->io = *io;
     vf_init(&app->vf, cfg);
     oc_filter_reset(&app->oc_filter);
     app->state = INV_STATE_STOP;
@@ -83,18 +83,17 @@ void app_reset_fault(AppContext *app)
 /* 制御周期処理（Doxygen コメントとシーケンス図は app_state.h の宣言に書く） */
 void app_tick(AppContext *app, float dt_s)
 {
-    bool hw_tripped;
+    /* FAULT 中も毎周期計測し、ハードウェア遮断の古い記録がリセット後に残らないようにする */
+    const InverterInput in = inverter_io_measure(&app->io);
 
-    app->current_a = app->hal->read_current_a(app->hal->ctx);
-    /* FAULT 中も毎周期確かめ、古い記録がリセット後に残らないようにする */
-    hw_tripped = app->hal->poll_hw_trip(app->hal->ctx);
+    app->current_a = in.current_a;
 
     /* 過電流保護は全状態に優先する（FAULT 中は判定を繰り返さない） */
     if (app->state != INV_STATE_FAULT) {
         /* 過電流が OC_TRIP_COUNT 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ */
         const bool oc_tripped =
             oc_filter_update(&app->oc_filter, vf_is_overcurrent(&app->vf.cfg, app->current_a));
-        if (hw_tripped || oc_tripped) {
+        if (in.hw_tripped || oc_tripped) {
             app->state = INV_STATE_FAULT;
             app->run_cmd = false;
             vf_reset(&app->vf);

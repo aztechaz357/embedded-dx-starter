@@ -34,8 +34,8 @@ use std::time::{Duration, Instant};
 use command::{Command, Script};
 use inv_app::vector::{VecConfig, VectorApp};
 use inv_app::{ControlConfig, InverterApp};
-use inv_driver_sim::pmsm::{PmsmConfig, SimPmsm};
-use inv_driver_sim::SimMotor;
+use inv_hal_sim::{SimInverter, SimVecInverter, SimVecInverterConfig};
+use inv_middleware::inverter_io::{InverterIo, VecInverterIo};
 use options::{Control, Parsed, SimOptions, SIM_DT_S, SIM_VEC_DT_S, SIM_VEC_SUBSTEPS, USAGE};
 
 /// 標準シナリオ（0.1 s で 50 Hz 運転、1.5 s で負荷抵抗を 5 Ω に急減）
@@ -55,16 +55,19 @@ const CONTROL: ControlConfig = ControlConfig {
 /// 選んだ制御方式のソフトとモータ
 enum Target {
     /// V/f 制御と RL 一次遅れの模擬モータ
-    Vf(InverterApp<SimMotor>),
+    Vf(InverterApp<InverterIo<SimInverter>>),
     /// ベクトル制御と仮想 PMSM
-    Vector(VectorApp<SimPmsm>),
+    Vector(VectorApp<VecInverterIo<SimVecInverter>>),
 }
 
 impl Target {
-    /// 制御方式に合わせて組み立てる（DI: Driver(sim) を HAL として App へ注入）
+    /// 制御方式に合わせて組み立てる（DI: HAL の実装（模擬インバータ）→ ミドルウェア層の入出力 → App の順につなぐ）
     fn new(control: Control) -> Self {
         match control {
-            Control::Vf => Self::Vf(InverterApp::new(SimMotor::new(20.0, 0.5), CONTROL)),
+            Control::Vf => Self::Vf(InverterApp::new(
+                InverterIo::new(SimInverter::new(20.0, 0.5)),
+                CONTROL,
+            )),
             Control::Vector => {
                 let vec_cfg = VecConfig {
                     current_kp: 6.0,
@@ -77,7 +80,7 @@ impl Target {
                     flux_wb: 0.2,
                     pole_pairs: 2.0,
                 };
-                let pmsm_cfg = PmsmConfig {
+                let pmsm_cfg = SimVecInverterConfig {
                     r_ohm: 0.5,
                     l_h: 0.005,
                     flux_wb: 0.2,
@@ -85,7 +88,11 @@ impl Target {
                     friction_nms: 0.001,
                     pole_pairs: 2.0,
                 };
-                Self::Vector(VectorApp::new(SimPmsm::new(pmsm_cfg), CONTROL, vec_cfg))
+                Self::Vector(VectorApp::new(
+                    VecInverterIo::new(SimVecInverter::new(pmsm_cfg)),
+                    CONTROL,
+                    vec_cfg,
+                ))
             }
         }
     }
@@ -127,7 +134,7 @@ impl Target {
                     app.voltage_v(),
                     app.current_a()
                 )?;
-                app.hal_mut().step(SIM_DT_S);
+                app.io_mut().hal_mut().step(SIM_DT_S);
             }
             Self::Vector(app) => {
                 for j in 0..SIM_VEC_SUBSTEPS {
@@ -147,7 +154,7 @@ impl Target {
                             f64::from(i.q)
                         )?;
                     }
-                    app.hal_mut().step(SIM_VEC_DT_S);
+                    app.io_mut().hal_mut().step(SIM_VEC_DT_S);
                 }
             }
         }
@@ -266,7 +273,7 @@ fn apply_commands(
 fn run(opt: &SimOptions, mut script: Script) -> io::Result<()> {
     let last_step = opt.last_step();
 
-    // --- DI: Driver(sim) を HAL として App へ注入（ジェネリクスによる静的ディスパッチ）---
+    // --- DI: HAL の実装（模擬インバータ）→ ミドルウェア層の入出力 → App の順につなぐ（ジェネリクスによる静的ディスパッチ）---
     let mut target = Target::new(opt.control);
 
     let input = opt.realtime.then(spawn_stdin_reader);

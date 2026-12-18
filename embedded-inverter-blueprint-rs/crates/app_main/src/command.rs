@@ -9,8 +9,8 @@
 use inv_app::vector::VectorApp;
 use inv_app::InverterApp;
 pub use inv_command::{parse_command, Command};
-use inv_driver_sim::pmsm::SimPmsm;
-use inv_driver_sim::SimMotor;
+use inv_hal_sim::{SimInverter, SimVecInverter};
+use inv_middleware::inverter_io::{InverterIo, VecInverterIo};
 
 /// 指令ファイルの 1 行の最大の長さ \[byte\]（改行を含まない。C 言語版の読み込みバッファに合わせる）
 const MAX_SCRIPT_LINE: usize = 158;
@@ -18,12 +18,12 @@ const MAX_SCRIPT_LINE: usize = 158;
 /// 指令を V/f 制御のソフトとシミュレーションに反映する（`Quit` と `Torque` は何もしない。`Quit` は呼び出し側で終える）
 ///
 /// Trace: SPEC-SIM-007
-pub fn apply(cmd: Command, app: &mut InverterApp<SimMotor>) {
+pub fn apply(cmd: Command, app: &mut InverterApp<InverterIo<SimInverter>>) {
     match cmd {
         Command::Run(hz) => app.start(hz),
         Command::Stop => app.stop(),
         Command::Reset => app.reset_fault(),
-        Command::Load(ohm) => app.hal_mut().set_resistance(ohm),
+        Command::Load(ohm) => app.io_mut().hal_mut().set_load_ohm(ohm),
         // V/f 制御の模擬モータに負荷トルクはない
         Command::Torque(_) | Command::Quit => {}
     }
@@ -32,12 +32,12 @@ pub fn apply(cmd: Command, app: &mut InverterApp<SimMotor>) {
 /// 指令をベクトル制御のソフトと仮想 PMSM に反映する（`Quit` と `Load` は何もしない。`Quit` は呼び出し側で終える）
 ///
 /// Trace: SPEC-SIM-007, SPEC-VEC-023
-pub fn apply_vec(cmd: Command, app: &mut VectorApp<SimPmsm>) {
+pub fn apply_vec(cmd: Command, app: &mut VectorApp<VecInverterIo<SimVecInverter>>) {
     match cmd {
         Command::Run(hz) => app.start(hz),
         Command::Stop => app.stop(),
         Command::Reset => app.reset_fault(),
-        Command::Torque(nm) => app.hal_mut().set_load_torque(to_f32(nm)),
+        Command::Torque(nm) => app.io_mut().hal_mut().set_load_torque(to_f32(nm)),
         // 仮想 PMSM に負荷抵抗はない
         Command::Load(_) | Command::Quit => {}
     }
@@ -179,9 +179,9 @@ mod tests {
             accel_rate_hz_s: 50.0,
             oc_threshold_a: 15.0,
         };
-        let mut app = InverterApp::new(SimMotor::new(20.0, 0.5), cfg);
-        let step = |app: &mut InverterApp<SimMotor>| {
-            app.hal_mut().step(0.01);
+        let mut app = InverterApp::new(InverterIo::new(SimInverter::new(20.0, 0.5)), cfg);
+        let step = |app: &mut InverterApp<InverterIo<SimInverter>>| {
+            app.io_mut().hal_mut().step(0.01);
             app.tick(0.01);
         };
 
@@ -312,8 +312,8 @@ mod tests {
     #[allow(clippy::float_cmp)]
     fn applies_commands_to_vector_app_and_pmsm() {
         use inv_app::vector::VecConfig;
-        use inv_driver_sim::pmsm::PmsmConfig;
         use inv_hal::HalVectorInverter;
+        use inv_hal_sim::SimVecInverterConfig;
         let cfg = ControlConfig {
             v_per_hz: 4.0,
             max_voltage_v: 200.0,
@@ -331,7 +331,7 @@ mod tests {
             flux_wb: 0.2,
             pole_pairs: 2.0,
         };
-        let pmsm_cfg = PmsmConfig {
+        let pmsm_cfg = SimVecInverterConfig {
             r_ohm: 0.5,
             l_h: 0.005,
             flux_wb: 0.2,
@@ -339,23 +339,29 @@ mod tests {
             friction_nms: 0.001,
             pole_pairs: 2.0,
         };
-        let mut vapp = VectorApp::new(SimPmsm::new(pmsm_cfg), cfg, vec_cfg);
-        let mut app = InverterApp::new(SimMotor::new(20.0, 0.5), cfg);
+        let mut vapp = VectorApp::new(
+            VecInverterIo::new(SimVecInverter::new(pmsm_cfg)),
+            cfg,
+            vec_cfg,
+        );
+        let mut app = InverterApp::new(InverterIo::new(SimInverter::new(20.0, 0.5)), cfg);
         apply_vec(Command::Run(20.0), &mut vapp);
         apply_vec(Command::Torque(1.5), &mut vapp);
         vapp.tick(1e-4);
         assert_eq!(vapp.state(), InverterState::Run);
-        assert_eq!(vapp.hal().load_nm(), 1.5);
+        assert_eq!(vapp.io().hal().load_nm(), 1.5);
 
         apply_vec(Command::Load(1.0), &mut vapp);
-        assert_eq!(vapp.hal().load_nm(), 1.5);
+        assert_eq!(vapp.io().hal().load_nm(), 1.5);
         apply(Command::Torque(3.0), &mut app);
-        assert_eq!(app.hal().resistance_ohm(), 20.0);
+        assert_eq!(app.io().hal().load_ohm(), 20.0);
 
         // 大きな電圧を直接加えて、電流を 15 A より大きくする
-        vapp.hal_mut().set_phase_voltages(200.0, -100.0, -100.0);
+        vapp.io_mut()
+            .hal_mut()
+            .set_phase_voltages(200.0, -100.0, -100.0);
         for _ in 0..10 {
-            vapp.hal_mut().step(1e-4);
+            vapp.io_mut().hal_mut().step(1e-4);
         }
         for _ in 0..inv_app::OC_TRIP_COUNT {
             vapp.tick(1e-4);

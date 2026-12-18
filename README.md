@@ -163,7 +163,7 @@ gh variable set PROJECT_URL -R aztechaz357/embedded-dx-starter --body "https://g
 
 汎用インバータ模擬ソフトウェア（C11）。PC 上の RL 模擬モータで V/f 運転と過電流トリップを再現します。
 
-- 4 層レイヤード（app / middleware / hal / driver）＋ DIP（Dependency Inversion Principle：依存性逆転の原則）。依存方向は CMake で機械的に強制
+- 4 層レイヤード（app → middleware → hal → hardware）と共通の library ＋ DIP（Dependency Inversion Principle：依存性逆転の原則）。依存方向は CMake と ctest で機械的に強制
 - GoogleTest による TDD（Fake HAL 注入）、gcovr で行・分岐カバレッジ 100%
 - clang-format / cppcheck（MISRA C:2012 の検査を含む）による品質ゲート
 - matplotlib による波形グラフの自動生成

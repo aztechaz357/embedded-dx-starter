@@ -2,8 +2,8 @@
  * @file app_state.h
  * @brief [アプリ層] インバータ状態遷移・制御ループ統括
  *
- * App 層は Middleware 層（control_vf）と HAL 層（hal_inverter）のみに依存する。
- * 具体的なドライバ（04_driver）は参照できない（CMake で機械的に禁止）。
+ * App 層は Middleware 層（control_vf・inverter_io）と Library だけに依存する。
+ * HAL 層と Hardware 層は参照できない（CMake で機械的に禁止。SPEC-ARCH-002）。
  *
  * ### 状態遷移図
  * @mermaid
@@ -23,7 +23,7 @@
 #include <stdbool.h>
 
 #include "control_vf.h"
-#include "hal_inverter.h"
+#include "inverter_io.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -38,23 +38,23 @@ typedef enum InvState {
 
 /** @brief アプリケーションコンテキスト */
 typedef struct AppContext {
-    const HalInverter *hal; /**< 注入された HAL */
-    VfController vf;        /**< V/f 制御器 */
-    OcFilter oc_filter;     /**< 過電流の連続 N 回判定器 */
-    InvState state;         /**< 現在の状態 */
-    bool run_cmd;           /**< 運転指令 */
-    float current_a;        /**< 直近の計測電流 [A] */
-    float voltage_v;        /**< 直近の出力電圧指令 [V] */
+    InverterIo io;      /**< 計測・電圧指令・遮断（ミドルウェア層） */
+    VfController vf;    /**< V/f 制御器 */
+    OcFilter oc_filter; /**< 過電流の連続 N 回判定器 */
+    InvState state;     /**< 現在の状態 */
+    bool run_cmd;       /**< 運転指令 */
+    float current_a;    /**< 直近の計測電流 [A] */
+    float voltage_v;    /**< 直近の出力電圧指令 [V] */
 } AppContext;
 
 /**
  * @brief アプリケーションを初期化する（STOP 状態から開始）
  * @param app アプリケーションコンテキスト
- * @param hal 注入する HAL（呼び出し側が寿命を管理する）
+ * @param io  注入する入出力（HAL をつないだもの。コピーされる）
  * @param cfg V/f 制御パラメータ
  * @trace SPEC-CMD-001 SPEC-PROT-012
  */
-void app_init(AppContext *app, const HalInverter *hal, const VfConfig *cfg);
+void app_init(AppContext *app, const InverterIo *io, const VfConfig *cfg);
 
 /**
  * @brief 運転指令を与える（FAULT 中は無視）
@@ -89,29 +89,29 @@ void app_reset_fault(AppContext *app);
  *     participant Main as main (10ms周期)
  *     participant App as App層 app_tick
  *     participant VF as Middleware層 control_vf
- *     participant HAL as HAL (注入された Driver)
+ *     participant IO as Middleware層 inverter_io
+ *     participant HAL as HAL (main が選んだ実装)
  *     Main->>App: app_tick(dt)
- *     App->>HAL: read_current_a()
- *     HAL-->>App: current_a
- *     App->>HAL: poll_hw_trip()
- *     HAL-->>App: hw_tripped
+ *     App->>IO: inverter_io_measure()
+ *     IO->>HAL: read_current_a() / poll_hw_trip()
+ *     IO-->>App: current_a, hw_tripped
  *     App->>VF: vf_is_overcurrent(current_a)
  *     App->>VF: oc_filter_update(過電流か)
  *     VF-->>App: oc_tripped（OC_TRIP_COUNT 周期連続で true）
  *     alt oc_tripped またはハードウェア遮断 (最優先)
  *         App->>VF: oc_filter_reset()
- *         App->>HAL: gate_shutdown()
+ *         App->>IO: inverter_io_shutdown() → HAL gate_shutdown()
  *         Note over App: state = FAULT
  *     else RUN 状態
  *         App->>VF: vf_ramp_step(dt)
  *         VF-->>App: freq_hz
  *         alt 停止指令かつ 0 Hz 到達
- *             App->>HAL: gate_shutdown()
+ *             App->>IO: inverter_io_shutdown() → HAL gate_shutdown()
  *             Note over App: state = STOP
  *         else 運転継続
  *             App->>VF: vf_calc_voltage(freq_hz)
  *             VF-->>App: voltage_v
- *             App->>HAL: set_pwm_voltage(voltage_v, freq_hz)
+ *             App->>IO: inverter_io_output(voltage_v, freq_hz) → HAL set_pwm_voltage()
  *         end
  *     end
  * @endmermaid

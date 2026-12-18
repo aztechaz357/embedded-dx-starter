@@ -1,0 +1,21 @@
+[package]
+name = "inv_hardware_stm32"
+description = "[Hardware layer] entry to the STM32G474 registers and CPU peripherals (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Trace: SPEC-ARCH-002
+# レジスタと CPU の周辺回路のクレートに依存するのは、このクレートだけにする
+[dependencies]
+stm32g4xx-hal = { version = "0.1", features = ["stm32g474"], optional = true }
+# 割り込み禁止区間（critical-section）の実装も選ぶ
+cortex-m = { version = "0.7", features = ["critical-section-single-core"], optional = true }
+
+[features]
+# STM32G474 向けにビルドする（付けないと中身が空になる）
+stm32g474 = ["dep:stm32g4xx-hal", "dep:cortex-m"]
+
+[lints]
+workspace = true

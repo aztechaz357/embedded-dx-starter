@@ -2,7 +2,7 @@
  * @file firmware/main.c
  * @brief NUCLEO-G474RE で動くファームウェア（DI の組み立てと、UART による操作・記録）
  *
- * PC の sim_inv と同じ app 層・ミドルウェア層を、実機ドライバと組み合わせる。UART の入出力は
+ * PC の sim_inv と同じ アプリ層・ミドルウェア層を、HAL 層の実機の実装と組み合わせる。UART の入出力は
  * sim_inv の実時間モードと同じ形式なので、波形表示ツール（tools/waveform-viewer）をそのままつなげられる。
  *
  * - 出力: 制御周期ごとに CSV を 1 行（time_s,state,freq_hz,voltage_v,current_a）。`#` で始まる行は通知
@@ -16,6 +16,7 @@
 
 #include "board.h"
 #include "control_task.h"
+#include "inverter_io.h"
 #include "sim_command.h"
 #include "stm32_inverter.h"
 
@@ -25,7 +26,7 @@
 /** @brief CSV に出す電流の上限 [A]（計測できないときの無限大を、表示ツールが読める数にする） */
 #define MAX_SHOWN_A 999.999f
 
-static Stm32Inverter g_inverter;       /**< 実機ドライバ */
+static Stm32Inverter g_inverter;       /**< 実機インバータ（HAL 層） */
 static ControlTask g_task;             /**< 制御周期の処理 */
 static volatile uint32_t g_tick_count; /**< 制御周期の割り込みの回数 */
 
@@ -51,9 +52,7 @@ void TIM1_UP_TIM16_IRQHandler(void)
 void HardFault_Handler(void);
 void HardFault_Handler(void)
 {
-    const uint32_t moe = TIM_BDTR_MOE;
-
-    TIM1->BDTR &= ~moe; /* 端子をオフのレベルに保つ設定（OSSI・OSSR）は残す */
+    board_force_pwm_off();
     for (;;) {
     }
 }
@@ -196,13 +195,13 @@ int main(void)
                                     .accel_rate_hz_s = 50.0f,
                                     .oc_threshold_a = 15.0f};
     static const ControlPort port = {board_irq_lock, board_irq_unlock, board_cycle_count};
-    const Stm32InverterPort inverter_port = {TIM1, ADC1, ADC12_COMMON, board_delay_us};
     static HalInverter hal;
+    InverterIo io;
     char line[LINE_SIZE];
     uint32_t sent = 0U;
 
     board_init();
-    if (!stm32_inverter_init(&g_inverter, &inverter_port, &inverter_cfg)) {
+    if (!board_inverter_init(&g_inverter, &inverter_cfg)) {
         board_uart_write("# init error: gate is kept off\n");
         for (;;) { /* ゲートは遮断のまま。速い点滅で知らせる */
             board_led_set(true);
@@ -212,13 +211,12 @@ int main(void)
         }
     }
     hal = stm32_inverter_as_hal(&g_inverter);
-    control_task_init(&g_task, &port, &hal, &vf_cfg, 1.0f / (float)CONTROL_HZ,
+    inverter_io_init(&io, &hal);
+    control_task_init(&g_task, &port, &io, &vf_cfg, 1.0f / (float)CONTROL_HZ,
                       BOARD_CLOCK_HZ / CONTROL_HZ);
     board_uart_write("time_s,state,freq_hz,voltage_v,current_a\n");
 
-    NVIC_SetPriority(TIM1_UP_TIM16_IRQn, 1U);
-    NVIC_EnableIRQ(TIM1_UP_TIM16_IRQn);
-    (void)SysTick_Config(BOARD_CLOCK_HZ / CONTROL_HZ); /* 優先度は最低になる */
+    board_start_interrupts(CONTROL_HZ);
 
     for (;;) {
         const unsigned int saved = board_irq_lock(); /* 番号と状態を同じ周期の組で読む */
@@ -234,6 +232,6 @@ int main(void)
         while (board_uart_read_line(line, sizeof line)) {
             handle_line(line);
         }
-        __WFI();
+        board_wait_for_interrupt();
     }
 }

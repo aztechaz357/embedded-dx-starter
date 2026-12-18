@@ -67,13 +67,13 @@ typedef struct ControlTask {
  * @brief 初期化する（STOP 状態から開始。制御周期の割り込みを許可する前に呼ぶ）
  * @param task         制御周期の処理
  * @param port         割り込み禁止とカウンタ（内容はコピーされる）
- * @param hal          注入する HAL（呼び出し側が寿命を管理する）
+ * @param io           注入する入出力（HAL をつないだもの。コピーされる）
  * @param cfg          V/f 制御パラメータ
  * @param dt_s         制御周期 [s]
  * @param period_count 制御周期 [カウント]（ControlPort::now の単位。ジッタの基準にする）
  * @trace SPEC-TASK-001
  */
-void control_task_init(ControlTask *task, const ControlPort *port, const HalInverter *hal,
+void control_task_init(ControlTask *task, const ControlPort *port, const InverterIo *io,
                        const VfConfig *cfg, float dt_s, unsigned int period_count);
 
 /**

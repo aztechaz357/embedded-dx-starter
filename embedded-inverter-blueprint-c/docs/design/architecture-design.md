@@ -11,18 +11,22 @@
 ## 1. 目的と範囲
 
 本書は、汎用インバータの制御ソフトウェアを PC 上で模擬する `embedded-inverter-blueprint-c` の構造と振る舞いを定義する。
-対象は次の 10 のソフトウェア要素とする。
+対象は次の 14 のソフトウェア要素とする。
 
 - アプリ層 `app_state`
 - アプリ層 `app_vec`（ベクトル制御の状態遷移と制御周期の処理。`sim_inv --control vector` で使う）
 - アプリ層 `control_task`（制御周期の割り込みと共有データの保護。実機で使う。4.3 節）
 - ミドルウェア層 `control_vf`
 - ミドルウェア層 `control_vec`（ベクトル制御の座標変換・電流制御・速度制御。7.5 節）
-- HAL 層 `hal_inverter`
-- ドライバ層 `sim_motor`（PC 用の模擬モータ）、`sim_pmsm`（ベクトル制御用の仮想 PMSM。7.5 節）
-- ドライバ層 `stm32_inverter`（実機 STM32G4。4.2 節）
+- ミドルウェア層 `inverter_io`（アプリ層の代わりに HAL を呼ぶ、インバータの入出力）
+- HAL 層 `hal_inverter`（インタフェース）
+- HAL 層 `sim_inverter`・`sim_vec_inverter`（PC 用の模擬インバータ）
+- HAL 層 `stm32_inverter`（実機 STM32G4。4.2 節）と `board`（NUCLEO-G474RE。4.4 節）
+- Hardware 層 `sim_motor`（PC 用の模擬モータ）、`sim_pmsm`（ベクトル制御用の仮想 PMSM。7.5 節）
+- Hardware 層 `stm32_registers`（STM32G474 のレジスタの定義への入口）
+- Library `lib_math`（共通の数学関数と定数）
 - エントリポイント `app_main/main.c`（PC 用）
-- ファームウェア `firmware/`（NUCLEO-G474RE 用のエントリポイントとボードの初期化。4.4 節）
+- ファームウェア `firmware/`（NUCLEO-G474RE 用のエントリポイント。4.4 節）
 
 ## 2. 要求事項
 
@@ -76,55 +80,73 @@
 
 | 品質特性 | 方針 |
 |---|---|
-| 移植性 | 上位 3 層は OS・標準ライブラリに依存しない。ハードウェアへのアクセスは HAL 経由に限る |
+| 移植性 | アプリ層・ミドルウェア層・Library と HAL のインタフェースは OS・標準ライブラリに依存しない。ハードウェアへのアクセスは HAL 経由に限る |
 | テスト容易性 | HAL を関数ポインタ構造体で注入する。テストでは Fake HAL を差し込み、実機なしで全分岐を検証する |
-| 保守性 | 層ごとに物理フォルダと CMake ターゲットを分ける。許可していない `#include` はコンパイルエラーにする |
+| 保守性 | 層ごとに物理フォルダと CMake ターゲットを分ける。許可していない依存はコンパイルエラーか ctest の失敗にする |
 | 安全性 | 過電流保護を状態別処理より先に評価し、過電流が 3 周期続いた周期のうちにゲートを遮断する（1 周期だけのノイズでは止めない）。速い過電流はハードウェアが遮断する |
 | 決定性 | 動的メモリ確保とグローバル変数を使わない。状態はすべて `AppContext` に集約する |
 
-## 4. 論理構成（4 層レイヤード ＋ DIP：依存性逆転の原則）
+## 4. 論理構成（4 層レイヤード ＋ Library ＋ DIP：依存性逆転の原則）
+
+各層は 1 つのフォルダで、その中に複数のコンポーネント（`.c` 1 つ = オブジェクトファイル 1 つ）を置く。層はすぐ下の層だけを使う（SPEC-ARCH-002）。
 
 ```mermaid
 flowchart TB
-    subgraph EXE["sim_inv（app_main/main.c）: DI の組み立てのみ"]
+    subgraph EXE["main（app_main・firmware）: DI の組み立てのみ"]
         MAIN["main()"]
     end
     subgraph L1["01_app : layer_app"]
         APP["app_state<br/>STOP / RUN / FAULT"]
-        AVEC["app_vec<br/>ベクトル制御の制御周期（100 µs）"]
+        AVEC["app_vec<br/>ベクトル制御の制御周期"]
     end
     subgraph L2["02_middleware : layer_middleware"]
         VF["control_vf<br/>ランプ / V/f / 過電流判定"]
-        VEC["control_vec<br/>ベクトル制御（座標変換・電流 PI・速度 PI）"]
+        VEC["control_vec<br/>ベクトル制御"]
+        IO["inverter_io<br/>計測 / 電圧の指令 / 遮断"]
     end
-    subgraph L3["03_hal : layer_hal"]
-        HAL["HalInverter<br/>関数ポインタ + ctx"]
+    subgraph L3["03_hal"]
+        HAL["hal_inverter（layer_hal）<br/>HalInverter: 関数ポインタ + ctx"]
+        SIMI["sim_inverter・sim_vec_inverter<br/>（layer_hal_sim）"]
+        STM["stm32_inverter（layer_hal_stm32）<br/>board（layer_hal_board）"]
     end
-    subgraph L4["04_driver/sim : layer_driver_sim"]
-        SIM["sim_motor<br/>RL 一次遅れ模擬モータ"]
+    subgraph L4["04_hardware"]
+        SIM["sim_motor・sim_pmsm<br/>模擬モータ"]
+        REG["stm32_registers<br/>TIM1・ADC などのレジスタ"]
     end
-    subgraph L4B["04_driver/stm32 : layer_driver_stm32"]
-        STM["stm32_inverter<br/>TIM1 の PWM・ADC"]
-    end
-    APP -->|uses| VF
-    APP -->|抽象に依存| HAL
-    AVEC -->|uses| VEC
-    AVEC -->|ランプ・過電流判定| VF
-    AVEC -->|抽象に依存| HAL
-    SIM -.->|実装 sim_motor_as_hal| HAL
-    STM -.->|実装 stm32_inverter_as_hal| HAL
-    MAIN -->|links| APP
-    MAIN -->|links / HAL を注入| SIM
+    LIB["library : layer_library<br/>lib_math（正弦・平方根・定数）"]
+    APP --> VF
+    APP --> IO
+    AVEC --> VEC
+    AVEC --> VF
+    AVEC --> IO
+    IO -->|抽象に依存| HAL
+    SIMI -.->|実装| HAL
+    STM -.->|実装| HAL
+    SIMI --> SIM
+    STM --> REG
+    MAIN --> APP
+    MAIN -->|HAL の実装をつなぐ| IO
+    MAIN --> SIMI
+    MAIN --> STM
+    L1 --> LIB
+    L2 --> LIB
+    L3 --> LIB
 ```
 
 | 層 | CMake ターゲット | 参照できる層 | 責務 |
 |---|---|---|---|
-| アプリ | `layer_app`（STATIC） | middleware, hal | 状態遷移と制御周期処理の統括 |
-| ミドルウェア | `layer_middleware`（STATIC） | なし | 加減速ランプ・V/f 演算・過電流判定（副作用のない純粋ロジック） |
+| アプリ | `layer_app`（STATIC） | middleware, library | 状態遷移と制御周期処理の統括 |
+| ミドルウェア | `layer_middleware`（STATIC） | hal のインタフェース, library | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御（副作用のない純粋ロジック）と、HAL を呼ぶ `inverter_io` |
 | HAL | `layer_hal`（INTERFACE） | なし | ハードウェア抽象インタフェースの定義 |
-| ドライバ | `layer_driver_sim`（STATIC） | hal | PC 用の RL 模擬モータ（HAL の実装） |
-| ドライバ | `layer_driver_stm32`（STATIC） | hal | 実機 STM32G4 の PWM・電流計測・ゲート遮断（HAL の実装） |
-| 実行ファイル | `sim_inv` | app, driver | DI とシナリオ実行 |
+| HAL | `layer_hal_sim`（STATIC） | hal のインタフェース, hardware | PC 用の模擬インバータ（HAL の実装） |
+| HAL | `layer_hal_stm32`（STATIC） | hal のインタフェース, hardware, library | 実機 STM32G4 の PWM・電流計測・ゲート遮断（HAL の実装） |
+| HAL | `layer_hal_board`（STATIC） | `layer_hal_stm32`, hardware | NUCLEO-G474RE のクロック・ピン・UART・割り込み |
+| Hardware | `layer_hardware_sim`（STATIC） | なし | PC 用の模擬モータと仮想 PMSM |
+| Hardware | `layer_hardware_stm32`（INTERFACE） | なし（CMSIS） | STM32G474 のレジスタの定義への入口 |
+| Library | `layer_library`（STATIC） | なし | 共通の数学関数と定数 |
+| main | `sim_inv`・`nucleo_g474re`（実行ファイル） | app, middleware, hal | DI とシナリオ実行・UART の操作と記録 |
+
+Hardware 層と main は Library を使わない。Hardware 層の模擬モータは、自分の定数と `math.h` を使う。
 
 ### 4.1 DIP（依存性逆転の原則）とは
 
@@ -133,28 +155,29 @@ flowchart TB
 1. 上位のモジュール（方針を決める側）は、下位のモジュール（詳細を実装する側）に依存してはならない。どちらも抽象（インタフェース）に依存する。
 2. 抽象は詳細に依存してはならない。詳細が抽象に依存する。
 
-素直に作ると、アプリ層がモータドライバの関数を直接呼ぶため、ソースコードの依存も「app → driver」と、呼び出しと同じ向きになる。
-この構成では、アプリ層とドライバ層の間に抽象 `HalInverter`（関数ポインタ ＋ `ctx` の構造体）を置き、依存の向きを次のように変えている。
+素直に作ると、上の層が具体的なハードウェアの関数を直接呼ぶため、ソースコードの依存も呼び出しと同じ向きになる。
+この構成では、ミドルウェア層と HAL の実装の間に抽象 `HalInverter`（関数ポインタ ＋ `ctx` の構造体）を置き、依存の向きを次のように変えている。
 
 | 要素 | 役割 | 依存先 |
 |---|---|---|
-| `01_app`（`app_state`・`app_vec`） | 上位：状態遷移と制御周期の方針 | 抽象 `HalInverter`（`app_vec` は `HalVectorInverter`）だけを知る。ドライバのヘッダは include パスに無い |
-| `03_hal`（`HalInverter`） | 抽象：ハードウェアに求める操作（PWM 出力・電流読み出し・ゲート遮断）。ベクトル制御用には、三相の電圧と電流・回転子の角度を扱う `HalVectorInverter` を持つ | なし |
-| `04_driver/sim`（`sim_motor`・`sim_pmsm`） | 詳細：PC 用の模擬モータと仮想 PMSM | 抽象 `HalInverter` を実装する（`sim_motor_as_hal`）。仮想 PMSM は `HalVectorInverter` を実装する（`sim_pmsm_as_hal`） |
-| `04_driver/stm32`（`stm32_inverter`） | 詳細：実機の PWM と ADC | 抽象 `HalInverter` を実装する（`stm32_inverter_as_hal`） |
-| `app_main`（`main`） | 組み立て：どの実装を使うかを決める | アプリ層とドライバ層の両方 |
+| `01_app`（`app_state`・`app_vec`） | 上位：状態遷移と制御周期の方針 | ミドルウェア層の `InverterIo`（`app_vec` は `VecInverterIo`）だけを知る。HAL のヘッダは include パスに無い |
+| `02_middleware`（`inverter_io`） | 上位：計測・電圧の指令・遮断の手順 | 抽象 `HalInverter`・`HalVectorInverter` だけを知る |
+| `03_hal/include`（`HalInverter`） | 抽象：ハードウェアに求める操作（PWM 出力・電流読み出し・ゲート遮断）。ベクトル制御用には、三相の電圧と電流・回転子の角度を扱う `HalVectorInverter` を持つ | なし |
+| `03_hal/sim`（`sim_inverter`・`sim_vec_inverter`） | 詳細：PC 用の模擬インバータ | 抽象を実装し（`sim_inverter_as_hal`・`sim_vec_inverter_as_hal`）、Hardware 層の模擬モータを使う |
+| `03_hal/stm32`（`stm32_inverter`） | 詳細：実機の PWM と ADC | 抽象 `HalInverter` を実装し（`stm32_inverter_as_hal`）、Hardware 層のレジスタを使う |
+| `app_main`・`firmware`（`main`） | 組み立て：どの実装を使うかを決める | アプリ層・ミドルウェア層・HAL 層。Hardware 層は直接使わない |
 
-実行時の呼び出しは「app → HAL → driver」の向きだが、ソースコードの依存は driver から HAL へ向く。これが「依存の逆転」である（上の図の点線）。
+実行時の呼び出しは「app → middleware → HAL の実装 → Hardware」の向きだが、ソースコードの依存は HAL の実装から抽象 `HalInverter` へ向く。これが「依存の逆転」である（上の図の点線）。
 
-具体的な実装をアプリ層に渡すのは `main` だけで、これを **DI**（Dependency Injection：依存性の注入）と呼ぶ。DIP が「依存をどちらへ向けるか」という設計原則であるのに対し、DI はそれを実現する手段（実装を外から渡す）である。
+`main` だけが、具体的な実装を `inverter_io` につなぎ、それをアプリ層に渡す。これを **DI**（Dependency Injection：依存性の注入）と呼ぶ。DIP が「依存をどちらへ向けるか」という設計原則であるのに対し、DI はそれを実現する手段（実装を外から渡す）である。
 
 この構成で得られる効果:
 
-- **テスト容易性**: 単体テストでは、ドライバの代わりに Fake HAL を注入して全分岐を検証できる（テスト設計書 3 章）
-- **移植性**: 実機（STM32）のドライバは、アプリ層とミドルウェア層を変更せずに追加した（4.2 節）。どちらを使うかは `main` の注入先で決まる
-- **保守性**: 依存の向きを CMake のターゲット定義で強制するので、ドライバへの直接依存はコンパイルエラーになる
+- **テスト容易性**: 単体テストでは、HAL の実装の代わりに Fake HAL を注入して全分岐を検証できる（テスト設計書 3 章）
+- **移植性**: 模擬インバータと実機（STM32）の実装は、アプリ層とミドルウェア層を変更せずに入れ替えられる（4.2 節）。どちらを使うかは `main` が決める
+- **保守性**: 依存の向きを CMake のターゲット定義と ctest で強制するので、層を飛ばした依存は自動で見つかる
 
-### 4.2 実機ドライバ `stm32_inverter`
+### 4.2 HAL 層の実機の実装 `stm32_inverter`
 
 対象は STM32G474（Cortex-M4F、170 MHz）。HAL の操作を、次のように周辺回路で実現する（SPEC-HW-001〜011・014〜016）。
 
@@ -217,8 +240,8 @@ flowchart LR
     MAIN["メイン処理<br/>運転・停止・状態の表示"]
     subgraph CS["割り込み禁止区間の中だけで触る"]
         TASK["control_task<br/>AppContext ＋ ジッタの計測"]
-        DRV["実機ドライバ<br/>電圧・周波数の指令"]
-        TASK -->|"HAL"| DRV
+        DRV["stm32_inverter<br/>電圧・周波数の指令"]
+        TASK -->|"inverter_io → HAL"| DRV
     end
     T["制御周期の割り込み<br/>（優先度: 低）"]
     P["PWM の更新割り込み<br/>（優先度: 高）"]
@@ -235,25 +258,25 @@ flowchart LR
 | ジッタの計測 | 割り込みに入った時刻の間隔と、設定した周期の差の最大 | 1 周期ごとの記録をためずに、最悪値だけを残せる |
 | データ競合の検査 | `just tsan`（ThreadSanitizer）を CI で実行する | C では、排他を忘れてもコンパイルエラーにならない |
 
-ボード側のコード（PRIMASK・サイクルカウンタ・割り込みの優先度）は [firmware/](../../firmware/board.c) にある（4.4 節）。
+ボード側のコード（PRIMASK・サイクルカウンタ・割り込みの優先度）は [board.c](../../layers/03_hal/nucleo_g474re/src/board.c) にある（4.4 節）。
 
 使う前に知っておくこと:
 
-- **PWM の更新割り込みも囲む**: ドライバの指令は電圧と周波数の 2 つの値なので、`stm32_inverter_on_pwm_update` の呼び出しも同じ `lock` / `unlock` で囲む。囲み忘れはコンパイラも `just tsan` も検出できない。
+- **PWM の更新割り込みも囲む**: `stm32_inverter` の指令は電圧と周波数の 2 つの値なので、`stm32_inverter_on_pwm_update` の呼び出しも同じ `lock` / `unlock` で囲む。囲み忘れはコンパイラも `just tsan` も検出できない。
 - **割り込みを待たせる時間**: 制御周期の処理の間は、PWM の更新割り込みも待たされる。待つ時間の目安は `exec_max` で、キャリア周期（10 kHz なら 100 µs）より十分に短いことを実機で確かめる。
 - **割り込みの抜け**: 割り込みを 1 回取りこぼすと、間隔が約 2 倍と計測される。加減速の計算は設定した周期のまま行うので、補正はしない。
 - **実機では未計測**: PC のテストでは割り込みをスレッドで代用した。実機のジッタは [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で計測する。
 
 ### 4.4 ファームウェアと仮想評価ボード
 
-`firmware/` は、4 層のライブラリを変えずに、NUCLEO-G474RE で動くファームウェアに組み立てる（SPEC-FW-001〜004）。できたファイルは、実機と[仮想評価ボード](../../../tools/virtual-board/README.md)のどちらでもそのまま動く（SPEC-FW-005）。
+`firmware/` は、各層のライブラリを NUCLEO-G474RE で動くファームウェアに組み立てる（SPEC-FW-001〜004）。レジスタと割り込みコントローラは、HAL 層の `board` の関数だけで操作する。できたファイルは、実機と[仮想評価ボード](../../../tools/virtual-board/README.md)のどちらでもそのまま動く（SPEC-FW-005）。
 
 ```mermaid
 flowchart LR
     subgraph FW["ファームウェア nucleo_g474re.elf（実機と同じもの）"]
         MAIN["main.c<br/>組み立て・UART の指令と記録"]
-        BOARD["board.c<br/>クロック・ピン・UART"]
-        TASK["control_task ＋ app_state"]
+        BOARD["board.c（HAL 層）<br/>クロック・ピン・UART・割り込み"]
+        TASK["control_task ＋ app_state<br/>＋ inverter_io"]
         DRV["stm32_inverter"]
         MAIN --> TASK --> DRV
         MAIN --> BOARD
@@ -294,14 +317,14 @@ classDiagram
     direction LR
     class AppContext {
         <<struct / 01_app>>
-        -const HalInverter* hal
+        -InverterIo io
         -VfController vf
         -OcFilter oc_filter
         -InvState state
         -bool run_cmd
         -float current_a
         -float voltage_v
-        +app_init(hal, cfg) void
+        +app_init(io, cfg) void
         +app_start(target_hz) void
         +app_stop() void
         +app_reset_fault() void
@@ -344,6 +367,14 @@ classDiagram
         +oc_filter_update(overcurrent) bool
         +oc_filter_get_count() unsigned int
     }
+    class InverterIo {
+        <<struct / 02_middleware>>
+        -const HalInverter* hal
+        +inverter_io_init(hal) void
+        +inverter_io_measure() InverterInput
+        +inverter_io_output(voltage_v, freq_hz) void
+        +inverter_io_shutdown() void
+    }
     class HalInverter {
         <<interface / 03_hal>>
         +set_pwm_voltage(ctx, voltage_v, freq_hz) void
@@ -352,8 +383,16 @@ classDiagram
         +poll_hw_trip(ctx) bool
         +void* ctx
     }
+    class SimInverter {
+        <<struct / 03_hal/sim>>
+        -SimMotor motor
+        +sim_inverter_init(r_ohm, l_h) void
+        +sim_inverter_set_load_ohm(r_ohm) void
+        +sim_inverter_step(dt_s) void
+        +sim_inverter_as_hal() HalInverter
+    }
     class SimMotor {
-        <<struct / 04_driver>>
+        <<struct / 04_hardware>>
         -float r_ohm
         -float l_h
         -float current_a
@@ -363,23 +402,28 @@ classDiagram
         +sim_motor_init(r_ohm, l_h) void
         +sim_motor_set_resistance(r_ohm) void
         +sim_motor_step(dt_s) void
-        +sim_motor_as_hal() HalInverter
+        +sim_motor_apply_voltage(voltage_v, freq_hz) void
+        +sim_motor_open_gate() void
+        +sim_motor_get_current_a() float
     }
     AppContext *-- VfController : 保持
     AppContext *-- OcFilter : 保持
     AppContext --> InvState : state
-    AppContext o-- HalInverter : 注入（ポインタ）
+    AppContext *-- InverterIo : 注入（コピー）
+    InverterIo o-- HalInverter : 注入（ポインタ）
     VfController *-- VfConfig : 保持
-    SimMotor ..|> HalInverter : sim_motor_as_hal() で実装
+    SimInverter ..|> HalInverter : sim_inverter_as_hal() で実装
+    SimInverter *-- SimMotor : 保持
 ```
 
 | 要素 | 設計上の要点 |
 |---|---|
-| `HalInverter` | 関数ポインタ 3 本と `void *ctx` を持つ。C で「インタフェース」を表す定石。`ctx` が実装ごとの状態（`SimMotor *` など）を指す |
+| `InverterIo` | アプリ層が使う入出力。HAL へのポインタを 1 つ持ち、計測・電圧の指令・遮断を HAL の呼び出しに変える。アプリ層のヘッダには HAL の型が現れない |
+| `HalInverter` | 関数ポインタ 4 本と `void *ctx` を持つ。C で「インタフェース」を表す定石。`ctx` が実装ごとの状態（`SimInverter *` など）を指す |
 | `AppContext` | アプリが持つ状態をすべて集約したもの。グローバル変数を使わないので、テストごとに新しい状態を作れる |
 | `VfController` / `VfConfig` | 状態を持つランプ処理と、状態を持たない計算（`vf_calc_voltage`・`vf_is_overcurrent`）に分けている |
 | `OcFilter` | 過電流の判定が連続した周期の数を持ち、`OC_TRIP_COUNT`（3）回続いたらトリップを返す。V/f 制御とベクトル制御の app 層が 1 つずつ持つ（ADR-10） |
-| `SimMotor` | `sim_motor_as_hal()` で自分を `ctx` に入れた `HalInverter` を返す |
+| `SimInverter` | 模擬モータ `SimMotor` を HAL として使えるようにする。`sim_inverter_as_hal()` で自分を `ctx` に入れた `HalInverter` を返す |
 
 ## 6. 状態遷移図
 
@@ -425,13 +469,13 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TD
-    S((開始)) --> A["current_a = hal.read_current_a()<br/>hw_tripped = hal.poll_hw_trip()"]
+    S((開始)) --> A["(current_a, hw_tripped) = inverter_io_measure()"]
     A --> A2{"state ≠ FAULT ?"}
     A2 -- No --> C
     A2 -- Yes --> A3["oc_tripped = oc_filter_update(<br/>|current_a| > oc_threshold_a または NaN)<br/>（3 周期連続で true、途切れたら 0 から数え直す）"]
     A3 --> B{"hw_tripped または oc_tripped ?"}
     B -- Yes --> F1["state = FAULT<br/>run_cmd = false<br/>vf_reset()・oc_filter_reset()<br/>voltage_v = 0"]
-    F1 --> F2["hal.gate_shutdown()"]
+    F1 --> F2["inverter_io_shutdown()"]
     F2 --> E((終了))
     B -- No --> C{"state ?"}
     C -- STOP --> D{"run_cmd ?"}
@@ -442,10 +486,10 @@ flowchart TD
     C -- FAULT --> E
     R --> G{"!run_cmd かつ freq ≤ 0 ?"}
     G -- Yes --> H1["state = STOP<br/>voltage_v = 0"]
-    H1 --> H2["hal.gate_shutdown()"]
+    H1 --> H2["inverter_io_shutdown()"]
     H2 --> E
     G -- No --> I["voltage_v = vf_calc_voltage(freq)"]
-    I --> J["hal.set_pwm_voltage(voltage_v, freq)"]
+    I --> J["inverter_io_output(voltage_v, freq)"]
     J --> E
 ```
 
@@ -473,7 +517,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    S((開始)) --> A["sim_motor_init(R=20 Ω, L=0.5 H)<br/>hal = sim_motor_as_hal()<br/>app_init(hal, cfg)"]
+    S((開始)) --> A["sim_inverter_init(R=20 Ω, L=0.5 H)<br/>hal = sim_inverter_as_hal()<br/>inverter_io_init(io, hal)<br/>app_init(io, cfg)"]
     A --> B["CSV ヘッダを出力"]
     B --> L{"k ≤ 250 ?"}
     L -- No --> E((終了))
@@ -481,11 +525,11 @@ flowchart TD
     C -- Yes --> C1["app_start(50 Hz)"]
     C -- No --> D
     C1 --> D{"k == 150 ?"}
-    D -- Yes --> D1["sim_motor_set_resistance(5 Ω)"]
+    D -- Yes --> D1["sim_inverter_set_load_ohm(5 Ω)"]
     D -- No --> T
     D1 --> T["app_tick(0.01 s)"]
     T --> P["CSV 1 行を出力"]
-    P --> M["sim_motor_step(0.01 s)"]
+    P --> M["sim_inverter_step(0.01 s)"]
     M --> K["k++"]
     K --> L
 ```
@@ -496,11 +540,11 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    S((開始)) --> A["iu, iv, iw = hal.read_phase_currents()<br/>θm = hal.read_rotor_angle_rad()<br/>hw_tripped = hal.poll_hw_trip()"]
+    S((開始)) --> A["(iu, iv, iw, θm, hw_tripped) = vec_inverter_io_measure()"]
     A --> A2["speed_hz = vec_update_speed(θm)<br/>θe = 極対数 × θm<br/>(id, iq) = Park(Clarke(iu, iv, iw), θe)<br/>current_a = √(id² + iq²)"]
     A2 --> B{"state ≠ FAULT かつ<br/>（hw_tripped または 三相のどれかが過電流 または NaN の周期が 3 回連続）?<br/>（連続の数は判定器が数え、途切れたら 0 に戻す）"}
     B -- Yes --> F1["state = FAULT<br/>run_cmd = false<br/>ランプを 0 Hz に戻す・oc_filter_reset()<br/>voltage_v = 0"]
-    F1 --> F2["hal.gate_shutdown()"]
+    F1 --> F2["inverter_io_shutdown()"]
     F2 --> E((終了))
     B -- No --> C{"state ?"}
     C -- STOP --> D{"run_cmd ?"}
@@ -511,11 +555,11 @@ flowchart TD
     C -- FAULT --> E
     R --> G{"!run_cmd かつ ref_hz ≤ 0 ?"}
     G -- Yes --> H1["state = STOP<br/>voltage_v = 0"]
-    H1 --> H2["hal.gate_shutdown()"]
+    H1 --> H2["inverter_io_shutdown()"]
     H2 --> E
     G -- No --> I["id* = 0<br/>iq* = vec_speed_pi(ref_hz, speed_hz)"]
     I --> J["(vd, vq) = vec_current_pi(id*, iq*, id, iq, ωe)<br/>voltage_v = √(vd² + vq²)"]
-    J --> K["(vu, vv, vw) = 逆 Park・逆 Clarke(vd, vq, θe)<br/>hal.set_phase_voltages(vu, vv, vw)"]
+    J --> K["(vu, vv, vw) = 逆 Park・逆 Clarke(vd, vq, θe)<br/>vec_inverter_io_output(vu, vv, vw)"]
     K --> E
 ```
 
@@ -542,19 +586,23 @@ flowchart LR
 
 ## 8. シーケンス図
 
+アプリ層は、HAL を `inverter_io`（ミドルウェア層）を通して呼ぶ。図では 1 本の線にまとめ、HAL の関数名で示す。
+
 ### 8.1 起動と依存性注入
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant Main as main()
-    participant Sim as SimMotor
+    participant Sim as SimInverter
+    participant IO as InverterIo
     participant App as AppContext
     participant VF as VfController
-    Main->>Sim: sim_motor_init(&motor, 20.0, 0.5)
-    Main->>Sim: sim_motor_as_hal(&motor)
+    Main->>Sim: sim_inverter_init(&motor, 20.0, 0.5)
+    Main->>Sim: sim_inverter_as_hal(&motor)
     Sim-->>Main: HalInverter{ fn ptrs, ctx=&motor }
-    Main->>App: app_init(&app, &hal, &cfg)
+    Main->>IO: inverter_io_init(&io, &hal)
+    Main->>App: app_init(&app, &io, &cfg)
     App->>VF: vf_init(&vf, cfg)
     Note over App: state = STOP, run_cmd = false
 ```
@@ -567,7 +615,7 @@ sequenceDiagram
     participant Main as main()
     participant App as app_tick
     participant VF as control_vf
-    participant HAL as HalInverter（SimMotor）
+    participant HAL as inverter_io → HalInverter（SimInverter）
     Main->>App: app_tick(&app, 0.01)
     App->>HAL: read_current_a(ctx)
     HAL-->>App: current_a
@@ -580,7 +628,7 @@ sequenceDiagram
     App->>HAL: set_pwm_voltage(ctx, voltage_v, freq_hz)
     Note over HAL: gate_on = true
     Main->>Main: printf（CSV 1 行）
-    Main->>HAL: sim_motor_step(&motor, 0.01)
+    Main->>HAL: sim_inverter_step(&motor, 0.01)
     Note over HAL: i += dt·(V − R·i)/L
 ```
 
@@ -592,30 +640,30 @@ sequenceDiagram
     participant Main as main()
     participant App as app_tick
     participant VF as control_vf
-    participant HAL as SimMotor
-    Main->>HAL: sim_motor_set_resistance(5.0)（k = 150）
+    participant HAL as inverter_io → SimInverter
+    Main->>HAL: sim_inverter_set_load_ohm(5.0)（k = 150）
     Main->>App: app_tick（t = 1.50）
     App->>HAL: read_current_a()
     HAL-->>App: 10.000 A
     App->>HAL: set_pwm_voltage(200 V)
-    Main->>HAL: sim_motor_step → 13.000 A
+    Main->>HAL: sim_inverter_step → 13.000 A
     Main->>App: app_tick（t = 1.51）
     App->>HAL: read_current_a()
     HAL-->>App: 13.000 A（しきい値以下）
     App->>VF: oc_filter_update(false) → 連続 0
     App->>HAL: set_pwm_voltage(200 V)
-    Main->>HAL: sim_motor_step → 15.700 A
+    Main->>HAL: sim_inverter_step → 15.700 A
     Main->>App: app_tick（t = 1.52）
     App->>HAL: read_current_a()
     HAL-->>App: 15.700 A
     App->>VF: vf_is_overcurrent(15.700) → true
     App->>VF: oc_filter_update(true) → 連続 1（false）
     App->>HAL: set_pwm_voltage(200 V)（運転を続ける）
-    Main->>HAL: sim_motor_step → 18.130 A
+    Main->>HAL: sim_inverter_step → 18.130 A
     Main->>App: app_tick（t = 1.53）
     App->>VF: oc_filter_update(true) → 連続 2（false）
     App->>HAL: set_pwm_voltage(200 V)（運転を続ける）
-    Main->>HAL: sim_motor_step → 20.317 A
+    Main->>HAL: sim_inverter_step → 20.317 A
     Main->>App: app_tick（t = 1.54）
     App->>HAL: read_current_a()
     HAL-->>App: 20.317 A
@@ -624,7 +672,7 @@ sequenceDiagram
     App->>VF: vf_reset()・oc_filter_reset()
     App->>HAL: gate_shutdown()
     Note over App: state = FAULT（同じ周期に PWM は出さない）
-    Main->>HAL: sim_motor_step → 18.285 A（V = 0 V で減衰）
+    Main->>HAL: sim_inverter_step → 18.285 A（V = 0 V で減衰）
 ```
 
 ### 8.4 停止指令から停止まで
@@ -635,7 +683,7 @@ sequenceDiagram
     participant User as 上位（操作）
     participant App as AppContext
     participant VF as control_vf
-    participant HAL as HalInverter
+    participant HAL as inverter_io → HalInverter
     User->>App: app_stop()
     App->>VF: vf_set_target(0)
     Note over App: run_cmd = false
@@ -678,7 +726,7 @@ sequenceDiagram
     participant Main as run_vector_row()
     participant App as VecAppContext（app_vec）
     participant VEC as ベクトル制御（middleware）
-    participant HAL as HalVectorInverter（SimPmsm）
+    participant HAL as inverter_io → HalVectorInverter（SimVecInverter）
     loop j = 0〜99（100 µs ごと）
         Main->>App: tick(1e-4)
         App->>HAL: read_phase_currents() / read_rotor_angle_rad() / poll_hw_trip()
@@ -693,7 +741,7 @@ sequenceDiagram
         opt j = 0
             Main->>Main: printf（CSV 1 行。j = 0 のときだけ）
         end
-        Main->>HAL: sim_pmsm_step(&pmsm, 1e-4)
+        Main->>HAL: sim_vec_inverter_step(&pmsm, 1e-4)
         Note over HAL: dq 軸の電圧方程式・トルク・運動方程式
     end
 ```
@@ -821,23 +869,32 @@ embedded-inverter-blueprint-c/
 │   │                    include/app_vec.h        src/app_vec.c
 │   ├── 02_middleware/   include/control_vf.h     src/control_vf.c
 │   │                    include/control_vec.h    src/control_vec.c
+│   │                    include/inverter_io.h    src/inverter_io.c
 │   ├── 03_hal/          include/hal_inverter.h
-│   └── 04_driver/sim/   include/sim_motor.h      src/sim_motor.c
-│                        include/sim_pmsm.h       src/sim_pmsm.c
+│   │   ├── sim/            sim_inverter・sim_vec_inverter
+│   │   ├── stm32/          stm32_inverter・stm32_pwm_calc
+│   │   └── nucleo_g474re/  board
+│   └── 04_hardware/
+│       ├── sim/            sim_motor・sim_pmsm
+│       └── stm32/          include/stm32_registers.h
+├── library/             include/lib_math.h       src/lib_math.c
 ├── app_main/main.c                 # DI とシナリオ（PC 用。--control で V/f 制御とベクトル制御を選ぶ）
 ├── scenarios/                      # sim_inv --commands 用の指令ファイル
-├── firmware/                       # NUCLEO-G474RE 用の main.c・board.c・リンカスクリプト
+├── firmware/                       # NUCLEO-G474RE 用の main.c・リンカスクリプト
 ├── tests/                          # GoogleTest（テスト設計書を参照）
-├── cmake/check_layer_includes.cmake
+├── cmake/check_layer_dependencies.cmake・check_layer_includes.cmake   # 層の検査
 └── CMakeLists.txt
 ```
 
 ### 依存ルールを機械的に強制する仕組み
 
 1. `include_directories()` で全体に include パスを足すことはしない。各層の `include/` は、`target_link_libraries` でリンクしたターゲットにだけ伝わる。
-   - 例: `layer_app` で `#include "sim_motor.h"` と書くと、include パスがないためコンパイルエラーになる。
-2. ctest の `arch.no_stdlib_in_upper_layers` で、上位 3 層が `<stdbool.h>` 以外の標準ヘッダを使っていないことを検査する（SPEC-ARCH-003）。
-3. コンパイラ警告は `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror` とし、警告を 1 件も残さない。
+   - 例: `layer_app` で `#include "hal_inverter.h"` と書くと、include パスがないためコンパイルエラーになる（ctest の `arch.app_uses_hal_is_rejected`・`arch.app_calls_hal_is_rejected` が毎回確かめる）。
+2. include パスだけでは防げない依存は、ctest の `arch.layer_dependencies` が全ファイルの `#include` を調べて見つける（SPEC-ARCH-002）。
+   - 例: main は HAL の実装をリンクするので、その先の Hardware 層のヘッダも include パスに入る。`main.c` で使うと、この検査が失敗する。
+   - ミドルウェア層で HAL を使ってよいのは `inverter_io.c` だけであることも調べる。
+3. ctest の `arch.no_stdlib_in_upper_layers` で、アプリ層・ミドルウェア層・Library・HAL のインタフェースが `<stdbool.h>` 以外の標準ヘッダを使っていないことを検査する（SPEC-ARCH-003）。
+4. コンパイラ警告は `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror` とし、警告を 1 件も残さない。
 
 ## 11. パラメータ
 
@@ -855,12 +912,12 @@ embedded-inverter-blueprint-c/
 | 速度制御 `speed_kp` / `speed_ki` | 0.8 / 5.0 | A/Hz / A/(Hz·s) | 同上 |
 | q 軸電流の上限 `iq_max_a` | 10.0 | A | 同上 |
 | 電圧の上限（円制限） | 200.0 | V | 同上 |
-| 仮想 PMSM R / L / 鎖交磁束 | 0.5 / 0.005 / 0.2 | Ω / H / Wb | `main.c`（`SimPmsmConfig`） |
+| 仮想 PMSM R / L / 鎖交磁束 | 0.5 / 0.005 / 0.2 | Ω / H / Wb | `main.c`（`SimVecInverterConfig`） |
 | 仮想 PMSM 慣性 / 粘性摩擦 / 極対数 | 0.005 / 0.001 / 2 | kg·m² / N·m·s/rad / — | 同上 |
 
 ## 12. 拡張方針
 
-- **ほかのマイコンへの移植**: `layers/04_driver/stm32/` と同じように、ドライバのフォルダを追加して `HalInverter` を実装する。アプリ層・ミドルウェア層は変更しない。
+- **ほかのマイコンへの移植**: `layers/04_hardware/` にレジスタの定義、`layers/03_hal/` に `HalInverter` の実装とボードのフォルダを追加する。アプリ層・ミドルウェア層は変更しない。
 
 ## 13. 設計判断の記録
 
@@ -876,3 +933,4 @@ embedded-inverter-blueprint-c/
 | ADR-8 | ベクトル制御の角度は位置センサ（仮想 PMSM では真の角度）から読み、速度は角度の差分から求める | 制御の確かめを、角度の推定誤差と切り分けられる。HAL を変えずに、あとでセンサレスの推定器を middleware に足せる | センサレス（誘起電圧から推定）: 低速で推定できず、制御の不具合と推定の誤差の区別がつきにくい |
 | ADR-9 | ベクトル制御は 100 µs ごとに計算し、CSV は V/f 制御と同じ 10 ms ごとに 1 行出す | 電流制御の帯域（kp ÷ L = 1200 rad/s ≒ 190 Hz）の約 50 倍の頻度で計算しつつ、CSV の行数・時刻の列を V/f 制御と揃える | CSV も 100 µs ごとに出す: 行が 100 倍になり、波形を見るツールと期待値の扱いが変わる |
 | ADR-10 | 過電流は 3 周期連続で超えたときだけトリップし、判定器（`OcFilter`）をミドルウェア層に置く | 1 周期だけの計測ノイズで FAULT にならない。V/f 制御とベクトル制御の app 層が同じ判定器を使え、他層に依存しない純粋ロジックとして単体テストできる。待つのは 2 周期だけで、速い過電流はハードウェアの遮断（ADR-7）が受け持つ | 1 回で遮断する（従来）: ノイズで止まる。計測値の移動平均: 大きな過電流でも遮断が遅れ、NaN を扱いにくい |
+| ADR-11 | アプリ層は HAL を直接呼ばず、ミドルウェア層の `inverter_io` を通す。main は Hardware 層を直接使わず、HAL 層の実装を通す | 層がすぐ下の層だけを使うので、HAL の変更の影響がアプリ層に及ばない。HAL を呼ぶ場所が 1 つになり、呼び出しの順番（電流 → 角度 → 遮断の記録）を 1 か所のテストで守れる | アプリ層から HAL を直接呼ぶ（従来）: 部品は 1 つ減るが、アプリ層が 2 つ下の層を知ることになる |

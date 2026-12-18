@@ -1,0 +1,22 @@
+[package]
+name = "inv_hal_stm32"
+description = "[HAL layer] three-phase PWM inverter on embedded-hal traits implementing inv_hal::HalInverter (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Trace: SPEC-ARCH-002, SPEC-HW-001
+# inv_app と inv_middleware は、組み合わせのテストだけで使う
+[dependencies]
+inv_hal = { path = "../03_hal" }
+inv_library = { path = "../library" }
+embedded-hal = "1.0"
+libm = "0.2"
+
+[dev-dependencies]
+inv_app = { path = "../01_app" }
+inv_middleware = { path = "../02_middleware" }
+
+[lints]
+workspace = true

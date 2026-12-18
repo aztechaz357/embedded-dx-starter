@@ -1,7 +1,7 @@
 //! # inv_hal — \[HAL 層\] インバータのハードウェア抽象化
 //!
-//! 上位層（[`inv_app`](../inv_app/index.html)）はこの trait だけに依存し、具体的なドライバ
-//! （PC 用模擬モータ / 実機 PWM ドライバ等）は `app_main` で注入される（依存性逆転, DIP）。
+//! ミドルウェア層の入出力（`inv_middleware::inverter_io`）はこの trait だけに依存し、HAL 層の具体的な実装
+//! （PC 用の模擬インバータ `inv_hal_sim` / 実機 `inv_hal_stm32`）は main がつなぐ（依存性逆転, DIP）。
 //!
 //! - `#![no_std]`・外部依存ゼロ（trait 定義のみ）
 //! - C 言語版の `HalInverter`（関数ポインタ + `void *ctx`）に相当する。
@@ -27,7 +27,7 @@ pub trait HalInverter {
 
     /// 前回の呼び出しの後に、ハードウェアがゲートを遮断したかを返し、その記録を消す
     ///
-    /// 原因が続いている間は `true` を返し続ける。ハードウェアの遮断がないドライバは、常に `false` を返す。
+    /// 原因が続いている間は `true` を返し続ける。ハードウェアの遮断がない実装は、常に `false` を返す。
     ///
     /// Trace: SPEC-PROT-009
     fn poll_hw_trip(&mut self) -> bool;

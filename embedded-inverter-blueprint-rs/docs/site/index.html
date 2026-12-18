@@ -51,7 +51,7 @@
 <body>
 <main>
   <h1>embedded-inverter-blueprint-rs</h1>
-  <p class="lead">汎用インバータ模擬ソフトウェア（Rust / no_std）― C 言語版と同一仕様・同一 CSV 出力の 4 層クリーンアーキテクチャ実装</p>
+  <p class="lead">汎用インバータ模擬ソフトウェア（Rust / no_std）― C 言語版と同一仕様・同一 CSV 出力のレイヤードアーキテクチャ実装</p>
 
   <div class="actions">
     <a class="btn primary" href="docs/index.html">📘 設計書（cargo doc）を見る</a>
@@ -79,11 +79,15 @@
   <section class="card" id="architecture">
     <h2>アーキテクチャ（Cargo Workspace）</h2>
     <ul class="layers">
-      <li><code>inv_app</code>（01_app, no_std）状態遷移・制御ループ統括。<code>InverterApp&lt;H: HalInverter&gt;</code> による静的ディスパッチ DI</li>
-      <li><code>inv_middleware</code>（02_middleware, no_std）加減速ランプ・V/f 一定制御・過電流判定</li>
+      <li><code>inv_app</code>（01_app, no_std）状態遷移・制御ループ統括。<code>InverterApp&lt;P: InverterPort&gt;</code> による静的ディスパッチ DI</li>
+      <li><code>inv_middleware</code>（02_middleware, no_std）加減速ランプ・V/f 一定制御・ベクトル制御・過電流判定と、HAL を呼ぶ <code>inverter_io</code></li>
       <li><code>inv_hal</code>（03_hal, no_std）<code>trait HalInverter</code> のみ</li>
-      <li><code>inv_driver_sim</code>（04_driver_sim）RL 一次遅れ模擬モータ</li>
-      <li><code>inv_driver_stm32</code>（04_driver_stm32, no_std）実機ドライバ（<code>embedded-hal</code>。実機では未確認）</li>
+      <li><code>inv_hal_sim</code>（03_hal_sim）模擬インバータ</li>
+      <li><code>inv_hal_stm32</code>（03_hal_stm32, no_std）実機の三相 PWM（<code>embedded-hal</code>。実機では未確認）</li>
+      <li><code>inv_hal_nucleo_g474re</code>（03_hal_nucleo_g474re, no_std）評価ボードのクロック・ピン・UART・割り込み</li>
+      <li><code>inv_hardware_sim</code>（04_hardware_sim）RL 一次遅れ模擬モータ・仮想 PMSM</li>
+      <li><code>inv_hardware_stm32</code>（04_hardware_stm32, no_std）STM32G474 のレジスタへの入口</li>
+      <li><code>inv_library</code>（library, no_std）共通の数学関数と定数</li>
       <li><code>inv_command</code>（command, no_std）指令の解析</li>
       <li><code>inv_firmware</code>（firmware, no_std）NUCLEO-G474RE のファームウェア（仮想評価ボードで確認。実機では未確認）</li>
     </ul>

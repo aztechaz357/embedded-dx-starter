@@ -4,7 +4,7 @@
 [![Pages](https://github.com/aztechaz357/embedded-dx-starter/actions/workflows/pages.yml/badge.svg)](https://github.com/aztechaz357/embedded-dx-starter/actions/workflows/pages.yml)
 
 汎用インバータ模擬ソフトウェアの **Rust 版** です。
-[C 言語版（embedded-inverter-blueprint-c）](../embedded-inverter-blueprint-c/) と同じ仕様・同じ 4 層クリーンアーキテクチャで実装し、
+[C 言語版（embedded-inverter-blueprint-c）](../embedded-inverter-blueprint-c/) と同じ仕様・同じレイヤードアーキテクチャ（app → middleware → hal → hardware ＋ library）で実装し、
 **シミュレーション結果の CSV は C 言語版と 1 バイト残らず一致**します（CI の `just parity` で毎回確認しています）。
 
 - 🌐 公開サイト: **https://aztechaz357.github.io/embedded-dx-starter/rs/**
@@ -30,20 +30,20 @@ GitHub 上でも Mermaid の図がそのまま表示されます。Pages では 
 
 | 観点 | C 言語版 | Rust 版 |
 |---|---|---|
-| ビルド / パッケージ | CMake（4 つの静的ライブラリ）＋ FetchContent | Cargo Workspace（クレート 6 つ＋ bin 2 つ） |
-| 依存ルールの強制 | `target_link_libraries` の include 伝播のみ（グローバル include なし）＋ ctest のヘッダ検査 | 各クレートの `[dependencies]` だけで決まる。宣言していないクレートを `use` すると `error[E0432]` |
+| ビルド / パッケージ | CMake（層ごとのライブラリ）＋ FetchContent | Cargo Workspace（クレート 10 個＋ bin 2 つ） |
+| 依存ルールの強制 | `target_link_libraries` の include 伝播（グローバル include なし）＋ ctest の `#include` の検査 | 各クレートの `[dependencies]` だけで決まる。宣言していないクレートを `use` すると `error[E0432]`。`[dependencies]` 自体も `tests/architecture.rs` で検査する |
 | HAL の抽象化 | 関数ポインタ構造体＋ `void *ctx` | `trait HalInverter` |
-| DI | 実行時（関数ポインタ経由の間接呼び出し） | ジェネリクス `InverterApp<H: HalInverter>` による静的ディスパッチ（インライン化され、間接呼び出しなし） |
+| DI | 実行時（関数ポインタ経由の間接呼び出し） | ジェネリクス `InverterApp<P: InverterPort>`・`InverterIo<H: HalInverter>` による静的ディスパッチ（インライン化され、間接呼び出しなし） |
 | 状態 | `enum` ＋ `switch`（網羅漏れは警告止まり） | `enum InverterState` ＋ `match`（網羅漏れはコンパイルエラー） |
 | 標準ライブラリ非依存 | ctest で上位層の `<stdio.h>` などを検査 | `#![no_std]`。CI で `thumbv7em-none-eabihf`（Cortex-M4F）向けにクロスビルド |
-| メモリ安全性 | MISRA-C や静的解析で補う | `unsafe_code = "forbid"`（レジスタを操作するファームウェアだけ、理由を書いた unsafe を許す） |
+| メモリ安全性 | MISRA-C や静的解析で補う | `unsafe_code = "forbid"`（レジスタを操作するボードとファームウェアだけ、理由を書いた unsafe を許す） |
 | 単体テスト | GoogleTest（C++）＋ Fake HAL | 標準の `#[test]` ＋ `FakeHal`（呼び出し回数を記録）、`proptest` による性質ベーステスト |
 | カバレッジ | gcovr（行・関数・分岐） | cargo-llvm-cov（リージョン・関数・行、分岐は nightly）→ HTML / lcov |
 | フォーマット | clang-format | rustfmt（`cargo fmt --all -- --check`） |
 | 静的解析 | cppcheck | clippy（`-D warnings`） |
 | 設計書 | Doxygen ＋ Graphviz ＋ Mermaid | cargo doc ＋ Mermaid v11（`docs/mermaid-header.html`） |
 | 波形描画 | `scripts/plot_waveform.py`（PEP 723、`uv run`） | 同じスクリプトを共用 |
-| テスト数 / カバレッジ | 88 テスト / 行・関数・分岐 100% | 95 テスト / リージョン・関数・行・分岐 100%（どちらも app・middleware・実機ドライバ） |
+| テスト数 / カバレッジ | 147 テスト / 行・関数・分岐 100% | 153 テスト / リージョン・関数・行・分岐 100%（どちらも library・app・middleware・HAL の実装） |
 
 ## 構成
 
@@ -51,14 +51,18 @@ GitHub 上でも Mermaid の図がそのまま表示されます。Pages では 
 embedded-inverter-blueprint-rs/
 ├── Cargo.toml                 # Workspace（lint 設定を共通化）
 ├── crates/
-│   ├── 01_app/        inv_app        状態遷移・制御ループ（no_std）    → middleware, hal
-│   ├── 02_middleware/ inv_middleware V/f 制御・ランプ・過電流判定（no_std）→ なし
-│   ├── 03_hal/        inv_hal        trait HalInverter（no_std）      → なし
-│   ├── 04_driver_sim/ inv_driver_sim RL 一次遅れ模擬モータ            → hal
-│   ├── 04_driver_stm32/ inv_driver_stm32 実機ドライバ（no_std、embedded-hal）→ hal
-│   ├── command/       inv_command    指令の解析（no_std、PC と実機で共用）→ なし
-│   ├── firmware/      nucleo_g474re (bin) 評価ボードのファームウェア（no_std）→ app, driver_stm32, command
-│   └── app_main/      sim_inv (bin)  DI の組み立てとシナリオ実行     → app, driver_sim, command
+│   ├── 01_app/               inv_app               状態遷移・制御ループ（no_std）→ middleware, library
+│   ├── 02_middleware/        inv_middleware        V/f・ベクトル制御・過電流判定・inverter_io（no_std）→ hal, library
+│   ├── 03_hal/               inv_hal               trait HalInverter（no_std）→ なし
+│   ├── 03_hal_sim/           inv_hal_sim           模擬インバータ → hal, hardware_sim
+│   ├── 03_hal_stm32/         inv_hal_stm32         実機の三相 PWM（no_std、embedded-hal）→ hal, library
+│   ├── 03_hal_nucleo_g474re/ inv_hal_nucleo_g474re 評価ボード（no_std）→ hal_stm32, hardware_stm32
+│   ├── 04_hardware_sim/      inv_hardware_sim      RL 一次遅れ模擬モータ・仮想 PMSM → なし
+│   ├── 04_hardware_stm32/    inv_hardware_stm32    レジスタと CPU の周辺回路への入口（no_std）→ なし
+│   ├── library/              inv_library           共通の数学関数（no_std）→ なし
+│   ├── command/              inv_command           指令の解析（no_std、PC と実機で共用）→ なし
+│   ├── firmware/             nucleo_g474re (bin)   評価ボードのファームウェア（no_std）→ app, middleware, hal_*, command
+│   └── app_main/             sim_inv (bin)         DI の組み立てとシナリオ実行 → app, middleware, hal_sim, command
 ├── docs/
 │   ├── mermaid-header.html    # cargo doc で Mermaid を描画するヘッダ
 │   ├── metrics/waveform.png
@@ -70,14 +74,53 @@ embedded-inverter-blueprint-rs/
 
 ```mermaid
 flowchart TB
-    MAIN["app_main (sim_inv)"] --> APP["inv_app<br/>InverterApp&lt;H&gt;"]
-    MAIN --> SIM["inv_driver_sim<br/>SimMotor"]
-    APP --> VF["inv_middleware<br/>ControlVf"]
-    APP --> HAL["inv_hal<br/>trait HalInverter"]
-    SIM -. "impl" .-> HAL
-    STM["inv_driver_stm32<br/>Stm32Inverter（実機）"] -. "impl" .-> HAL
-    FW["firmware (nucleo_g474re)"] --> APP
-    FW --> STM
+    subgraph EXE["main: DI の組み立てのみ"]
+        MAIN["crates/app_main<br/>（bin: sim_inv）"]
+        FMAIN["crates/firmware<br/>（bin: nucleo_g474re、no_std）"]
+        CMD["crates/command : inv_command<br/>指令の解析"]
+    end
+    subgraph L1["crates/01_app : inv_app（no_std）"]
+        APP["InverterApp&lt;P&gt;<br/>Stop / Run / Fault"]
+        AVEC["VectorApp&lt;P&gt;<br/>ベクトル制御の制御周期（100 µs）"]
+    end
+    subgraph L2["crates/02_middleware : inv_middleware（no_std）"]
+        VF["ControlVf / OcFilter<br/>ランプ / V/f / 過電流判定"]
+        VEC["vector<br/>ベクトル制御"]
+        IO["inverter_io<br/>trait InverterPort / InverterIo&lt;H&gt;"]
+    end
+    subgraph L3["crates/03_hal*"]
+        HAL["inv_hal（no_std）<br/>trait HalInverter"]
+        SIMI["inv_hal_sim<br/>SimInverter / SimVecInverter"]
+        STM["inv_hal_stm32（no_std）<br/>Stm32Inverter"]
+        BOARD["inv_hal_nucleo_g474re（no_std）<br/>ボード"]
+    end
+    subgraph L4["crates/04_hardware*"]
+        SIM["inv_hardware_sim<br/>SimMotor / SimPmsm"]
+        REG["inv_hardware_stm32（no_std）<br/>レジスタ・CPU の周辺回路"]
+    end
+    LIB["crates/library : inv_library（no_std）<br/>数学関数と定数"]
+    APP --> VF
+    APP -->|トレイト境界| IO
+    AVEC --> VEC
+    AVEC --> VF
+    AVEC -->|トレイト境界| IO
+    IO -->|トレイト境界| HAL
+    SIMI -.->|impl| HAL
+    STM -.->|impl| HAL
+    SIMI --> SIM
+    BOARD --> STM
+    BOARD --> REG
+    MAIN --> APP
+    MAIN -->|"InverterIo::new(SimInverter)"| IO
+    MAIN --> SIMI
+    MAIN --> CMD
+    FMAIN --> APP
+    FMAIN -->|"InverterIo::new(Stm32Inverter)"| IO
+    FMAIN --> BOARD
+    FMAIN --> CMD
+    L1 --> LIB
+    L2 --> LIB
+    STM --> LIB
 ```
 
 ## 使い方
@@ -110,7 +153,7 @@ just setup-nightly   # 分岐カバレッジ（just cov-branch）を計測する
 
 ### ファームウェアと仮想評価ボード（NUCLEO-G474RE）
 
-`crates/firmware` は、制御ロジックと実機ドライバを NUCLEO-G474RE で動くファームウェアに組み立てたものです（[#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43)）。
+`crates/firmware` は、制御ロジックと HAL 層の実機の実装を NUCLEO-G474RE で動くファームウェアに組み立てたものです（[#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43)）。
 端子・UART の指令・CSV の形式は C 言語版と同じで、[仮想評価ボード](../tools/virtual-board/) で同じテストを行います。
 
 ```sh
