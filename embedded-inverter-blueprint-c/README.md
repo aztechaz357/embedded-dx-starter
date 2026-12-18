@@ -106,9 +106,9 @@ just wave       # シミュレーション波形 → docs/metrics/waveform.png
 just docs       # 設計書生成 → build-docs/html/index.html（Doxygen コメントのない関数・引数・戻り値があれば失敗）
 just fmt        # clang-format で layers/・app_main/・firmware/ を整形
 just fmt-check  # フォーマット違反の検知（違反があれば失敗）
-just lint       # cppcheck による静的解析と MISRA C:2012・SEI CERT C の検査（警告があれば失敗）
+just lint       # cppcheck による静的解析と、MISRA C:2012・SEI CERT C の検査（警告があれば失敗）
 just misra      # MISRA C:2012 の検査だけ（報告は build/misra-report.txt）
-just cert       # SEI CERT C の検査だけ（報告は build/cert-report.txt。cppcheck の CERT アドオン `cert.py` が必要。CI は cppcheck 2.13.0 のものを取得して入れる）
+just cert       # SEI CERT C の検査だけ（clang-tidy の cert-*。報告は build/cert-report.txt）
 just charts     # 進捗 4 種チャートを metrics/history.csv から再描画（オフライン）
 just charts-live  # GitHub Projects から当日分を取得して再描画（GH_TOKEN / PROJECT_URL 必須）
 just site       # GitHub Pages 用の _site/ を組み立て（cov / wave / docs の後）
@@ -285,8 +285,8 @@ GitHub Projects (v2) のステータス件数（Todo / In Progress / In Review /
 - `.clang-format`：LLVM スタイルベース、4 スペースインデント、関数ブレース改行（clang-format 18 で検証）
 - `just fmt-check` / `just lint` は違反があると非 0 で終了するため、CI やコミット前チェックにそのまま使えます
 - `just lint` は cppcheck の MISRA アドオンも実行し、[逸脱一覧](docs/design/misra-deviations.md)にない指摘が 1 件でもあれば失敗します
-- 同じく CERT アドオンで SEI CERT C も検査し、[逸脱一覧](docs/design/cert-deviations.md)にない指摘があれば失敗します
-- ツールのパスは環境変数 `CLANG_FORMAT` / `CPPCHECK` で差し替えられます
+- clang-tidy の `cert-*` チェックで SEI CERT C も検査し、[逸脱一覧](docs/design/cert-deviations.md)にない指摘があれば失敗します
+- ツールのパスは環境変数 `CLANG_FORMAT` / `CPPCHECK` / `CLANG_TIDY` で差し替えられます
 
 ## GitHub Pages への自動公開
 

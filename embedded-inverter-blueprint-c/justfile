@@ -10,6 +10,7 @@ export CMAKE_GENERATOR := env_var_or_default("CMAKE_GENERATOR", default_generato
 
 # 静的解析ツール（環境変数で実行ファイルを差し替え可）
 clang_format := env_var_or_default("CLANG_FORMAT", "clang-format")
+clang_tidy := env_var_or_default("CLANG_TIDY", "clang-tidy")
 cppcheck := env_var_or_default("CPPCHECK", "cppcheck")
 
 # 既定: レシピ一覧
@@ -59,7 +60,7 @@ fmt:
 fmt-check:
     cmake -DMODE=check -DCLANG_FORMAT={{clang_format}} -P cmake/run_clang_format.cmake
 
-# cppcheck による静的解析と MISRA C:2012・SEI CERT C の検査（警告があれば失敗）
+# cppcheck による静的解析と、MISRA C:2012（cppcheck）・SEI CERT C（clang-tidy）の検査（警告があれば失敗）
 lint: && misra cert
     {{cppcheck}} --enable=warning,style,performance,portability --error-exitcode=1 --std=c11 --inline-suppr --quiet -I layers/01_app/include -I layers/02_middleware/include -I layers/03_hal/include -I layers/04_driver/sim/include -I layers/04_driver/stm32/include layers/ app_main/
 
@@ -69,11 +70,11 @@ misra:
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
     uv run scripts/check_rules.py --standard misra --cppcheck {{cppcheck}} --cmsis build/_deps --report build/misra-report.txt
 
-# SEI CERT C の検査（docs/design/cert-deviations.md の逸脱一覧にない指摘があれば失敗。報告は build/cert-report.txt）
+# SEI CERT C の検査（clang-tidy の cert-*。docs/design/cert-deviations.md の逸脱一覧にない指摘があれば失敗。報告は build/cert-report.txt）
 #   CMSIS のマクロを解釈するため、ヘッダの取得（CMake の構成）を先に行う
 cert:
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
-    uv run scripts/check_rules.py --standard cert --cppcheck {{cppcheck}} --cmsis build/_deps --report build/cert-report.txt
+    uv run scripts/check_rules.py --standard cert --clang-tidy {{clang_tidy}} --cmsis build/_deps --report build/cert-report.txt
 
 # シミュレーション波形を docs/metrics/waveform.png に出力
 wave: build
