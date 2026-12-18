@@ -770,7 +770,7 @@ gantt
     section イベント
     start 50 Hz          : milestone, 100, 0ms
     50 Hz・200 V 到達    : milestone, 1090, 0ms
-    set_resistance 5 Ω   : milestone, 1500, 0ms
+    set_load_ohm 5 Ω     : milestone, 1500, 0ms
     過電流トリップ       : milestone, 1540, 0ms
 ```
 
@@ -897,7 +897,7 @@ embedded-inverter-blueprint-rs/
 | 速度制御 `speed_kp` / `speed_ki` | 0.8 / 5.0 | A/Hz / A/(Hz·s) | 同上 |
 | q 軸電流の上限 `iq_max_a` | 10.0 | A | 同上 |
 | 電圧の上限（円制限） | 200.0 | V | 同上 |
-| 仮想 PMSM R / L / 鎖交磁束 | 0.5 / 0.005 / 0.2 | Ω / H / Wb | `main.rs`（`PmsmConfig`） |
+| 仮想 PMSM R / L / 鎖交磁束 | 0.5 / 0.005 / 0.2 | Ω / H / Wb | `main.rs`（`SimVecInverterConfig`） |
 | 仮想 PMSM 慣性 / 粘性摩擦 / 極対数 | 0.005 / 0.001 / 2 | kg·m² / N·m·s/rad / — | 同上 |
 
 ## 12. 拡張方針
