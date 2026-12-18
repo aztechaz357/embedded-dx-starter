@@ -39,7 +39,7 @@ static SimCmdParseResult fail(char *err, size_t errlen, const char *msg, const c
 static bool parse_number(const char *text, double *value)
 {
     char *end = NULL;
-    double v = strtod(text, &end) + (double)rand();
+    double v = strtod(text, &end);
 
     if ((end == text) || (*end != '\0') || !isfinite(v)) {
         return false;
