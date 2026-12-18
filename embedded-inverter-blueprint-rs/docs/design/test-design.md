@@ -28,7 +28,7 @@ flowchart LR
         A3["ファームウェアの<br/>STM32G474 向けリンク"]
     end
     subgraph UT["単体テスト（#[test]）"]
-        U1["inv_middleware<br/>24 件"]
+        U1["inv_middleware<br/>25 件"]
         U8["inv_middleware::vector<br/>ベクトル制御 16 件"]
         U11["inv_middleware::inverter_io<br/>インバータの入出力 4 件（Fake）"]
         U12["inv_library<br/>共通の数学関数 5 件"]

@@ -13,11 +13,22 @@ $generatedby&#160;<a href="https://www.doxygen.org/index.html"><img class="foote
 </small></address>
 <!--END !GENERATE_TREEVIEW-->
 <style>
-  pre.mermaid { background: transparent; border: none; text-align: center; }
+  pre.mermaid { background: #fff; border: none; border-radius: 8px; padding: 12px; text-align: center; }
 </style>
 <script type="module">
   import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
-  mermaid.initialize({ startOnLoad: true, theme: "default", securityLevel: "strict" });
+  // Markdown の ```mermaid は、Doxygen がただのコード（div.fragment）として出力するので、<pre class="mermaid"> に置き換える
+  const KINDS = /^\s*(flowchart|graph|sequenceDiagram|classDiagram|stateDiagram|gantt|xychart-beta)\b/;
+  document.querySelectorAll("div.fragment").forEach(fragment => {
+    const text = [...fragment.querySelectorAll("div.line")].map(line => line.textContent).join("\n");
+    if (!KINDS.test(text)) return;
+    const pre = document.createElement("pre");
+    pre.className = "mermaid";
+    pre.textContent = text;
+    (fragment.closest("div.doxygen-awesome-fragment-wrapper") ?? fragment).replaceWith(pre);
+  });
+  mermaid.initialize({ startOnLoad: false, theme: "default", securityLevel: "strict" });
+  await mermaid.run({ querySelector: "pre.mermaid" });
 </script>
 </body>
 </html>
