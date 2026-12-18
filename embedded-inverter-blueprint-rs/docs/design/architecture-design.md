@@ -91,53 +91,59 @@ C 言語版と同じ構成で、層はすぐ下の層だけを使う（SPEC-ARCH
 
 ```mermaid
 flowchart TB
-    subgraph EXE["main: DI の組み立てのみ"]
-        MAIN["crates/app_main<br/>（bin: sim_inv）"]
-        FMAIN["crates/firmware<br/>（bin: nucleo_g474re、no_std）"]
-        CMD["crates/command : inv_command<br/>指令の解析"]
+    MAIN["System: main<br/>app_main・firmware"]
+    APP["アプリケーション層<br/>01_app"]
+    MW["ミドルウェア層<br/>02_middleware"]
+    HAL["HAL 層<br/>03_hal・03_hal_*"]
+    HW["Hardware 層<br/>04_hardware_*"]
+    LIB["System: Library<br/>library"]
+    MAIN --> APP
+    MAIN --> MW
+    MAIN --> HAL
+    APP --> MW
+    MW --> HAL
+    HAL --> HW
+    APP --> LIB
+    MW --> LIB
+    HAL --> LIB
+```
+
+各層の中のコンポーネントは次のとおり。main と Library への線は、上の図と同じなので省いている。図の矢印は「使う」向きで、点線は HAL のインタフェースを実装していることを表す。
+
+```mermaid
+flowchart TB
+    subgraph L1["アプリケーション層 inv_app"]
+        APP["InverterApp<br/>Stop / Run / Fault"]
+        AVEC["VectorApp<br/>ベクトル制御の制御周期"]
+        TASK["ControlTask<br/>割り込みとの共有"]
     end
-    subgraph L1["crates/01_app : inv_app（no_std）"]
-        APP["InverterApp&lt;P&gt;<br/>Stop / Run / Fault"]
-        AVEC["VectorApp&lt;P&gt;<br/>ベクトル制御の制御周期（100 µs）"]
-    end
-    subgraph L2["crates/02_middleware : inv_middleware（no_std）"]
-        VF["ControlVf / OcFilter<br/>ランプ / V/f / 過電流判定"]
+    subgraph L2["ミドルウェア層 inv_middleware"]
+        VF["ControlVf・OcFilter<br/>ランプ / V/f / 過電流判定"]
         VEC["vector<br/>ベクトル制御"]
-        IO["inverter_io<br/>trait InverterPort / InverterIo&lt;H&gt;"]
+        IO["InverterIo・VecInverterIo<br/>計測 / 電圧の指令 / 遮断"]
     end
-    subgraph L3["crates/03_hal*"]
-        HAL["inv_hal（no_std）<br/>trait HalInverter"]
-        SIMI["inv_hal_sim<br/>SimInverter / SimVecInverter"]
-        STM["inv_hal_stm32（no_std）<br/>Stm32Inverter"]
-        BOARD["inv_hal_nucleo_g474re（no_std）<br/>ボード"]
+    subgraph L3["HAL 層"]
+        HAL["inv_hal<br/>トレイト HalInverter"]
+        SIMI["inv_hal_sim<br/>模擬インバータ"]
+        STM["inv_hal_stm32<br/>実機の三相 PWM"]
+        BOARD["inv_hal_nucleo_g474re<br/>評価ボード"]
     end
-    subgraph L4["crates/04_hardware*"]
-        SIM["inv_hardware_sim<br/>SimMotor / SimPmsm"]
-        REG["inv_hardware_stm32（no_std）<br/>レジスタ・CPU の周辺回路"]
+    subgraph L4["Hardware 層"]
+        SIM["inv_hardware_sim<br/>模擬モータ"]
+        REG["inv_hardware_stm32<br/>レジスタ・CPU の周辺回路"]
     end
-    LIB["crates/library : inv_library（no_std）<br/>数学関数と定数"]
+    TASK --> APP
     APP --> VF
-    APP -->|トレイト境界| IO
+    APP --> IO
     AVEC --> VEC
     AVEC --> VF
-    AVEC -->|トレイト境界| IO
-    IO -->|トレイト境界| HAL
-    SIMI -.->|impl| HAL
-    STM -.->|impl| HAL
+    AVEC --> IO
+    IO -->|呼び出し| HAL
+    HAL -.-|実装| SIMI
+    HAL -.-|実装| STM
+    STM ---|PWM・ADC を渡す| BOARD
     SIMI --> SIM
-    BOARD --> STM
     BOARD --> REG
-    MAIN --> APP
-    MAIN -->|"InverterIo::new(SimInverter)"| IO
-    MAIN --> SIMI
-    MAIN --> CMD
-    FMAIN --> APP
-    FMAIN -->|"InverterIo::new(Stm32Inverter)"| IO
-    FMAIN --> BOARD
-    FMAIN --> CMD
-    L1 --> LIB
-    L2 --> LIB
-    STM --> LIB
 ```
 
 | クレート | `[dependencies]` | `no_std` | 責務 |

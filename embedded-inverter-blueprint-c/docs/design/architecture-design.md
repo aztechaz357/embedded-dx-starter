@@ -92,45 +92,57 @@
 
 ```mermaid
 flowchart TB
-    subgraph EXE["main（app_main・firmware）: DI の組み立てのみ"]
-        MAIN["main()"]
-    end
-    subgraph L1["01_app : layer_app"]
+    MAIN["System: main<br/>app_main・firmware"]
+    APP["アプリケーション層<br/>01_app"]
+    MW["ミドルウェア層<br/>02_middleware"]
+    HAL["HAL 層<br/>03_hal"]
+    HW["Hardware 層<br/>04_hardware"]
+    LIB["System: Library<br/>library"]
+    MAIN --> APP
+    MAIN --> MW
+    MAIN --> HAL
+    APP --> MW
+    MW --> HAL
+    HAL --> HW
+    APP --> LIB
+    MW --> LIB
+    HAL --> LIB
+```
+
+各層の中のコンポーネントは次のとおり。main と Library への線は、上の図と同じなので省いている。図の矢印は「使う」向きで、点線は HAL のインタフェースを実装していることを表す。
+
+```mermaid
+flowchart TB
+    subgraph L1["アプリケーション層 01_app"]
         APP["app_state<br/>STOP / RUN / FAULT"]
         AVEC["app_vec<br/>ベクトル制御の制御周期"]
+        TASK["control_task<br/>割り込みとの共有"]
     end
-    subgraph L2["02_middleware : layer_middleware"]
+    subgraph L2["ミドルウェア層 02_middleware"]
         VF["control_vf<br/>ランプ / V/f / 過電流判定"]
         VEC["control_vec<br/>ベクトル制御"]
         IO["inverter_io<br/>計測 / 電圧の指令 / 遮断"]
     end
-    subgraph L3["03_hal"]
-        HAL["hal_inverter（layer_hal）<br/>HalInverter: 関数ポインタ + ctx"]
-        SIMI["sim_inverter・sim_vec_inverter<br/>（layer_hal_sim）"]
-        STM["stm32_inverter（layer_hal_stm32）<br/>board（layer_hal_board）"]
+    subgraph L3["HAL 層 03_hal"]
+        HAL["hal_inverter<br/>インタフェース"]
+        SIMI["sim_inverter・sim_vec_inverter<br/>模擬インバータ"]
+        STM["stm32_inverter・board<br/>実機 STM32G4"]
     end
-    subgraph L4["04_hardware"]
+    subgraph L4["Hardware 層 04_hardware"]
         SIM["sim_motor・sim_pmsm<br/>模擬モータ"]
         REG["stm32_registers<br/>TIM1・ADC などのレジスタ"]
     end
-    LIB["library : layer_library<br/>lib_math（正弦・平方根・定数）"]
+    TASK --> APP
     APP --> VF
     APP --> IO
     AVEC --> VEC
     AVEC --> VF
     AVEC --> IO
-    IO -->|抽象に依存| HAL
-    SIMI -.->|実装| HAL
-    STM -.->|実装| HAL
+    IO -->|呼び出し| HAL
+    HAL -.-|実装| SIMI
+    HAL -.-|実装| STM
     SIMI --> SIM
     STM --> REG
-    MAIN --> APP
-    MAIN -->|HAL の実装をつなぐ| IO
-    MAIN --> SIMI
-    MAIN --> STM
-    L1 --> LIB
-    L2 --> LIB
-    L3 --> LIB
 ```
 
 | 層 | CMake ターゲット | 参照できる層 | 責務 |
