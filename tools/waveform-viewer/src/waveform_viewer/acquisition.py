@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from waveform_viewer import commands
 from waveform_viewer.buffer import SampleBuffer
+from waveform_viewer.captures import CaptureStore
 from waveform_viewer.parameters import ParameterStore
 from waveform_viewer.samples import CSV_HEADER, VECTOR_CSV_HEADER, parse_line
 from waveform_viewer.sources import Source
@@ -21,7 +22,7 @@ from waveform_viewer.variables import VariableStore
 class AcquisitionStats:
     """取得の件数（画面の状態表示用）."""
 
-    received: int  #: 受信した行の数（ヘッダ行と、設定値・変数の返事を除く）
+    received: int  #: 受信した行の数（ヘッダ行と、設定値・変数・1 ms ごとの記録の返事を除く）
     accepted: int  #: サンプルに変換できた数
     rejected: int  #: 形式の違う行・途中で切れた行として捨てた数
     dropped: int  #: バッファが一杯で捨てた古いサンプルの数
@@ -43,6 +44,7 @@ class Acquisition:
         self.buffer = buffer
         self.parameters = ParameterStore()  #: 接続先の設定値と、変更の結果
         self.variables = VariableStore()  #: 接続先の変数と、選んだ変数の波形
+        self.captures = CaptureStore()  #: 接続先がためた、1 ms ごとの記録
         self.error: BaseException | None = None  #: 取得中に起きた例外（なければ None）
         self._received = 0
         self._accepted = 0
@@ -107,8 +109,10 @@ class Acquisition:
             self.send(commands.variables())
 
     def _feed_reply(self, line: str) -> bool:
-        """設定値か変数の返事なら読む（波形の行なら False）."""
-        return line[:1] in ("#", "@") and (self.parameters.feed(line) or self.variables.feed(line))
+        """設定値・変数・1 ms ごとの記録の返事なら読む（波形の行なら False）."""
+        return line[:1] in ("#", "@", "^") and (
+            self.parameters.feed(line) or self.variables.feed(line) or self.captures.feed(line)
+        )
 
     def stop(self, timeout: float = 2.0) -> None:
         """取得元を止め、スレッドが終わるのを待つ.

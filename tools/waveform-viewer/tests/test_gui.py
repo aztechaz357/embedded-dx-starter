@@ -1,4 +1,4 @@
-"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07〜10、操作パネル・設定値の表・変数の一覧 UT-PNL-01〜08）. 画面を出さない Qt（offscreen）で動かす."""
+"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07〜11、操作パネル・設定値の表・変数の一覧・1 ms ごとの記録 UT-PNL-01〜09）. 画面を出さない Qt（offscreen）で動かす."""
 
 from __future__ import annotations
 
@@ -600,3 +600,131 @@ def test_selected_variables_are_drawn_by_unit(app, tmp_path):
     win.refresh()
     assert curves.extra == {} and curves.curves == {}
     assert len(win.plots[0].listDataItems()) == 1 and win.plots[0].legend is None
+
+
+def window_with_capture(**kw) -> tuple[WaveformWindow, RecordingSource]:
+    """1 ms ごとの記録ができる接続先につないだ画面を作る."""
+    src = RecordingSource(simulation=False, **kw)
+    buf = SampleBuffer()
+    fill(buf, running(11))
+    win = WaveformWindow(DisplayController(buf), Acquisition(src, buf))
+    for line in ("# var a A", "# end vars"):
+        win.acquisition.variables.feed(line)
+    return win, src
+
+
+# UT-PNL-09 1 ms ごとの記録を始め、今の前後を送らせる
+#
+# - **目的**: 対応している接続先でだけ操作が出て、押したとおりの指令を送り、送れないときは元に戻ることを確認する。
+# - **技法**: 状態遷移テスト（対応なし → 対応あり → 記録中 → やめる）、異常系
+# - **手順**:
+#   1. 対応を知らせない接続先で再描画し、"# capture 1" を受け取って再描画する
+#   2. 「1 ms の記録」にチェックを付け、受け付けた返事を受け取って、「今を記録」を押す
+#   3. 記録の途中の行を受け取る
+#   4. チェックを外す
+#   5. 別の接続先に替える
+#   6. 送ると失敗する接続先で、チェックを付ける
+# - **期待値**:
+#   - 手順 1: 始めは隠れていて、対応が分かると出る。前の設定が残らないように "capture off" を 1 回だけ送る
+#   - 手順 2: "capture on"、"capture now" を送る。「今を記録」は、受け付けられるまで押せない
+#   - 手順 3: 「受信中 1 / 2 行」と出る
+#   - 手順 4: "capture off" を送る
+#   - 手順 5: 隠れて、チェックが外れる
+#   - 手順 6: チェックが元に戻る
+# - **Verifies**: SPEC-TOOL-023
+def test_capture_panel_sends_commands(app):
+    win, src = window_with_capture()
+    panel, store = win.variable_panel.capture, win.acquisition.captures
+    win.refresh()
+    assert panel.isHidden() and "capture off" not in src.sent
+    store.feed("# capture 1")
+    win.refresh()
+    win.refresh()
+    assert not panel.isHidden() and src.sent.count("capture off") == 1
+    assert not panel.now_button.isEnabled() and not panel.save_button.isEnabled()
+
+    panel.check.click()
+    assert src.sent[-1] == "capture on"
+    win.refresh()
+    assert not panel.now_button.isEnabled()
+    store.feed("# ok capture on")
+    win.refresh()
+    panel.now_button.click()
+    assert src.sent[-1] == "capture now"
+
+    store.feed("# capture now 0.050 2")
+    store.feed("^0.049,1.00,0")
+    win.refresh()
+    assert panel.message.text() == "受信中 1 / 2 行"
+    panel.check.click()
+    assert src.sent[-1] == "capture off"
+
+    panel.check.setChecked(True)
+    win.variable_panel.set_acquisition(Acquisition(RecordingSource(False), SampleBuffer()))
+    assert not panel.check.isChecked()
+    panel.update_state()
+    assert panel.isHidden()
+
+    win, _ = window_with_capture(fail=True)
+    win.variable_panel.capture.check.click()
+    assert not win.variable_panel.capture.check.isChecked()
+
+
+# UT-GUI-11 1 ms ごとの記録を、電流のグラフに重ね、判定の回数をグラフに足す
+#
+# - **目的**: 届いた記録が描かれ、保存でき、別の接続先に替えると消えることを確認する。
+# - **技法**: 画面のスモークテスト、状態遷移テスト（なし → あり → 新しい記録 → なし）
+# - **手順**:
+#   1. 記録がないときに保存する
+#   2. 3 行の記録を受け取り、設定値を変えた返事も受け取って、再描画する
+#   3. CSV で保存する
+#   4. 2 行の新しい記録を受け取る
+#   5. 記録の CSV を読み込む
+# - **期待値**:
+#   - 手順 1: 0 行で、ファイルはできない
+#   - 手順 2: 電流のグラフの線は 3 点。回数のグラフが 1 つ増え、変更の縦線は 4 段すべてに出る
+#   - 手順 3: 見出しと 3 行
+#   - 手順 4: グラフは増えず、線は 2 点になる
+#   - 手順 5: 回数のグラフがなくなり、線は 0 点
+# - **Verifies**: SPEC-TOOL-023 SPEC-TOOL-024
+def test_capture_is_drawn_and_saved(app, tmp_path):
+    win, _ = window_with_capture()
+    store, curves = win.acquisition.captures, win.capture_curves
+    path = tmp_path / "c.csv"
+    assert win.save_capture(path) == 0 and not path.exists()
+
+    for line in ("# capture 1", "# capture fault 0.051 3", "^0.049,-15.50,3", "^0.050,16.00,4"):
+        store.feed(line)
+    store.feed("^0.051,16.25,0")
+    store.feed("# end capture")
+    win.acquisition.parameters.feed("# ok set accel_rate_hz_s 100 0.05")
+    win.refresh()
+    assert list(curves.current_curve.getData()[1]) == [-15.5, 16.0, 16.25]
+    assert list(curves.count_curve.getData()[1]) == [3, 4, 0]
+    assert curves.count_plot.getViewBox().linkedView(0) is win.plots[0].getViewBox()
+    assert win.change_marks.count == 4
+    assert win.variable_panel.capture.message.text() == "FAULT: 0.051 s（3 行）"
+    assert win.variable_panel.capture.save_button.isEnabled()
+    assert win.save_capture(path) == 3
+    assert path.read_text(encoding="utf-8").splitlines() == [
+        "time_s,current_a,oc_count",
+        "0.049,-15.500,3",
+        "0.050,16.000,4",
+        "0.051,16.250,0",
+    ]
+
+    plot = curves.count_plot
+    for line in ("# capture now 0.060 2", "^0.060,1.00,0", "^0.061,2.00,0", "# end capture"):
+        store.feed(line)
+    win.refresh()
+    assert curves.count_plot is plot and list(curves.current_curve.getData()[1]) == [1.0, 2.0]
+
+    recording = tmp_path / "w.csv"
+    win.save_csv(recording)
+    win.open_recording(recording, 0.0)
+    try:
+        assert curves.count_plot is None
+        data = curves.current_curve.getData()[1]
+        assert data is None or len(data) == 0
+    finally:
+        win.acquisition.stop()

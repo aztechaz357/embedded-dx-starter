@@ -64,6 +64,7 @@
 | REQ-TOOL-06 | 波形を見ながら、動作中の設定値を調整できること | SPEC-TOOL-015, SPEC-TOOL-016, SPEC-TOOL-017 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-07 | 見たい変数を画面で選んで、波形に出せること | SPEC-TOOL-018, SPEC-TOOL-019, SPEC-TOOL-020, SPEC-TOOL-021 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-08 | 評価ボードにつないだときも、シミュレータと同じ操作で変数を選び、設定値を変えられること | SPEC-TOOL-022 | ✅ 実装済 0.9.0 |
+| REQ-TOOL-09 | 過電流で止まる直前の様子を、1 ms の細かさで見られること | SPEC-TOOL-023, SPEC-TOOL-024 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-04 | 観測した波形を残し、後から見直せること | SPEC-TOOL-011, SPEC-TOOL-012 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-05 | 開発者が手元ですぐに使え、品質を保ったまま改良できること | SPEC-TOOL-013, SPEC-TOOL-014 | ✅ 実装済 0.5.0 |
 | REQ-HW-01 | PC で確かめた制御ロジックで、三相モータを駆動できること | SPEC-HW-001, SPEC-HW-002, SPEC-HW-003, SPEC-HW-004, SPEC-HW-005, SPEC-HW-012 | ✅ 実装済 0.6.0 |

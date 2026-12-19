@@ -1,4 +1,4 @@
-"""波形表示の画面（pyqtgraph + Qt）: 周波数・電圧・電流の 3 段グラフと状態の帯（SPEC-TOOL-001〜005）、操作パネル（SPEC-TOOL-009〜010）、記録と再生（SPEC-TOOL-011〜012）、設定値の表（SPEC-TOOL-015〜017）、変数の選択（SPEC-TOOL-018〜021）.
+"""波形表示の画面（pyqtgraph + Qt）: 周波数・電圧・電流の 3 段グラフと状態の帯（SPEC-TOOL-001〜005）、操作パネル（SPEC-TOOL-009〜010）、記録と再生（SPEC-TOOL-011〜012）、設定値の表（SPEC-TOOL-015〜017）、変数の選択（SPEC-TOOL-018〜021）、1 ms ごとの記録（SPEC-TOOL-023〜024）.
 
 表示の判断はすべて :class:`waveform_viewer.display.DisplayController` が行い、この画面はその結果を描くだけにする。
 """
@@ -14,6 +14,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 from waveform_viewer import commands
 from waveform_viewer.acquisition import Acquisition
 from waveform_viewer.buffer import SampleBuffer
+from waveform_viewer.captures import Capture, save_capture
 from waveform_viewer.display import (
     MAX_WINDOW_S,
     MIN_WINDOW_S,
@@ -62,6 +63,18 @@ TRACE_COLORS = (
     (170, 220, 90),
     (255, 170, 120),
 )
+#: 1 ms ごとの記録の線の色
+CAPTURE_COLOR = (255, 255, 255)
+#: 1 ms ごとの記録の線の書き方（拡大すると 1 ms ごとの点が見えるように、印を付ける）
+CAPTURE_STYLE = {
+    "pen": CAPTURE_COLOR,
+    "symbol": "o",
+    "symbolSize": 4,
+    "symbolPen": None,
+    "symbolBrush": CAPTURE_COLOR,
+}
+#: 1 ms ごとの記録の、判定の回数のグラフを置く行（選んだ変数のグラフより下にする）
+CAPTURE_ROW = 20
 #: ファイルの選択画面で使う絞り込み
 CSV_FILTER = "CSV (*.csv);;すべてのファイル (*)"
 PNG_FILTER = "PNG (*.png)"
@@ -360,6 +373,130 @@ class ParameterPanel(QtWidgets.QScrollArea):
                     w.setEnabled(can and (state == "STOP" or not p.stop_only))
 
 
+# @trace SPEC-TOOL-023 SPEC-TOOL-024
+class CapturePanel(QtWidgets.QWidget):
+    """1 ms ごとの記録の操作: 始める・今を記録・CSV 保存. 記録ができない接続先では隠れる."""
+
+    def __init__(self, acquisition: Acquisition | None) -> None:
+        """ボタンを並べる.
+
+        Args:
+            acquisition: 指令を送る取得スレッド（None なら隠したままにする）
+
+        """
+        super().__init__()
+        self.acquisition = acquisition
+        self._synced = False
+        column = QtWidgets.QVBoxLayout(self)
+        column.setContentsMargins(0, 12, 0, 0)
+        self.check = QtWidgets.QCheckBox("1 ms の記録")
+        self.check.setToolTip("FAULT になると、その前 400 ms と後 100 ms の電流が自動で届く")
+        self.check.clicked.connect(self._switch)
+        column.addWidget(self.check)
+        self.now_button = QtWidgets.QPushButton("今を記録")
+        self.now_button.setToolTip("押した時刻の前 400 ms と後 100 ms の電流を送らせる")
+        self.now_button.clicked.connect(lambda: self._send("now"))
+        column.addWidget(self.now_button)
+        self.save_button = QtWidgets.QPushButton("記録を CSV 保存")
+        self.save_button.setToolTip("届いた 1 ms ごとの記録をすべて保存する")
+        column.addWidget(self.save_button)
+        self.message = QtWidgets.QLabel()  #: 受信の進み具合か、断られた理由
+        self.message.setWordWrap(True)
+        column.addWidget(self.message)
+        self.setVisible(False)
+
+    def set_acquisition(self, acquisition: Acquisition) -> None:
+        """接続先を替え、始めていない状態に戻す.
+
+        Args:
+            acquisition: 新しい取得スレッド
+
+        """
+        self.acquisition = acquisition
+        self._synced = False
+        self.check.setChecked(False)
+
+    def _switch(self, checked: bool) -> None:
+        """記録を始めるか、やめる. 送れなければチェックを戻す."""
+        if not self._send("on" if checked else "off"):
+            self.check.setChecked(not checked)
+
+    def _send(self, word: str) -> bool:
+        """指令を送る. 送れたかを返す."""
+        assert self.acquisition is not None
+        try:
+            self.acquisition.send(commands.capture(word))
+        except ConnectionError:
+            return False
+        return True
+
+    def update_state(self) -> None:
+        """操作できるかと、受信の進み具合を最新にする（再描画のたびに呼ぶ）."""
+        if self.acquisition is None:
+            return
+        store = self.acquisition.captures
+        can = self.acquisition.source.can_send
+        if store.supported and not self._synced:
+            # ボードに、前につないだときの設定が残っていることがある
+            self._synced = self._send("on" if self.check.isChecked() else "off")
+        self.check.setEnabled(can)
+        self.now_button.setEnabled(can and store.enabled)
+        self.save_button.setEnabled(store.latest is not None)
+        self.message.setText(store.message)
+        self.setVisible(store.supported)
+
+
+# @trace SPEC-TOOL-023
+class CaptureCurves:
+    """1 ms ごとの記録の線. 電流は電流のグラフに重ね、過電流の判定が続いた回数は下にグラフを足す."""
+
+    def __init__(self, graphics: pg.GraphicsLayoutWidget, plots: list[pg.PlotItem]) -> None:
+        """描く先を決める.
+
+        Args:
+            graphics: グラフを並べる部品
+            plots: いつも出ている 3 段のグラフ（PLOTS の順）
+
+        """
+        self._graphics = graphics
+        self._first = plots[0]
+        self._shown: Capture | None = None
+        self.count_plot: pg.PlotItem | None = None  #: 回数のグラフ（記録があるときだけ）
+        self.count_curve: pg.PlotDataItem | None = None  #: 回数の線
+        self.current_curve = plots[-1].plot(**CAPTURE_STYLE)  #: 電流の線
+
+    def show(self, capture: Capture | None) -> bool:
+        """記録を描く（変わっていなければ何もしない）.
+
+        Args:
+            capture: 記録（None なら消す）
+
+        Returns:
+            グラフを足したか、消したか
+
+        """
+        if capture is self._shown:
+            return False
+        changed = (capture is None) != (self._shown is None)
+        self._shown = capture
+        if capture is None:
+            self.current_curve.setData([], [])
+            self._graphics.removeItem(self.count_plot)
+            self.count_plot = self.count_curve = None
+            return True
+        if self.count_plot is None:
+            self.count_plot = self._graphics.addPlot(row=CAPTURE_ROW, col=0)
+            self.count_plot.setLabel("left", "判定の回数")
+            self.count_plot.getAxis("left").setWidth(AXIS_WIDTH)
+            self.count_plot.showGrid(x=True, y=True, alpha=0.3)
+            self.count_plot.setXLink(self._first)
+            self.count_curve = self.count_plot.plot(**CAPTURE_STYLE)
+        self.current_curve.setData(capture.time_s, capture.current_a)
+        assert self.count_curve is not None
+        self.count_curve.setData(capture.time_s, capture.oc_count)
+        return changed
+
+
 # @trace SPEC-TOOL-018 SPEC-TOOL-021
 class VariablePanel(QtWidgets.QScrollArea):
     """変数の一覧: チェックした変数を接続先に伝える. 対応していない接続先では隠れる.
@@ -396,6 +533,8 @@ class VariablePanel(QtWidgets.QScrollArea):
         self.message = QtWidgets.QLabel()
         self.message.setWordWrap(True)
         outer.addWidget(self.message)
+        self.capture = CapturePanel(acquisition)  #: 1 ms ごとの記録の操作
+        outer.addWidget(self.capture)
         outer.addStretch(1)
         self.setWidget(body)
         self.setVisible(False)
@@ -409,6 +548,7 @@ class VariablePanel(QtWidgets.QScrollArea):
         """
         self.acquisition = acquisition
         self._requested = False
+        self.capture.set_acquisition(acquisition)
         self.message.setText("")
         self._build(())
 
@@ -491,6 +631,7 @@ class VariablePanel(QtWidgets.QScrollArea):
                 full = len(chosen) >= store.limit and not check.isChecked()
                 check.setEnabled(source.can_send and not full)
         self.save_button.setEnabled(bool(store.selected))
+        self.capture.update_state()
 
 
 # @trace SPEC-TOOL-019
@@ -670,6 +811,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
         split = QtWidgets.QSplitter()
         self.variable_panel = VariablePanel(acquisition)
         self.variable_panel.save_button.clicked.connect(self._ask_save_variables)
+        self.variable_panel.capture.save_button.clicked.connect(self._ask_save_capture)
         split.addWidget(self.variable_panel)
         split.addWidget(self.graphics)
         split.addWidget(self.parameter_panel)
@@ -702,6 +844,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
         self._show_oc_threshold(OC_THRESHOLD_A)
         self.change_marks = ChangeMarks(self.plots)
         self.trace_curves = TraceCurves(self.graphics, self.plots)
+        self.capture_curves = CaptureCurves(self.graphics, self.plots)
         self.trigger_lines: list[pg.InfiniteLine] = []  #: トリガ時刻の縦線（3 段それぞれ）
         for plot in self.plots:
             line = pg.InfiniteLine(angle=90, pen=pg.mkPen((230, 50, 50), width=2))
@@ -753,9 +896,16 @@ class WaveformWindow(QtWidgets.QMainWindow):
         known = {v.name: v for v in store.variables}
         traces = self._visible_traces()
         shown = tuple(known[n] for n in traces.names if n in known)
-        if self.trace_curves.arrange(shown, tuple(known)):
-            self.change_marks.set_plots([*self.plots, *self.trace_curves.extra.values()])
+        arranged = self.trace_curves.arrange(shown, tuple(known))
+        captured = self.capture_curves.show(self.acquisition.captures.latest)
+        if arranged or captured:
+            self.change_marks.set_plots([*self.plots, *self._extra_plots()])
         self.trace_curves.show(traces)
+
+    def _extra_plots(self) -> list[pg.PlotItem]:
+        """3 段のグラフの下に足したグラフ."""
+        count = self.capture_curves.count_plot
+        return [*self.trace_curves.extra.values(), *([count] if count is not None else [])]
 
     def _update_title(self) -> None:
         """ウィンドウの題名に接続先を出す."""
@@ -862,6 +1012,24 @@ class WaveformWindow(QtWidgets.QMainWindow):
         self.record_message.setText(f"保存: {Path(path).name}（{count} 件）")
         return count
 
+    # @trace SPEC-TOOL-024
+    def save_capture(self, path: str | Path) -> int:
+        """届いた 1 ms ごとの記録を CSV で保存する（今の CSV とは別のファイル）.
+
+        Args:
+            path: 保存先
+
+        Returns:
+            保存した行の数（記録がなければ 0 で、ファイルは作らない）
+
+        """
+        capture = self.acquisition.captures.latest if self.acquisition is not None else None
+        if capture is None:
+            return 0
+        count = save_capture(capture, path)
+        self.record_message.setText(f"保存: {Path(path).name}（{count} 件）")
+        return count
+
     def _visible_traces(self) -> Traces:
         """表示中の波形と同じ時刻の範囲の、選んだ変数の波形."""
         assert self.acquisition is not None
@@ -933,6 +1101,14 @@ class WaveformWindow(QtWidgets.QMainWindow):
         if path:
             self.save_variables(path)
 
+    def _ask_save_capture(self) -> None:
+        """保存先を選ばせて、1 ms ごとの記録を CSV で保存する."""
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "1 ms ごとの記録を CSV で保存", "capture.csv", CSV_FILTER
+        )
+        if path:
+            self.save_capture(path)
+
     def _ask_save_png(self) -> None:
         """保存先を選ばせて PNG を保存する."""
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
@@ -1002,7 +1178,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
             self.mode_label.setText("トリガ: FAULT を検出、後ろの波形を待っています")
         else:
             self.mode_label.setText(text[mode])
-        for plot in (*self.plots, *self.trace_curves.extra.values()):
+        for plot in (*self.plots, *self._extra_plots()):
             plot.setMouseEnabled(x=not live, y=not live)
 
     def _show_status(self) -> None:
