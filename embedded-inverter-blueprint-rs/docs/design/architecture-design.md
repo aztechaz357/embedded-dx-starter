@@ -63,6 +63,7 @@
 | REQ-TOOL-03 | ツールの画面から運転を操作できること | SPEC-TOOL-009, SPEC-TOOL-010 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-06 | 波形を見ながら、動作中の設定値を調整できること | SPEC-TOOL-015, SPEC-TOOL-016, SPEC-TOOL-017 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-07 | 見たい変数を画面で選んで、波形に出せること | SPEC-TOOL-018, SPEC-TOOL-019, SPEC-TOOL-020, SPEC-TOOL-021 | ✅ 実装済 0.9.0 |
+| REQ-TOOL-08 | 評価ボードにつないだときも、シミュレータと同じ操作で変数を選び、設定値を変えられること | SPEC-TOOL-022 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-04 | 観測した波形を残し、後から見直せること | SPEC-TOOL-011, SPEC-TOOL-012 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-05 | 開発者が手元ですぐに使え、品質を保ったまま改良できること | SPEC-TOOL-013, SPEC-TOOL-014 | ✅ 実装済 0.5.0 |
 | REQ-HW-01 | PC で確かめた制御ロジックで、三相モータを駆動できること | SPEC-HW-001, SPEC-HW-002, SPEC-HW-003, SPEC-HW-004, SPEC-HW-005, SPEC-HW-012 | ✅ 実装済 0.6.0 |
@@ -77,6 +78,7 @@
 | REQ-FW-01 | 評価ボードで、運転・停止・保護の動作を確かめられること | SPEC-FW-001, SPEC-FW-002, SPEC-FW-003, SPEC-FW-004, SPEC-FW-007 | ✅ 実装済 0.8.0 |
 | REQ-FW-02 | 実機とモータがなくても、ファームウェアの動作を確かめられること | SPEC-FW-005, SPEC-FW-006 | ✅ 実装済 0.8.0 |
 | REQ-FW-03 | リアルタイム OS を使うファームウェアで、過電流を 10 ms より早く見つけて止められること | SPEC-FW-008, SPEC-FW-009, SPEC-FW-010, SPEC-FW-011 | ✅ 実装済 0.9.0 |
+| REQ-FW-04 | 仮想評価ボードで、波形を見ながら設定値を調整できること | SPEC-FW-012, SPEC-FW-013, SPEC-FW-014, SPEC-FW-015 | ✅ 実装済 0.9.0 |
 
 要求・理由・説明・仕様の全文は [要求仕様書（USDM）](../../../spec/generated/requirements-spec.md)、仕様ごとの実装・検証の対応は [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` から自動生成している。
 <!-- usdm:requirements:end -->

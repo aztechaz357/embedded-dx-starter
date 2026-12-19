@@ -129,6 +129,32 @@ def test_rows_are_not_counted_as_samples():
     acq.request_variables()  # 送れない取得元では何もしない
 
 
+# UT-VAR-06 同時に選べる数は、接続先が返した数にする
+#
+# - **目的**: 通信の遅い接続先（評価ボード）で、送れる量を超えて選ばないことを確認する。
+# - **技法**: 同値分割（数を返す・返さない・壊れた行・ツールの上限を超える）
+# - **手順**:
+#   1. "# max 4" のある一覧、ない一覧、"# max 99" のある一覧の順に読ませる
+#   2. 一覧の途中で limit を調べる。数でない行も読ませる
+# - **期待値**:
+#   - 手順 1: 4、8、8（ツールが保持できる数）
+#   - 手順 2: 一覧の最後の行まで、前の値のまま。数でない行は False
+# - **Verifies**: SPEC-TOOL-022
+def test_limit_comes_from_peer():
+    store = VariableStore()
+    assert store.limit == 8
+    assert store.feed("# var freq_hz Hz") and store.feed("# max 4")
+    assert store.limit == 8
+    store.feed("# end vars")
+    assert store.limit == 4
+    assert not store.feed("# max many")
+    store.feed("# end vars")
+    assert store.limit == 8
+    store.feed("# max 99")
+    store.feed("# end vars")
+    assert store.limit == 8
+
+
 # UT-VAR-05 選べる間隔と、1 ms ごとの行
 #
 # - **目的**: 接続先が選べる間隔を返したときだけ選べ、1 ms ごとの時刻が保存した CSV でも区別できることを確認する。

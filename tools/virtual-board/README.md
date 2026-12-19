@@ -11,11 +11,13 @@
 (cd ../../embedded-inverter-blueprint-c && just stm32)   # C 版のファームウェアをビルド
 (cd ../../embedded-inverter-blueprint-rs && just stm32)  # Rust 版のファームウェアをビルド
 just install   # Renode 1.17.1 を ~/.local/opt に入れる（約 70 MB。RENODE_HOME で場所を変えられる）
-just test      # C 版の自動テスト 15 件（約 45 秒）。結果は build/report.html、UART の記録は build/VB-*.csv
-just test-rs   # Rust 版の自動テスト（同じ 15 件）。結果は build-rs/ に出る
+just test      # C 版の自動テスト 16 件（約 50 秒）。結果は build/report.html、UART の記録は build/VB-*.csv
+just test-tune # 設定値を動作中に変えられる、調整用のファームウェアの自動テスト（20 件。結果は build-tune/ と build-tune-control/）
+just test-rs   # Rust 版の自動テスト（同じ 16 件）。結果は build-rs/ に出る
 just test-integration      # 波形表示ツールと C 版のファームウェアをつなぐシステム統合テスト（2 件）
+just test-integration-tune # 波形表示ツールから、調整用のファームウェアの設定値を変えるテスト（1 件）
 just test-integration-rs   # 同じテストを Rust 版のファームウェアで行う
-just test-asp3 # リアルタイム OS（ASP3）を使う C 版の自動テスト。同じ 15 件とタスクの 10 件（先に C 版のフォルダで just asp3。結果は build-asp3/ と build-asp3-tasks/）
+just test-asp3 # リアルタイム OS（ASP3）を使う C 版の自動テスト。同じ 16 件とタスクの 10 件（先に C 版のフォルダで just asp3。結果は build-asp3/ と build-asp3-tasks/）
 just run       # C 版を実時間で動かす（Rust 版は just run-rs）
 ```
 
@@ -28,7 +30,18 @@ cd tools/waveform-viewer
 uv run waveform-viewer --serial socket://localhost:3456
 ```
 
-モータの条件は、`just run` の画面（Renode のモニタ）で変えます。`quit` で終わります。
+### 波形を見ながら設定値を変える
+
+`just run` の代わりに `just run-tune` で、調整用のファームウェア（C 版）を動かします。波形表示ツールを同じようにつなぐと、左に変数の一覧（4 個まで選べます）、右に設定値の表が出ます。
+
+- 変えられる値: V/f 比・加減速レート・電圧の上限・過電流しきい値・過電流の判定回数
+- 過電流しきい値・判定回数・電圧の上限は、STOP のときだけ、起動したときの値より小さくできます
+- 変えた値は保存されません。起動し直すと標準の値に戻ります
+- 調整用のファームウェアは、仮想評価ボードだけで使います。**実機には書き込まないでください**
+
+### モータの条件を変える
+
+モータの条件は、`just run`・`just run-tune` の画面（Renode のモニタ）で変えます。`quit` で終わります。
 
 | 入力 | 意味 |
 |---|---|

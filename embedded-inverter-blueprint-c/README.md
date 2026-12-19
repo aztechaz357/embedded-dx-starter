@@ -152,6 +152,8 @@ just stm32                                        # build-stm32/bin/nucleo_g474r
 cd ../tools/virtual-board && just install && just test   # 仮想評価ボードで自動テスト（Linux / WSL2）
 ```
 
+`just stm32` は、設定値を動作中に変えられる**調整用のファームウェア** `nucleo_g474re_tune.elf` も作ります。仮想評価ボードだけで使い、**実機には書き込まないでください**。実機用の `nucleo_g474re.elf` は、設定値を変える指令を断ります。使い方は[仮想評価ボードの README](../tools/virtual-board/README.md) にあります。
+
 UART（115200 bps）の入出力は実時間モードと同じ形式で、`run <Hz>` / `stop` / `reset` のほかに、制御周期のジッタを出す `timing` と、計測をやり直す `timing reset` があります。
 **実機では未確認**です。実機で確かめる手順は [テスト設計書](docs/design/test-design.md) の 10 章にあります。
 

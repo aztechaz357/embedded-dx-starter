@@ -33,7 +33,7 @@ uv run waveform-viewer --sim ../../embedded-inverter-blueprint-c/build/bin/sim_i
 
 # 実機（UART）
 uv run waveform-viewer --serial COM3 --baud 115200
-# 仮想評価ボード（tools/virtual-board の just run）
+# 仮想評価ボード（tools/virtual-board の just run。設定値も変えるなら just run-tune）
 uv run waveform-viewer --serial socket://localhost:3456
 
 # UDP（既定ポート 50000）
@@ -116,7 +116,15 @@ uv run waveform-viewer --file result.csv --speed 0
 - 変えた時刻に青い縦線が引かれ、1 段目に名前と変更前後の値が出ます。
 - 範囲の外の値や、接続先が断った値は、赤い文字で理由が出ます。値は変わりません。
 - 過電流しきい値・判定回数・電圧の上限・q 軸電流の上限は、STOP のときだけ、起動したときの値より安全な側にだけ変えられます。
-- 変えた値は保存されません。実機・記録の再生では、表は出ません。
+- 変えた値は保存されません。調整用でないファームウェア・UDP・記録の再生では、表は出ません。
+
+### 評価ボードの設定値を変える
+
+仮想評価ボードで調整用のファームウェア（[tools/virtual-board](../virtual-board/README.md) の `just run-tune`）を動かしてつなぐと、シミュレータと同じように、変数を選び、設定値を変えられます。通信の速さに限りがあるので、変数は 4 個までです。モータの定数と負荷は、Renode の画面で変えます。
+
+![仮想評価ボードにつないで調整した画面](docs/screenshot-board.png)
+
+*過電流しきい値を 6 A に下げて 40 Hz で運転し、V/f 比を 3 V/Hz にした後、負荷トルク 5 N·m を掛けた画面。電流が増え、過電流の判定が 3 回続いたところで FAULT になって止まった。*
 
 例（加速の変化を見る）: `--manual` で起動 → 「加減速レート」を 20 に変更 → 「運転」→ 途中で 100 に変更すると、周波数の傾きが変わります。
 
@@ -151,9 +159,9 @@ flowchart LR
 | `sources.py` | 取得元の共通インタフェース `Source`（start / lines / stop / send）と 3 種類の実装 | SPEC-TOOL-006、009 |
 | `samples.py` | 1 行を `Sample` に変換。ヘッダ・壊れた行・途中で切れた行は捨てる。断片を行に組み立てる | SPEC-TOOL-007 |
 | `buffer.py` | スレッドから安全に使えるリングバッファ。一杯のときだけ古い順に捨てて数える | SPEC-TOOL-008 |
-| `acquisition.py` | 描画と別のスレッドで取得し、件数（受信・変換・破棄）を数える | SPEC-TOOL-007、008 |
+| `acquisition.py` | 描画と別のスレッドで取得し、件数（受信・変換・破棄）を数える | SPEC-TOOL-007、008、022 |
 | `parameters.py` | 設定値の一覧・変更の記録・結果を、接続先の返事（`#` で始まる行）から作る | SPEC-TOOL-015〜017 |
-| `variables.py` | 変数の一覧と、選んだ変数の波形（`@` で始まる行）。CSV の保存 | SPEC-TOOL-018〜020 |
+| `variables.py` | 変数の一覧と、選んだ変数の波形（`@` で始まる行）。CSV の保存 | SPEC-TOOL-018〜020、022 |
 | `commands.py` | 指令（run / stop / reset / load / params / set / vars / watch / quit）の文字列を作り、範囲の外の値を送る前に止める | SPEC-TOOL-009、010 |
 | `recording.py` | CSV の保存（`save_csv`）と、記録を時刻に合わせて再生する取得元 `FileSource` | SPEC-TOOL-011 |
 | `display.py` | 表示の判断（GUI に依存しない）: 表示範囲・状態の区間・一時停止・FAULT トリガ・全体表示。画面なしでテストできる | SPEC-TOOL-001、003〜005、011 |
@@ -182,10 +190,10 @@ uv run ruff format .       # 整形（CI は --check で検査）
 <!-- usdm:test-levels:tool:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 73 | UT-ACQ 3、UT-BUF 5、UT-CLI 1、UT-DSP 11、UT-GUI 9、UT-PNL 7、UT-PRM 5、UT-REC 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 5 |
+| コンポーネントテスト | `UT-` | 75 | UT-ACQ 3、UT-BUF 5、UT-CLI 1、UT-DSP 11、UT-GUI 9、UT-PNL 8、UT-PRM 5、UT-REC 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 6 |
 | コンポーネント統合テスト | `IT-` | 4 | IT-ACQ 2、IT-GUI 2 |
-| システムテスト | `ST-`・`VB-`・`RT-` | 3 | ST-CLI 3 |
-| システム統合テスト | `SIT-` | 8 | SIT-TOOL 8 |
+| システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 3 | ST-CLI 3 |
+| システム統合テスト | `SIT-` | 9 | SIT-TOOL 9 |
 | 受け入れテスト | `AT-` | 1 | AT-TOOL 1 |
 | 静的な検査（テストレベルではない） | `SA-` | 0 | — |
 
@@ -193,7 +201,7 @@ uv run ruff format .       # 整形（CI は --check で検査）
 <!-- usdm:test-levels:tool:end -->
 
 - システム統合テスト（`tests/test_system_integration.py`）と受け入れテスト（`tests/test_acceptance.py`）は、本物の相手につなぎます。`sim_inv` は C 版（`just build`）と Rust 版（`cargo build`）のビルド済みのものを使い、なければ飛ばします。
-- ファームウェアとつなぐテスト（SIT-TOOL-04・05）は、[tools/virtual-board](../virtual-board/README.md) の `just test-integration`・`just test-integration-rs` で動かします。
+- ファームウェアとつなぐテスト（SIT-TOOL-04・05・09）は、[tools/virtual-board](../virtual-board/README.md) の `just test-integration`・`just test-integration-rs`・`just test-integration-tune` で動かします。
 - 環境変数 `SIT_REQUIRED`（例: `c,rs,board`）を設定すると、相手がないときに飛ばさずに失敗します（CI で使います）。
 - 画面のテストは、画面を出さない Qt（`QT_QPA_PLATFORM=offscreen`）で動きます。
 - カバレッジの対象と下限は `pyproject.toml` の `[tool.coverage]` にあります。画面（`gui.py`）は対象外で、スモークテストで確かめます。

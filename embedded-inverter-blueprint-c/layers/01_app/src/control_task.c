@@ -131,6 +131,33 @@ void control_task_reset_fault(ControlTask *task)
     task->port.unlock(saved);
 }
 
+ParamResult control_task_set_param(ControlTask *task, VfParam id, float value)
+{
+    const unsigned int saved = task->port.lock();
+    const ParamResult result = app_set_param(&task->app, id, value);
+
+    task->port.unlock(saved);
+    return result;
+}
+
+float control_task_get_param(const ControlTask *task, VfParam id)
+{
+    const unsigned int saved = task->port.lock();
+    const float value = app_get_param(&task->app, id);
+
+    task->port.unlock(saved);
+    return value;
+}
+
+ParamRange control_task_get_param_range(const ControlTask *task, VfParam id)
+{
+    const unsigned int saved = task->port.lock();
+    const ParamRange range = app_get_param_range(&task->app, id);
+
+    task->port.unlock(saved);
+    return range;
+}
+
 ControlStatus control_task_get_status(const ControlTask *task)
 {
     ControlStatus status;
@@ -140,6 +167,9 @@ ControlStatus control_task_get_status(const ControlTask *task)
     status.freq_hz = app_get_freq_hz(&task->app);
     status.voltage_v = app_get_voltage_v(&task->app);
     status.current_a = app_get_current_a(&task->app);
+    status.target_hz = app_get_target_hz(&task->app);
+    status.run_cmd = app_get_run_cmd(&task->app);
+    status.oc_count = app_get_oc_count(&task->app);
     task->port.unlock(saved);
     return status;
 }

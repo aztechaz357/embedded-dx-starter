@@ -82,6 +82,18 @@ class Acquisition:
         self.source.start()
         self._thread.start()
 
+    # @trace SPEC-TOOL-022
+    @property
+    def can_query(self) -> bool:
+        """設定値と変数の一覧を頼めるか.
+
+        ボードは、つないだ後に起動することがある。指令が捨てられないように、最初の行が届いてから頼む。
+        """
+        source = self.source
+        if not (self.running and source.can_send):
+            return False
+        return source.simulation or (source.queryable and self.stats().accepted > 0)
+
     # @trace SPEC-TOOL-015
     def request_parameters(self) -> None:
         """設定値の一覧を頼む（対応していない接続先は返事をしない）. 送れないときは何もしない."""

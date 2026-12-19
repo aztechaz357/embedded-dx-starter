@@ -7,6 +7,7 @@
  *
  * - 出力: 制御周期ごとに CSV を 1 行（time_s,state,freq_hz,voltage_v,current_a）。`#` で始まる行は通知
  * - 入力: `run <Hz>` / `stop` / `reset`、`timing`（制御周期のジッタを表示）、`timing reset`（計測をやり直す）
+ * - 調整用のファームウェア（INVERTER_TUNE を定義してビルドしたもの）だけ: 設定値と変数の指令（inverter_tune.h）
  */
 #include "inverter_app.h"
 
@@ -17,6 +18,9 @@
 #include "board.h"
 #include "control_task.h"
 #include "inverter_io.h"
+#ifdef INVERTER_TUNE
+#include "inverter_tune.h"
+#endif
 #include "sim_command.h"
 #include "stm32_inverter.h"
 
@@ -28,6 +32,10 @@ static Stm32Inverter g_inverter; /**< 実機インバータ（HAL 層） */
 static ControlTask g_task;       /**< 制御周期の処理 */
 static ControlStatus g_recorded; /**< 次に送る記録（排他: 割り込み禁止） */
 static uint32_t g_record_count;  /**< 記録した回数（排他: 割り込み禁止） */
+#ifdef INVERTER_TUNE
+/** @brief 選んだ変数（送る処理だけが読み書きするので、排他はいらない） */
+static InverterWatch g_watch;
+#endif
 
 void inverter_app_on_pwm_update(void)
 {
@@ -190,9 +198,47 @@ void inverter_app_report(void)
     if (count != sent) { /* 送信が間に合わなかった周期は飛ばす */
         sent = count;
         send_row(count - 1U, &status);
+#ifdef INVERTER_TUNE
+        if (g_watch.count > 0U) {
+            char line[INVERTER_LINE_SIZE];
+
+            inverter_tune_row(&g_watch, count - 1U, &status, line, sizeof line);
+            board_uart_write(line);
+        }
+#endif
         show_state(count, status.state);
     }
 }
+
+#ifdef INVERTER_TUNE
+/**
+ * @brief 設定値か変数の指令を実行し、返事を作る
+ * @param text       指令の行
+ * @param[out] reply 返事
+ */
+static void execute_tune(const char *text, InverterReply *reply)
+{
+    const unsigned int saved = board_irq_lock();
+    const uint32_t next = g_record_count; /* 変えた値を使い始める行の番号 */
+
+    board_irq_unlock(saved);
+    inverter_tune_execute(text, &g_task, next, reply);
+}
+
+/** @brief 一覧の返事を送る。長いので、1 行ごとに新しい記録も送り、CSV の行が抜けないようにする
+ *  @param kind 一覧の種類 */
+static void send_list(InverterReplyKind kind)
+{
+    char line[INVERTER_LINE_SIZE];
+    size_t i = 0U;
+
+    while (inverter_tune_list_line(kind, &g_task, i, line, sizeof line)) {
+        board_uart_write(line);
+        inverter_app_report();
+        i++;
+    }
+}
+#endif
 
 void inverter_app_execute(const char *line, InverterReply *reply)
 {
@@ -224,6 +270,11 @@ void inverter_app_execute(const char *line, InverterReply *reply)
         case SIM_CMD_RESET:
             control_task_reset_fault(&g_task);
             return;
+#ifdef INVERTER_TUNE
+        case SIM_CMD_DEBUG:
+            execute_tune(cmd.text, reply);
+            return;
+#endif
         case SIM_CMD_LOAD:
         case SIM_CMD_QUIT:
         default:
@@ -242,6 +293,18 @@ void inverter_app_send_reply(const InverterReply *reply)
         board_uart_write("# command error: ");
         board_uart_write(reply->reason);
         board_uart_write("\n");
+#ifdef INVERTER_TUNE
+    } else if (reply->kind != INVERTER_REPLY_NONE) {
+        if ((reply->kind == INVERTER_REPLY_PARAMS) || (reply->kind == INVERTER_REPLY_VARS)) {
+            send_list(reply->kind);
+        } else {
+            board_uart_write(reply->reason);
+            board_uart_write("\n");
+            if (reply->kind == INVERTER_REPLY_WATCH) { /* 返事の後の行から、新しい選択で送る */
+                g_watch = reply->watch;
+            }
+        }
+#endif
     } else {
         /* 返事はない */
     }

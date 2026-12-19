@@ -42,6 +42,8 @@ class Source(ABC):
 
     #: True: シミュレーションの条件（負荷抵抗）を変えられる（シミュレータにつないでいる）
     simulation = False
+    #: True: 設定値と変数の一覧を頼んでみる（対応していない接続先は断るか、返事をしない）
+    queryable = False
 
     def __init__(self) -> None:
         """停止の合図と、送信のロックを用意する."""
@@ -196,6 +198,8 @@ class ProcessSource(Source):
 # @trace SPEC-TOOL-006
 class SerialSource(Source):
     """実機と UART でつなぎ、受信したバイト列を行に組み立てる（pyserial を使う）."""
+
+    queryable = True  # 調整用のファームウェアなら答える
 
     def __init__(self, port: str, baud: int = DEFAULT_BAUD, serial_factory: Any = None) -> None:
         """接続先を決める（まだポートを開かない）.

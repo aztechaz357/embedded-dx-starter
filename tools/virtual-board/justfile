@@ -2,6 +2,7 @@
 
 renode := env_var_or_default("RENODE_HOME", env_var("HOME") / ".local/opt/renode-1.17.1")
 firmware := justfile_directory() / "../../embedded-inverter-blueprint-c/build-stm32/bin/nucleo_g474re.elf"
+firmware_tune := justfile_directory() / "../../embedded-inverter-blueprint-c/build-stm32/bin/nucleo_g474re_tune.elf"
 firmware_asp3 := justfile_directory() / "../../embedded-inverter-blueprint-c/build-asp3/bin/nucleo_g474re_asp3.elf"
 firmware_rs := justfile_directory() / "../../embedded-inverter-blueprint-rs/target/thumbv7em-none-eabihf/release/nucleo_g474re"
 
@@ -14,6 +15,15 @@ install:
 
 # C 版のファームウェアの自動テスト（結果は build/report.html、UART の記録は build/VB-*.csv）
 test: (_test firmware "build" "nucleo_g474re")
+
+# 設定値を動作中に変えられる、調整用のファームウェアの自動テスト。運転と保護のテストも同じように行う
+test-tune: test-tune-control test-tune-commands
+
+# 調整用のファームウェアの運転と保護を、調整用でないものと同じテストで確かめる（結果は build-tune-control/ に出る）
+test-tune-control: (_test firmware_tune "build-tune-control" "nucleo_g474re" "nucleo_g474re" "--exclude not_tuning")
+
+# 設定値と変数の指令を確かめる（結果は build-tune/ に出る）
+test-tune-commands: (_test firmware_tune "build-tune" "tuning")
 
 # Rust 版のファームウェアの自動テスト（結果は build-rs/ に出る）
 test-rs: (_test firmware_rs "build-rs" "nucleo_g474re")
@@ -40,12 +50,18 @@ test-integration: (_test_integration firmware)
 # 波形表示ツールと Rust 版のファームウェアをつなぐシステム統合テスト
 test-integration-rs: (_test_integration firmware_rs)
 
-_test_integration elf:
+# 波形表示ツールから、調整用のファームウェアの設定値を変えるシステム統合テスト（SIT-TOOL-09）
+test-integration-tune: (_test_integration firmware_tune "on_board")
+
+_test_integration elf select="firmware":
     cd ../waveform-viewer && SIT_REQUIRED=board SIT_RENODE="{{renode}}/renode" SIT_FIRMWARE="$(realpath "{{elf}}")" \
-        uv run --frozen pytest tests/test_system_integration.py -k firmware
+        uv run --frozen pytest tests/test_system_integration.py -k {{select}}
 
 # C 版を実時間で動かす（UART は TCP のポート 3456。波形表示ツールは --serial socket://localhost:3456 でつなぐ）
 run: (_run firmware)
+
+# 調整用のファームウェアを実時間で動かす（波形表示ツールで、変数を選び、設定値を変えられる）
+run-tune: (_run firmware_tune)
 
 # Rust 版を実時間で動かす
 run-rs: (_run firmware_rs)

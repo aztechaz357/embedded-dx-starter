@@ -380,3 +380,56 @@ def test_keeps_receiving_after_firmware_rejects_command(board):
         assert acq.error is None
     finally:
         acq.stop()
+
+
+# SIT-TOOL-09 評価ボードの変数を選び、設定値を変えて、波形で確かめる
+#
+# - **目的**: 調整用のファームウェアと、実機と同じ接続（UART）で、変数の選択と設定値の変更ができることを確認する。
+# - **技法**: システム統合テスト（仮想評価ボードの UART を TCP でつなぐ）
+# - **前提**: 調整用のファームウェア（nucleo_g474re_tune）が実時間で動いている
+# - **手順**:
+#   1. STOP の行が届いたら、変数と設定値の一覧を頼み、届くまで待つ
+#   2. current_a・target_hz・run_cmd・oc_count を選び、過電流しきい値を 12 A、加減速レートを 100 Hz/s にする
+#   3. run 50 で 50 Hz になるまで待ち、過電流しきい値を 15 A に戻す指令を送る
+#   4. 軸を固定し、FAULT になるまで待つ
+# - **期待値**:
+#   - 手順 1: 6 つの変数（選べるのは 4 個まで）と 5 つの設定値
+#   - 手順 2: どちらも受け付けられ、変更の記録が 2 つ残る
+#   - 手順 3: 加速の傾きは 100 Hz/s。しきい値は STOP のときだけという理由で断られ、12 A のまま
+#   - 手順 4: 過電流の判定が続いた回数が増える。波形の行は 0.01 s ごとに抜けなく届き、捨てた行はない
+# - **Verifies**: SPEC-TOOL-022
+def test_tunes_on_board(board):
+    acq = board.connect()
+    params, store = acq.parameters, acq.variables
+    names = ("current_a", "target_hz", "run_cmd", "oc_count")
+    try:
+        wait_until(acq, "最初の行", lambda _: acq.can_query, 30.0)
+        acq.request_variables()
+        acq.request_parameters()
+        wait_until(acq, "一覧の受信", lambda _: bool(store.variables and params.parameters), 30.0)
+        assert len(store.variables) == 6 and store.limit == 4
+        assert len(params.parameters) == 5
+        acq.send(commands.watch(names))
+        acq.send(commands.set_param("oc_threshold_a", 12.0))
+        acq.send(commands.set_param("accel_rate_hz_s", 100.0))
+        wait_until(acq, "設定値の返事", lambda _: len(params.changes) == 2, 30.0)
+        assert store.selected == names
+        acq.send(commands.run(50))
+        wait_until(acq, "50 Hz", lambda s: s.freq_hz == 50.0, 30.0)
+        acq.send(commands.set_param("oc_threshold_a", 15.0))
+        wait_until(acq, "拒否", lambda _: not params.result("oc_threshold_a").ok, 30.0)
+        assert "STOP のときだけ" in params.result("oc_threshold_a").text
+        assert params.get("oc_threshold_a").value == 12.0
+        board.monitor("sysbus.tim1.motor Locked true")
+        wait_state(acq, "FAULT", 30.0)
+    finally:
+        acq.stop()
+    samples = acq.buffer.snapshot()
+    times = [s.time_s for s in samples]
+    assert all(b - a == pytest.approx(0.01, abs=1e-6) for a, b in itertools.pairwise(times))
+    ramp = [s.freq_hz for s in samples if s.state == "RUN" and 0.0 < s.freq_hz < 50.0]
+    assert all(b - a == pytest.approx(1.0, abs=0.011) for a, b in itertools.pairwise(ramp))
+    traces = store.traces(0.0, 1e6)
+    assert traces.column("target_hz").max() == 50.0
+    assert traces.column("oc_count").max() >= 1.0
+    assert acq.stats().rejected <= 1  # 止めた瞬間に切れた行だけ

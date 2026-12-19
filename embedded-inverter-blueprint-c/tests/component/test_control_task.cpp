@@ -1,6 +1,6 @@
 /**
  * @file test_control_task.cpp
- * @brief 制御周期の割り込み処理と共有データの保護（control_task）のコンポーネントテスト（UT-TASK-01〜09）
+ * @brief 制御周期の割り込み処理と共有データの保護（control_task）のコンポーネントテスト（UT-TASK-01〜10）
  *
  * @par テスト対象
  * control_task.h の、制御周期の実行・ジッタの計測・割り込み禁止区間。
@@ -302,7 +302,7 @@ TEST_F(ControlTaskTest, TimingCanBeReset)
  * 呼ぶ前から割り込みが禁止されていた場合に、途中で許可してしまわないことを確認する。
  * @verifies SPEC-TASK-003 SPEC-TASK-004
  * @par 技法
- * デシジョンテーブル（呼ぶ前の状態 2 通り × 関数 7 個）
+ * デシジョンテーブル（呼ぶ前の状態 2 通り × 関数 10 個）
  * @par 手順
  * -# 割り込みを許可した状態と禁止した状態のそれぞれで、初期化以外の関数を 1 回ずつ呼ぶ
  * @par 期待値
@@ -322,6 +322,9 @@ TEST_F(ControlTaskTest, RestoresInterruptState)
         [](ControlTask *t) { control_task_reset_timing(t); },
         [](ControlTask *t) { control_task_reset_fault(t); },
         [](ControlTask *t) { control_task_stop(t); },
+        [](ControlTask *t) { (void)control_task_set_param(t, VF_PARAM_ACCEL_RATE, 60.0f); },
+        [](ControlTask *t) { (void)control_task_get_param(t, VF_PARAM_ACCEL_RATE); },
+        [](ControlTask *t) { (void)control_task_get_param_range(t, VF_PARAM_ACCEL_RATE); },
     };
     for (const unsigned int before : {kUnmasked, kMasked}) {
         for (const auto call : calls) {
@@ -561,6 +564,53 @@ TEST(ControlTaskConcurrencyTest, GateStaysOffAfterTrip)
     control.join();
     EXPECT_EQ(not_fault, 0);
     EXPECT_EQ(reenabled, 0);
+}
+
+/**
+ * @test UT-TASK-10 設定値を変え、次の制御周期から使う
+ * @par 目的
+ * 割り込みと共有する設定値を、メイン処理から変えられ、保護の値は STOP のときだけ変わることを確認する。
+ * @verifies SPEC-PARAM-001 SPEC-PARAM-002 SPEC-PARAM-003 SPEC-TASK-003
+ * @par 技法
+ * 状態遷移（STOP・RUN）× 同値分割（いつでも変えられる値・STOP だけの値）
+ * @par 手順
+ * -# STOP で過電流しきい値を 10 A にする
+ * -# 50 Hz で運転し、割り込みを 1 回起こしてから、加減速レートを 100 Hz/s にして、もう 1 回起こす
+ * -# 過電流しきい値を 5 A にする
+ * -# 電流を 12 A にして、割り込みを 1 回起こす
+ * @par 期待値
+ * - 手順 1: PARAM_OK。範囲は 1〜15 A、STOP だけ
+ * - 手順 2: 周波数は 0.5 Hz の後、1.5 Hz。目標は 50 Hz、運転指令あり
+ * - 手順 3: PARAM_NOT_STOPPED で、値は 10 A のまま
+ * - 手順 4: 過電流の判定が続いた回数は 1
+ */
+TEST_F(ControlTaskTest, ParameterIsUsedFromNextPeriod)
+{
+    const ParamRange range = control_task_get_param_range(&task_, VF_PARAM_OC_THRESHOLD);
+    EXPECT_FLOAT_EQ(range.min, 1.0f);
+    EXPECT_FLOAT_EQ(range.max, 15.0f);
+    EXPECT_TRUE(range.stop_only);
+    EXPECT_EQ(control_task_set_param(&task_, VF_PARAM_OC_THRESHOLD, 10.0f), PARAM_OK);
+
+    control_task_start(&task_, 50.0f);
+    InterruptAt(0U);
+    EXPECT_FLOAT_EQ(control_task_get_status(&task_).freq_hz, 0.5f);
+    EXPECT_EQ(control_task_set_param(&task_, VF_PARAM_ACCEL_RATE, 100.0f), PARAM_OK);
+    InterruptAt(kPeriod);
+    ControlStatus s = control_task_get_status(&task_);
+    EXPECT_FLOAT_EQ(s.freq_hz, 1.5f);
+    EXPECT_FLOAT_EQ(s.target_hz, 50.0f);
+    EXPECT_TRUE(s.run_cmd);
+    EXPECT_EQ(s.oc_count, 0U);
+
+    EXPECT_EQ(control_task_set_param(&task_, VF_PARAM_OC_THRESHOLD, 5.0f), PARAM_NOT_STOPPED);
+    EXPECT_FLOAT_EQ(control_task_get_param(&task_, VF_PARAM_OC_THRESHOLD), 10.0f);
+
+    g_current_a = 12.0f;
+    InterruptAt(2U * kPeriod);
+    s = control_task_get_status(&task_);
+    EXPECT_EQ(s.oc_count, 1U);
+    EXPECT_EQ(s.state, INV_STATE_RUN);
 }
 
 } // namespace
