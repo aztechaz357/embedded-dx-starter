@@ -1,4 +1,4 @@
-"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07〜11、操作パネル・設定値の表・変数の一覧・1 ms ごとの記録・仮想モータ UT-PNL-01〜11）. 画面を出さない Qt（offscreen）で動かす."""
+"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07〜11、操作パネル・設定値の表・変数の一覧・1 ms ごとの記録・仮想モータ UT-PNL-01〜12）. 画面を出さない Qt（offscreen）で動かす."""
 
 from __future__ import annotations
 
@@ -822,3 +822,39 @@ def test_motor_failure_is_shown(app, tmp_path):
         assert win.parameter_panel.motor_message.text() == ""
     finally:
         win.acquisition.stop()
+
+
+# UT-PNL-12 仮想モータの条件を、決めた時間だけ変える
+#
+# - **目的**: 時間の指定が仮想モータだけに付き、元に戻った時刻にも縦線が出ることを確認する。
+# - **技法**: 同値分割（時間なし・あり、仮想モータ・ファームウェア）
+# - **手順**:
+#   1. 時間を 0.2 s にして、負荷トルクを 5、V/f 比を 3 に変える
+#   2. 変えた返事と、元に戻った返事を受け取って再描画する
+#   3. 負荷トルクの「標準」を押す。時間を 0 に戻し、負荷トルクを 6 に変える
+# - **期待値**:
+#   - 手順 1: 負荷トルクの指令にだけ "for 0.2" が付く
+#   - 手順 2: 値は 0 に戻り、縦線は 2 つの時刻に出る
+#   - 手順 3: どちらも "for" は付かない
+# - **Verifies**: SPEC-TOOL-027 SPEC-TOOL-028
+def test_motor_condition_is_changed_for_a_while(app):
+    win, board = window_with_motor(app, RecordingSource(simulation=True))
+    motor, panel = win.acquisition.motor, win.parameter_panel
+    win.refresh()
+    panel.duration.setValue(0.2)
+    for name, text in (("load_nm", "5"), ("v_per_hz", "3")):
+        panel.rows[name].edit.setText(text)
+        panel.apply(name)
+    assert "set load_nm 5.0 for 0.2" in motor.source.sent and "set v_per_hz 3.0" in board.sent
+
+    motor.parameters.feed("# ok set load_nm 5 0.050")
+    motor.parameters.feed("# ok set load_nm 0 0.250")
+    win.refresh()
+    assert panel.rows["load_nm"].value.text() == "0 N·m" and win.change_marks.count == 6
+
+    panel.restore("load_nm")
+    panel.duration.setValue(0.0)
+    panel.rows["load_nm"].edit.setText("6")
+    panel.apply("load_nm")
+    sent = [s for s in motor.source.sent if s != "params"]
+    assert sent[-2:] == ["set load_nm 0.0", "set load_nm 6.0"]

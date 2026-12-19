@@ -46,6 +46,8 @@ OC_THRESHOLD_A = 15.0
 REPLAY_SPEEDS = (("一括", 0.0), ("×1", 1.0), ("×2", 2.0), ("×5", 5.0), ("×10", 10.0))
 #: 設定値の一覧を頼み直す間隔 [s]（シナリオなど、画面の外で変わった値も表に出すため）
 PARAM_POLL_S = 1.0
+#: 仮想モータの条件を変える時間の上限 [s]（MotorConsole.cs と同じ）
+MAX_DURATION_S = 60.0
 #: 設定値を変えた時刻の縦線の色
 CHANGE_COLOR = (30, 130, 200)
 #: 縦線に添える文字の色（波形と重なっても読めるように、黒い背景を付ける）
@@ -259,7 +261,7 @@ class ParameterRow:
 class ParameterPanel(QtWidgets.QScrollArea):
     """設定値の表: 今の値と範囲を出し、新しい値を接続先に送る. 対応していない接続先では隠れる.
 
-    仮想評価ボードにつないだときは、仮想モータの条件（負荷トルク）を、区切りの下に並べる。
+    仮想評価ボードにつないだときは、仮想モータの条件（負荷トルク・ノイズなど）を、区切りの下に並べる。
     """
 
     def __init__(self, acquisition: Acquisition | None) -> None:
@@ -272,6 +274,8 @@ class ParameterPanel(QtWidgets.QScrollArea):
         super().__init__()
         self.acquisition = acquisition
         self.rows: dict[str, ParameterRow] = {}
+        #: 仮想モータの条件を変える時間（仮想評価ボードにつないだときだけ）
+        self.duration: QtWidgets.QDoubleSpinBox | None = None
         self._polled_at: dict[
             str, float
         ] = {}  # 一覧を最後に頼んだ時刻（ファームウェア・仮想モータ）
@@ -306,6 +310,7 @@ class ParameterPanel(QtWidgets.QScrollArea):
         while (item := self.grid.takeAt(0)) is not None:
             item.widget().deleteLater()
         self.rows = {}
+        self.duration = None
 
     def apply(self, name: str) -> None:
         """入力欄の値を送る. 範囲の外なら、送らずに理由を出す.
@@ -314,7 +319,9 @@ class ParameterPanel(QtWidgets.QScrollArea):
             name: 設定値の名前
 
         """
-        self._send(name, self.rows[name].edit.text().strip())
+        timed = self.duration is not None and self.rows[name].owner is not self.acquisition
+        duration = self.duration.value() if timed and self.duration is not None else 0.0
+        self._send(name, self.rows[name].edit.text().strip(), duration)
 
     def restore(self, name: str) -> None:
         """つないだときの値に戻す.
@@ -328,7 +335,7 @@ class ParameterPanel(QtWidgets.QScrollArea):
             self.rows[name].edit.setText(f"{value:g}")
             self._send(name, f"{value:g}")
 
-    def _send(self, name: str, text: str) -> None:
+    def _send(self, name: str, text: str, duration_s: float = 0.0) -> None:
         """値を調べて送り、断られたら理由を残す."""
         owner = self.rows[name].owner
         store = owner.parameters
@@ -336,7 +343,7 @@ class ParameterPanel(QtWidgets.QScrollArea):
         if param is None:
             return
         try:
-            owner.send(commands.set_param(name, param.parse(text)))
+            owner.send(commands.set_param(name, param.parse(text), duration_s))
             owner.request_parameters()  # ほかの設定値の範囲も変わることがある
         except (commands.CommandError, ConnectionError) as e:
             store.reject(name, str(e))
@@ -366,7 +373,15 @@ class ParameterPanel(QtWidgets.QScrollArea):
         if motor:
             assert self.acquisition.motor is not None
             title = QtWidgets.QLabel("<b>仮想モータ</b>")
-            self.grid.addWidget(title, 2 * len(board), 0, 1, 5)
+            self.grid.addWidget(title, 2 * len(board), 0, 1, 2)
+            self.duration = QtWidgets.QDoubleSpinBox()
+            self.duration.setRange(0.0, MAX_DURATION_S)
+            self.duration.setDecimals(3)
+            self.duration.setSingleStep(0.1)
+            self.duration.setSuffix(" s 間だけ")
+            self.duration.setSpecialValueText("戻さない")
+            self.duration.setToolTip("「変更」の後、この時間が過ぎたら元の値に戻す")
+            self.grid.addWidget(self.duration, 2 * len(board), 2, 1, 3)
             for i, p in enumerate(motor, start=len(board) + 1):
                 self.rows[p.name] = ParameterRow(self, i, p, self.acquisition.motor)
 
@@ -375,7 +390,7 @@ class ParameterPanel(QtWidgets.QScrollArea):
         """仮想モータとつながっていなければ、理由を出す."""
         text = ""
         if motor is not None and not motor.running:
-            text = "仮想モータにつながっていないので、負荷トルクを変えられません"
+            text = "仮想モータにつながっていないので、負荷トルクなどを変えられません"
             if motor.error is not None:
                 text += f"（{motor.error}）"
         self.motor_message.setText(text)

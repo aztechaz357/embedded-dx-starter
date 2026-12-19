@@ -110,19 +110,21 @@ def params() -> str:
     return "params"
 
 
-# @trace SPEC-TOOL-015
-def set_param(name: str, value: float) -> str:
+# @trace SPEC-TOOL-015 SPEC-TOOL-028
+def set_param(name: str, value: float, duration_s: float = 0.0) -> str:
     """設定値を変える指令を作る（範囲は :meth:`waveform_viewer.parameters.Parameter.parse` で調べる）.
 
     Args:
         name: 設定値の名前
         value: 新しい値
+        duration_s: この時間の後に元の値へ戻す [s]（0 なら戻さない。仮想モータの条件だけで使える）
 
     Returns:
         指令の文字列（改行なし）
 
     """
-    return f"set {name} {value!r}"
+    line = f"set {name} {value!r}"
+    return f"{line} for {duration_s:g}" if duration_s > 0 else line
 
 
 # @trace SPEC-TOOL-018

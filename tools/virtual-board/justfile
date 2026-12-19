@@ -98,6 +98,7 @@ run-rs: (_run firmware_rs)
 # Rust 版の、調整用のファームウェアを実時間で動かす
 run-rs-tune: (_run firmware_rs_tune)
 
+# 波形表示ツールは UART につながると窓口にもつなぐので、窓口を先に開く
 _run elf board="nucleo_g474re":
     {{renode}}/renode --console --disable-gui \
-        -e '$bin=@{{elf}}; include @{{board}}.resc; emulation CreateServerSocketTerminal 3456 "uart" false; connector Connect lpuart1 uart; emulation CreateServerSocketTerminal 3457 "motor" false; connector Connect sysbus.tim1.motor motor; start'
+        -e '$bin=@{{elf}}; include @{{board}}.resc; emulation CreateServerSocketTerminal 3457 "motor" false; connector Connect sysbus.tim1.motor motor; emulation CreateServerSocketTerminal 3456 "uart" false; connector Connect lpuart1 uart; start'
