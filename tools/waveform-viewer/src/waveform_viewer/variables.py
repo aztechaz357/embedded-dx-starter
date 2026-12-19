@@ -167,8 +167,6 @@ class VariableStore:
                     self._pending_periods.append(int(ms))
                 case ["max", count] if count.isdecimal():
                     self._pending_limit = min(int(count), MAX_SELECTED)
-                case ["capture", "1"]:  # 1 ms ごとの記録ができる接続先。まだ使わない
-                    pass
                 case ["end", "vars"]:
                     self._limit, self._pending_limit = self._pending_limit, MAX_SELECTED
                     self._variables = tuple(self._pending)

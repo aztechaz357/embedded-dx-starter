@@ -164,6 +164,20 @@ def period(period_ms: int) -> str:
     return f"period {period_ms}"
 
 
+# @trace SPEC-TOOL-023
+def capture(word: str) -> str:
+    """1 ms ごとの記録の指令を作る.
+
+    Args:
+        word: on（始める）・off（やめる）・now（今の前後を送らせる）
+
+    Returns:
+        指令の文字列（改行なし）
+
+    """
+    return f"capture {word}"
+
+
 def quit_() -> str:
     """終了の指令を作る（``quit`` は Python の組み込みと同じ名前なので ``quit_``）.
 

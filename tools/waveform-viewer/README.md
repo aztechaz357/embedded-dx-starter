@@ -126,6 +126,19 @@ uv run waveform-viewer --file result.csv --speed 0
 
 *過電流しきい値を 6 A に下げて 40 Hz で運転し、V/f 比を 3 V/Hz にした後、負荷トルク 5 N·m を掛けた画面。電流が増え、過電流の判定が 3 回続いたところで FAULT になって止まった。*
 
+### 1 ms ごとの記録
+
+ASP3 を使う調整用のファームウェア（`just run-asp3-tune`）は、過電流を 1 ms ごとに判定し、約 5 ms で止めます。10 ms ごとの波形では見えないので、1 ms ごとの電流を 0.5 秒分ためて、後から送ります。つなぐと、変数の一覧の下に操作が出ます。
+
+![FAULT の前後を 1 ms ごとに見た画面](docs/screenshot-capture.png)
+
+*加速の途中で負荷トルクを 20 N·m にして、FAULT になった前後を拡大した画面。白い点が 1 ms ごとの値で、電流がしきい値（破線）の近くで揺れ、判定が 4 回で戻ることを繰り返した後、5 回続いて止まったことが分かる。*
+
+- 「1 ms の記録」にチェックを付けておくと、FAULT の前 400 ms と後 100 ms が自動で届き、白い線で重なります。一時停止か「FAULT でトリガ」で止めて、マウスのホイールで拡大します。
+- 「今を記録」は、押した時刻の前後を送らせます。
+- 届き終わるまで約 1.7 秒（変数を選んでいるときは約 5 秒）掛かります。その間に起きた FAULT は、1 ms ごとの記録に残りません。
+- 「記録を CSV 保存」は、届いた記録を別のファイルに保存します（1 行目は `time_s,current_a,oc_count`）。画面に残るのは、いちばん新しい記録だけです。
+
 例（加速の変化を見る）: `--manual` で起動 → 「加減速レート」を 20 に変更 → 「運転」→ 途中で 100 に変更すると、周波数の傾きが変わります。
 
 例（標準シナリオの後に復帰を試す）: 1.52 s で FAULT → 負荷抵抗を 20 にして「変更」→ 電流が下がったら「異常リセット」→「運転」。
@@ -162,7 +175,8 @@ flowchart LR
 | `acquisition.py` | 描画と別のスレッドで取得し、件数（受信・変換・破棄）を数える | SPEC-TOOL-007、008、022 |
 | `parameters.py` | 設定値の一覧・変更の記録・結果を、接続先の返事（`#` で始まる行）から作る | SPEC-TOOL-015〜017 |
 | `variables.py` | 変数の一覧と、選んだ変数の波形（`@` で始まる行）。CSV の保存 | SPEC-TOOL-018〜020、022 |
-| `commands.py` | 指令（run / stop / reset / load / params / set / vars / watch / quit）の文字列を作り、範囲の外の値を送る前に止める | SPEC-TOOL-009、010 |
+| `captures.py` | 1 ms ごとの記録（`^` で始まる行）。CSV の保存 | SPEC-TOOL-023、024 |
+| `commands.py` | 指令（run / stop / reset / load / params / set / vars / watch / capture / quit）の文字列を作り、範囲の外の値を送る前に止める | SPEC-TOOL-009、010 |
 | `recording.py` | CSV の保存（`save_csv`）と、記録を時刻に合わせて再生する取得元 `FileSource` | SPEC-TOOL-011 |
 | `display.py` | 表示の判断（GUI に依存しない）: 表示範囲・状態の区間・一時停止・FAULT トリガ・全体表示。画面なしでテストできる | SPEC-TOOL-001、003〜005、011 |
 | `gui.py` | pyqtgraph（Qt）の画面。`display.py` が決めた内容を 50 ms ごとに描くだけ。操作パネル `ControlPanel`、記録の保存・読み込み | SPEC-TOOL-001〜005、009〜012 |
@@ -190,10 +204,10 @@ uv run ruff format .       # 整形（CI は --check で検査）
 <!-- usdm:test-levels:tool:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 75 | UT-ACQ 3、UT-BUF 5、UT-CLI 1、UT-DSP 11、UT-GUI 9、UT-PNL 8、UT-PRM 5、UT-REC 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 6 |
+| コンポーネントテスト | `UT-` | 80 | UT-ACQ 3、UT-BUF 5、UT-CLI 1、UT-CPT 3、UT-DSP 11、UT-GUI 10、UT-PNL 9、UT-PRM 5、UT-REC 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 6 |
 | コンポーネント統合テスト | `IT-` | 4 | IT-ACQ 2、IT-GUI 2 |
 | システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 3 | ST-CLI 3 |
-| システム統合テスト | `SIT-` | 9 | SIT-TOOL 9 |
+| システム統合テスト | `SIT-` | 10 | SIT-TOOL 10 |
 | 受け入れテスト | `AT-` | 1 | AT-TOOL 1 |
 | 静的な検査（テストレベルではない） | `SA-` | 0 | — |
 

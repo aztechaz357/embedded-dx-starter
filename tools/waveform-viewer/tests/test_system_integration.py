@@ -1,4 +1,4 @@
-"""システム統合テスト（SIT-TOOL-01〜08）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
+"""システム統合テスト（SIT-TOOL-01〜10）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
 
 テスト対象はツールと相手の間のインタフェース（標準入出力・CSV ファイル・UART）で、相手は本物を動かす。
 
@@ -434,4 +434,51 @@ def test_tunes_on_board(board):
     assert traces.column("target_hz").max() == 50.0
     if "asp3" not in os.environ.get("SIT_BOARD", ""):
         assert traces.column("oc_count").max() >= 1.0
+    assert acq.stats().rejected <= 1  # 止めた瞬間に切れた行だけ
+
+
+# SIT-TOOL-10 FAULT の前後の電流を、評価ボードから 1 ms ごとに受け取る
+#
+# - **目的**: 実機と同じ接続（UART）で、波形を受け取りながら、1 ms ごとの記録も最後まで受け取れることを確認する。
+# - **技法**: システム統合テスト（仮想評価ボードの UART を TCP でつなぐ）
+# - **前提**: ASP3 を使う調整用のファームウェア（nucleo_g474re_asp3_tune）が実時間で動いている。ほかの版では飛ばす
+# - **手順**:
+#   1. 変数の一覧を頼み、記録ができる接続先と分かったら、記録を始める
+#   2. run 50 で 50 Hz になったら、負荷トルクを 20 N·m にして、FAULT の記録が届くまで待つ
+# - **期待値**:
+#   - 記録は 500 行で、1 ms ごとに並び、0.01 s ごとの電流は波形の行と同じ
+#   - FAULT の前の 4 行は、しきい値 15 A を超え、判定の回数が 1〜4
+#   - 波形の行は 0.01 s ごとに抜けなく届き、捨てた行はない
+# - **Verifies**: SPEC-TOOL-023
+def test_receives_capture_on_board(board):
+    if "asp3" not in os.environ.get("SIT_BOARD", ""):
+        pytest.skip("1 ms ごとの記録は ASP3 を使う版だけ")
+    acq = board.connect()
+    store = acq.captures
+    try:
+        wait_until(acq, "最初の行", lambda _: acq.can_query, 30.0)
+        acq.request_variables()
+        wait_until(acq, "記録への対応", lambda _: store.supported, 30.0)
+        acq.send(commands.capture("on"))
+        wait_until(acq, "記録の開始", lambda _: store.enabled, 30.0)
+        acq.send(commands.run(50))
+        wait_until(acq, "50 Hz", lambda s: s.freq_hz == 50.0, 30.0)
+        board.monitor("sysbus.tim1.motor LoadTorque 20")
+        wait_state(acq, "FAULT", 30.0)
+        wait_until(acq, "記録の受信", lambda _: store.latest is not None, 60.0)
+    finally:
+        acq.stop()
+    capture = store.latest
+    ms = [round(t * 1000) for t in capture.time_s]
+    assert ms == list(range(ms[0], ms[0] + 500)) and capture.by_fault
+    assert ms[400] == round(capture.trigger_s * 1000)
+    assert list(capture.oc_count[396:401]) == [1, 2, 3, 4, 0]
+    assert all(abs(a) > 14.99 for a in capture.current_a[396:400])
+    samples = acq.buffer.snapshot()
+    assert all(
+        b.time_s - a.time_s == pytest.approx(0.01, abs=1e-6) for a, b in itertools.pairwise(samples)
+    )
+    current = {round(s.time_s * 1000): s.current_a for s in samples}
+    common = [(a, current[k]) for k, a in zip(ms, capture.current_a, strict=True) if k in current]
+    assert len(common) == 50 and all(a == pytest.approx(b, abs=0.0056) for a, b in common)
     assert acq.stats().rejected <= 1  # 止めた瞬間に切れた行だけ
