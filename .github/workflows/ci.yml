@@ -44,6 +44,10 @@ jobs:
       - name: USDM トレーサビリティ検査
         run: uv run --script spec/tools/trace.py --check --xlsx build/spec/usdm.xlsx
 
+      # 文書の英字の略語が、用語集（GLOSSARY.md）で定義されていない → 失敗
+      - name: 用語集の検査
+        run: uv run --script tools/glossary/check_glossary.py
+
       - name: Upload USDM workbook
         if: always()
         uses: actions/upload-artifact@v4
@@ -165,6 +169,14 @@ jobs:
         working-directory: tools/virtual-board
         run: just test-integration
 
+      # TOPPERS/ASP3 の 1 ms・5 ms・10 ms のタスク（今のファームウェアとは別のもの）
+      - name: ASP3 を使うファームウェアのクロスビルド
+        run: just asp3
+
+      - name: 仮想評価ボードのテスト（ASP3 のタスクの周期）
+        working-directory: tools/virtual-board
+        run: just test-asp3
+
       - name: Upload virtual board results
         if: always()
         uses: actions/upload-artifact@v4
@@ -173,6 +185,8 @@ jobs:
           path: |
             tools/virtual-board/build/*.html
             tools/virtual-board/build/*.csv
+            tools/virtual-board/build-asp3/*.html
+            tools/virtual-board/build-asp3/*.txt
           if-no-files-found: ignore
 
   rust:
