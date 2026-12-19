@@ -186,6 +186,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
                         -Wl,-Map=${CMAKE_BINARY_DIR}/bin/nucleo_g474re.map)
     add_custom_command(TARGET nucleo_g474re POST_BUILD
         COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:nucleo_g474re> ${CMAKE_BINARY_DIR}/bin/nucleo_g474re.bin)
+
+    # TOPPERS/ASP3 を使うファームウェア（上のファームウェアは ASP3 を使わない）
+    option(ENABLE_ASP3 "Build the TOPPERS/ASP3 firmware" OFF)
+    if(ENABLE_ASP3)
+        add_subdirectory(rtos)
+    endif()
     return()
 endif()
 

@@ -7,6 +7,8 @@
 完全無料・企業利用 OK の OSS だけで、レイヤード設計・TDD・カバレッジ計測・静的解析・
 設計書の自動生成と公開までを一気通貫で回せることを示します。
 
+文書で使う用語の意味は、[用語集](GLOSSARY.md) にまとめています。
+
 ## 🌐 公開サイト（GitHub Pages）
 
 **https://aztechaz357.github.io/embedded-dx-starter/**

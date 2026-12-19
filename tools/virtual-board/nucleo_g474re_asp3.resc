@@ -1,0 +1,10 @@
+:name: NUCLEO-G474RE（仮想評価ボード、TOPPERS/ASP3 用）
+:description: TOPPERS/ASP3 を使うファームウェアを動かす
+
+$bin?=$ORIGIN/../../embedded-inverter-blueprint-c/build-asp3/bin/nucleo_g474re_asp3.elf
+include $ORIGIN/nucleo_g474re.resc
+
+# Renode 1.17.1 の違いを補う: Arm の CPU は、割り込みの処理に入ると CONTROL レジスタの SPSEL（ビット 1）を
+# 0 にするが、Renode は変えない。ASP3 はこのビットで「割り込みの処理中か」を調べるので、割り込みの入口で 0 にする。
+# 実機では、CPU が同じことをする。18 は、Renode での CONTROL レジスタの番号
+cpu AddHook `sysbus GetSymbolAddress "_kernel_core_int_entry"` "self.SetRegisterUlong(18, self.Control.RawValue & ~2)"

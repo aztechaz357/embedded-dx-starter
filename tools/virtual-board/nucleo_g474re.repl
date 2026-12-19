@@ -49,6 +49,12 @@ lpuart1: UART.STM32F7_USART @ sysbus 0x40008000
     lowPowerMode: true
     IRQ -> nvic@91
 
+// TOPPERS/ASP3 が時刻を数えるタイマ（ASP3 を使わないファームウェアは使わない）
+tim2: Timers.STM32_Timer @ sysbus <0x40000000, +0x400>
+    frequency: 170000000
+    initialLimit: 0xFFFFFFFF
+    -> nvic@28
+
 // インバータの出力につながるモータ（TIM1 の PWM が動かす）
 motor: VirtualBoard.InductionMotor @ tim1
     dcBusVoltage: 320

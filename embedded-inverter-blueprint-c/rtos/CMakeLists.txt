@@ -1,0 +1,35 @@
+# TOPPERS/ASP3 を使うファームウェア（1 ms・5 ms・10 ms のタスク。just asp3 でビルドする）
+#   ASP3 のカーネルは asp3_core（TOPPERS ライセンス）をそのまま使い、ボードごとの設定だけをこのフォルダに置く
+FetchContent_Declare(
+    asp3_core
+    GIT_REPOSITORY https://github.com/toppers/asp3_core.git
+    GIT_TAG        bcf9a04ff9d1970b1f25967c8caf4e7388f18aad
+    GIT_PROGRESS   FALSE)
+
+set(ASP3_TARGET nucleo_g474re_gcc)
+set(ASP3_TARGET_DIR ${CMAKE_CURRENT_SOURCE_DIR}/target/nucleo_g474re_gcc)
+set(ASP3_APPLDIR ${CMAKE_CURRENT_SOURCE_DIR}/app)
+set(ASP3_APPLNAME periodic_tasks)
+
+# システムログだけを組み込む（シリアルドライバは使わず、UART は HAL 層のボードの関数で使う）
+set(ASP3_OMIT_DEFAULT_SYSSVC ON)
+set(ASP3_EXTRA_APP_C_FILES syssvc/syslog.c library/log_output.c library/vasyslog.c
+    library/strerror.c library/t_perror.c)
+
+FetchContent_MakeAvailable(asp3_core)
+
+# cfg1_out は、ASP3 の設定ツールが値を読み出すためだけの実行ファイル。どこからも使われない変数を
+# 読むので、ツールチェーンの設定（--gc-sections）で消えないようにする
+target_link_options(cfg1_out PRIVATE -Wl,--no-gc-sections)
+
+# カーネル（クロックなどの初期化）とタスクから、HAL 層のボードを使う
+target_link_libraries(asp3 PRIVATE layer_hal_board)
+target_link_libraries(asp PRIVATE layer_hal_board)
+set_source_files_properties(app/periodic_tasks.c TARGET_DIRECTORY asp
+    PROPERTIES COMPILE_OPTIONS "${LAYER_WARNINGS}")
+
+set_target_properties(asp PROPERTIES OUTPUT_NAME nucleo_g474re_asp3 SUFFIX .elf)
+# asp は asp3_core のフォルダで作られるので、POST_BUILD でなく別のターゲットで変換する
+add_custom_target(asp3_firmware
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:asp> ${CMAKE_BINARY_DIR}/bin/nucleo_g474re_asp3.bin
+    DEPENDS asp VERBATIM)
