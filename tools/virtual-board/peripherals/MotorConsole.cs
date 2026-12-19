@@ -4,6 +4,7 @@
 // 返事は、調整用のファームウェアの設定値（SPEC-PARAM-001）と同じ形なので、波形表示ツールは同じ読み方ができる。
 //   params             → # param <名前> <今の値> <最小> <最大> <単位> any、# end params
 //   set <名前> <値>    → # ok set <名前> <値> <リセットからの時刻 s>、または # error set <名前> <理由>
+//   set <名前> <値> for <秒> → 同じ返事。決めた時間の後に元の値へ戻し、もう一度 # ok set <名前> <元の値> <時刻 s> を送る
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -24,7 +25,52 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
             items.Add(new Item { Name = name, Unit = unit, Min = min, Max = max, Get = get, Set = set });
         }
 
+        // 時間を決めた変更をやめる（値は、持ち主が元に戻す）
+        public void Reset()
+        {
+            lock(sync)
+            {
+                items.ForEach(i => i.Remaining = 0);
+                timed = false;
+            }
+        }
+
+        // 時間を進め、決めた時間が過ぎた条件を元の値に戻す（モータの計算と同じスレッドで呼ぶ）
+        public void Tick(double elapsed)
+        {
+            if(!timed)
+            {
+                return;
+            }
+            lock(sync)
+            {
+                foreach(var item in items)
+                {
+                    if(item.Remaining <= 0)
+                    {
+                        continue;
+                    }
+                    item.Remaining -= elapsed;
+                    if(item.Remaining <= elapsed / 2) // 計算の刻みの半分までの誤差で合わせる
+                    {
+                        item.Remaining = 0;
+                        item.Set(item.Original);
+                        Accept(item);
+                    }
+                }
+                timed = items.Exists(i => i.Remaining > 0);
+            }
+        }
+
         public void Receive(byte value)
+        {
+            lock(sync) // 窓口とモータの計算は、別のスレッドで動く
+            {
+                Add(value);
+            }
+        }
+
+        private void Add(byte value)
         {
             if(value != (byte)'\n')
             {
@@ -63,7 +109,11 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
             }
             else if(words.Length == 3 && words[0] == "set")
             {
-                Set(words[1], words[2]);
+                Set(words[1], words[2], null);
+            }
+            else if(words.Length == 5 && words[0] == "set" && words[3] == "for")
+            {
+                Set(words[1], words[2], words[4]);
             }
             else
             {
@@ -71,7 +121,7 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
             }
         }
 
-        private void Set(string name, string text)
+        private void Set(string name, string text, string time)
         {
             var item = items.Find(i => i.Name == name);
             if(item == null)
@@ -90,8 +140,26 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
                 Reply($"# error set {name} 範囲は {Text(item.Min)}〜{Text(item.Max)} {item.Unit} です: {text}");
                 return;
             }
+            double duration = 0;
+            if(time != null && !(double.TryParse(time, NumberStyles.Float, CultureInfo.InvariantCulture, out duration)
+                && duration >= MinDuration && duration <= MaxDuration))
+            {
+                Reply($"# error set {name} 時間は {Text(MinDuration)}〜{Text(MaxDuration)} s です: {time}");
+                return;
+            }
+            if(item.Remaining <= 0)
+            {
+                item.Original = item.Get(); // 時間を決めた変更を重ねても、始めの値に戻す
+            }
+            item.Remaining = duration;
             item.Set(value);
-            Reply($"# ok set {name} {Text(value)} {seconds().ToString("F3", CultureInfo.InvariantCulture)}");
+            timed = items.Exists(i => i.Remaining > 0);
+            Accept(item);
+        }
+
+        private void Accept(Item item)
+        {
+            Reply($"# ok set {item.Name} {Text(item.Get())} {seconds().ToString("F3", CultureInfo.InvariantCulture)}");
         }
 
         private void Reply(string text)
@@ -111,8 +179,12 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
         private readonly Func<double> seconds;
         private readonly List<Item> items = new List<Item>();
         private readonly List<byte> line = new List<byte>();
+        private readonly object sync = new object();
         private bool tooLong;
+        private volatile bool timed; // 時間を決めた変更が残っているか
 
+        private const double MinDuration = 0.001; // 時間を決めた変更の、最短と最長 [s]
+        private const double MaxDuration = 60;
         private const int MaxLength = 64; // 1 行の長さの上限 [byte]
 
         private class Item
@@ -123,6 +195,8 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
             public double Max;
             public Func<double> Get;
             public Action<double> Set;
+            public double Original;  // 時間を決めた変更の前の値
+            public double Remaining; // 元に戻すまでの時間 [s]（0: 戻さない）
         }
     }
 }

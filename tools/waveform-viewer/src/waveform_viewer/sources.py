@@ -268,7 +268,7 @@ class SerialSource(Source):
         return f"uart: {self._port} @ {self._baud} bps"
 
 
-# @trace SPEC-TOOL-025
+# @trace SPEC-TOOL-025 SPEC-TOOL-027
 class MotorSource(SerialSource):
     """仮想評価ボードの仮想モータの窓口（TCP）. 波形の行はなく、条件の読み出しと変更だけに答える."""
 

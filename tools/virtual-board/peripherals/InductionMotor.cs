@@ -2,7 +2,7 @@
 //
 // 静止座標系（αβ）の T 形等価回路を、PWM のキャリア 1 周期ごとの平均電圧で解く。
 // 定数は 200 V 級・0.75 kW 程度を想定した値で、特定の製品のものではない。
-// 負荷トルクは、動かしながら窓口（MotorConsole.cs）からも変えられる。窓口は、Renode からは UART に見える。
+// 負荷トルクと外乱（ノイズ・センサのずれ・直流電圧）は、動かしながら窓口（MotorConsole.cs）からも変えられる。窓口は、Renode からは UART に見える。
 // 基板の過電流検出回路（比較器）も持ち、相電流が TripLevel を超えている間、遮断信号を Low にする。
 //   無負荷 約 1500 rpm、負荷 5 N·m で 約 1420 rpm・5 A、20 N·m では回れずに止まり 20 A を超える
 using System;
@@ -17,15 +17,22 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
     {
         public InductionMotor(double dcBusVoltage = 320)
         {
-            DcBusVoltage = dcBusVoltage;
+            ratedDcBusVoltage = dcBusVoltage;
             console = new MotorConsole(b => CharReceived?.Invoke(b), () => Now - resetAt);
             console.Add("load_nm", "N·m", 0, MaxLoadTorque, () => LoadTorque, v => LoadTorque = v);
+            console.Add("noise_a", "A", 0, MaxNoise, () => SensorNoise, v => SensorNoise = v);
+            console.Add("offset_a", "A", -MaxSensorOffset, MaxSensorOffset, () => SensorOffsetU, v => SensorOffsetU = v);
+            console.Add("dc_v", "V", 0, MaxDcBusVoltage, () => DcBusVoltage, v => DcBusVoltage = v);
             Reset();
         }
 
         public void Reset()
         {
             resetAt = Now; // ファームウェアの時刻も、リセットで 0 に戻る
+            console.Reset();
+            DcBusVoltage = ratedDcBusVoltage;
+            SensorNoise = 0;
+            random = new Random(NoiseSeed); // 毎回同じノイズにする
             LoadTorque = 0;
             Locked = false;
             SensorOffsetU = 0;
@@ -42,6 +49,7 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
         // 遮断信号が Low の間は onTrip を呼び、true が返ったら（マイコンが遮断したら）その場で全アームをオフにする
         public void Step(double seconds, double dutyU, double dutyV, double dutyW, bool gateOn, Func<bool> onTrip)
         {
+            console.Tick(seconds);
             var dt = seconds / SubSteps;
             for(var i = 0; i < SubSteps; i++)
             {
@@ -84,6 +92,10 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
         public uint SampleCurrent(int phase)
         {
             var current = (phase == 0) ? CurrentU + SensorOffsetU : CurrentV;
+            if(SensorNoise > 0)
+            {
+                current += SensorNoise * (2 * random.NextDouble() - 1);
+            }
             return (uint)Math.Max(0, Math.Min(4095, Math.Round(2048 + current / AmperePerCount)));
         }
 
@@ -122,6 +134,7 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
         public double LoadTorque { get; set; }       // 負荷トルク [N·m]
         public bool Locked { get; set; }             // true: 軸を固定する
         public double SensorOffsetU { get; set; }    // U 相の電流センサのずれ [A]
+        public double SensorNoise { get; set; }      // 電流センサのノイズの大きさ [A]（±この値の範囲で、変換のたびに変わる）
         public double OvercurrentLevel { get; set; } // 遮断までの時間を測り始める電流 [A]
 
         public bool Shorted { get; set; }            // true: モータの端子で U 相と V 相が短絡する
@@ -226,8 +239,14 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
         private double overcurrentSeconds;
         private double resetAt;        // 最後にリセットした時刻 [s]
         private readonly MotorConsole console;
+        private readonly double ratedDcBusVoltage; // 起動したときの直流電圧 [V]
+        private Random random;
 
         private const double MaxLoadTorque = 30; // 窓口から変えられる負荷トルクの上限 [N·m]
+        private const double MaxNoise = 20;       // 同じく、ノイズの大きさ [A]
+        private const double MaxSensorOffset = 20; // 同じく、センサのずれ [A]
+        private const double MaxDcBusVoltage = 400; // 同じく、直流電圧 [V]
+        private const int NoiseSeed = 1;
 
         private const int SubSteps = 20;
         private const double ShortResistance = 0.1;    // 短絡した経路の抵抗 [Ω]

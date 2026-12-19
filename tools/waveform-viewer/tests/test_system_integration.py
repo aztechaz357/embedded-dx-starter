@@ -1,4 +1,4 @@
-"""システム統合テスト（SIT-TOOL-01〜11）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
+"""システム統合テスト（SIT-TOOL-01〜12）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
 
 テスト対象はツールと相手の間のインタフェース（標準入出力・CSV ファイル・UART）で、相手は本物を動かす。
 
@@ -269,9 +269,11 @@ class VirtualBoard:
         resc = REPO_ROOT / "tools" / "virtual-board" / f"{board}.resc"
         script = (
             f"$bin=@{firmware}; include @{resc}; "
-            f'emulation CreateServerSocketTerminal {self.port} "uart" false; '
+            # ツールは UART につながると窓口にもつなぐので、窓口を先に開く
             f'emulation CreateServerSocketTerminal {self.motor_port} "motor" false; '
-            "connector Connect lpuart1 uart; connector Connect sysbus.tim1.motor motor; start"
+            "connector Connect sysbus.tim1.motor motor; "
+            f'emulation CreateServerSocketTerminal {self.port} "uart" false; '
+            "connector Connect lpuart1 uart; start"
         )
         self._proc = subprocess.Popen(
             [str(renode), "--console", "--disable-gui", "-e", script],
@@ -564,7 +566,96 @@ def test_changes_load_with_firmware_on_board(board):
         acq.stop()
 
 
-def text_of(params: ParameterStore) -> str:
-    """負荷トルクの、最後の結果の文."""
-    result = params.result("load_nm")
+def text_of(params: ParameterStore, name: str = "load_nm") -> str:
+    """仮想モータの条件の、最後の結果の文."""
+    result = params.result(name)
     return "" if result is None else result.text
+
+
+# SIT-TOOL-12 ノイズ・センサのずれ・直流電圧を、決めた時間だけ変える
+#
+# - **目的**: 外乱が電流の波形に現れ、決めた時間で元に戻り、保護が今までどおり働くことを確認する。
+# - **技法**: システム統合テスト（仮想評価ボードの UART と、仮想モータの窓口を TCP でつなぐ）、境界値分析
+# - **前提**: 仮想評価ボードが実時間で動いている（どのファームウェアでもよい）
+# - **手順**:
+#   1. 停止中に、ノイズ 3 A を 0.5 s、センサのずれ -4 A を 0.5 s の順に起こす
+#   2. 範囲の外の値（20.1 A・-20.1 A・401 V）と時間（0・61・x）を送る
+#   3. 50 Hz で運転し、直流電圧を 160 V に 1 s だけ下げる
+#   4. 停止し、直流電圧を 300 V に変えてから、センサのずれ 16 A を 0.5 s 起こし、評価ボードをリセットする
+# - **期待値**:
+#   - 手順 1: ノイズの間の電流は毎回変わり、6 A 以下（W 相は U 相と V 相から計算するので、最大 2 倍）。ずれの間は 4 A。どちらも 0.5 s（1 ms 以内）で元に戻り、電流は 0 A になる
+#   - 手順 2: すべて断り、値は変わらない
+#   - 手順 3: 運転を続けたまま、1 s で 320 V に戻る
+#   - 手順 4: FAULT になる。リセットすると直流電圧は 320 V、ずれは 0 A に戻る
+# - **Verifies**: SPEC-TOOL-026 SPEC-TOOL-027 SPEC-TOOL-028
+def test_disturbs_motor_with_firmware_on_board(board):
+    acq = board.connect()
+    motor = acq.motor
+    params = motor.parameters
+
+    def pulse(name: str, value: float, seconds: float) -> tuple[float, float]:
+        """決めた時間だけ変えて戻るまで待ち、変えた時刻と戻った時刻を返す."""
+        count = len(params.changes)
+        motor.send(commands.set_param(name, value, seconds))
+        wait_until(acq, f"{name} の戻り", lambda _: len(params.changes) == count + 2, 30.0)
+        start, end = params.changes[-2:]
+        assert start.after == value and end.after == start.before
+        assert end.time_s - start.time_s == pytest.approx(seconds, abs=0.0021)
+        wait_until(acq, "戻った後の行", lambda s: s.time_s > end.time_s + 0.2, 30.0)
+        return start.time_s, end.time_s
+
+    def currents(low: float, high: float) -> list[float]:
+        """時刻の範囲の電流（時刻の数え始めの違いの分、両端を 0.05 s 除く）."""
+        rows = acq.buffer.snapshot()
+        return [s.current_a for s in rows if low + 0.05 < s.time_s < high - 0.05]
+
+    try:
+        motor.request_parameters()
+        wait_until(acq, "条件の一覧", lambda _: params.get("dc_v") is not None, 30.0)
+        wait_until(acq, "停止", lambda s: s.state == "STOP", 30.0)
+        values = {p.name: p.value for p in params.parameters}
+        assert values == {"load_nm": 0.0, "noise_a": 0.0, "offset_a": 0.0, "dc_v": 320.0}
+
+        start, end = pulse("noise_a", 3.0, 0.5)
+        noise = currents(start, end)
+        assert len(set(noise)) > 20 and 1.5 < max(map(abs, noise)) <= 6.05
+        start, end = pulse("offset_a", -4.0, 0.5)
+        assert all(abs(a) == pytest.approx(4.0, abs=0.05) for a in currents(start, end))
+        assert all(abs(a) < 0.05 for a in currents(end, end + 0.2))
+
+        count = len(params.changes)
+        for name, text in (
+            ("noise_a", "20.1"),
+            ("offset_a", "-20.1"),
+            ("dc_v", "401"),
+            ("dc_v", "100 for 0"),
+            ("dc_v", "100 for 61"),
+            ("dc_v", "100 for x"),
+        ):
+            motor.send(f"set {name} {text}")
+            end_of = text.split()[-1]
+            wait_until(
+                acq, text, lambda _, n=name, t=end_of: text_of(params, n).endswith(f": {t}"), 30.0
+            )
+        assert len(params.changes) == count
+
+        acq.send(commands.run(50))
+        wait_until(acq, "50 Hz", lambda s: s.freq_hz == 50.0, 30.0)
+        start, end = pulse("dc_v", 160.0, 1.0)
+        assert all(s.state == "RUN" for s in acq.buffer.snapshot() if s.time_s > start)
+
+        acq.send(commands.stop())
+        wait_state(acq, "STOP", 30.0)
+        motor.send(commands.set_param("dc_v", 300.0))
+        motor.send(commands.set_param("offset_a", 16.0, 0.5))
+        wait_state(acq, "FAULT", 30.0)
+        board.monitor("machine Reset")
+
+        def is_reset(_: Sample) -> bool:
+            motor.request_parameters()
+            time.sleep(0.1)
+            return params.get("dc_v").value == 320.0 and params.get("offset_a").value == 0.0
+
+        wait_until(acq, "リセット", is_reset, 30.0)
+    finally:
+        acq.stop()
