@@ -340,7 +340,7 @@ TEST_F(ControlTaskTest, RestoresInterruptState)
  * @test UT-TASK-08 保護の判定と出力の処理を、別々の周期で呼べる
  * @par 目的
  * 1 ms ごとの判定と 5 ms ごとの出力に分けても、それぞれの回数と周期で動き、割り込み禁止区間を使うことを確認する。
- * @verifies SPEC-TASK-002 SPEC-TASK-003 SPEC-PROT-011
+ * @verifies SPEC-FW-008 SPEC-FW-009 SPEC-FW-010 SPEC-TASK-002
  * @par 技法
  * 境界値分析（oc_trip_count = 5 に対する 4・5 回）
  * @pre oc_trip_count = 5、出力の周期 0.005 s = 1000 カウントで初期化する
@@ -504,7 +504,7 @@ struct GateRecord {
  * @test UT-TASK-09 出力の処理の途中で異常が起きても、遮断したゲートが有効に戻らない
  * @par 目的
  * 判定と出力を別々のタスクで動かしても、出力の処理の続きがゲートを入れ直さないことを確認する。
- * @verifies SPEC-TASK-003 SPEC-PROT-004
+ * @verifies SPEC-FW-010
  * @par 技法
  * 並行実行（ThreadSanitizer は `just tsan` で付ける）
  * @pre 割り込み禁止はミューテックス、タスクはスレッドで代用する

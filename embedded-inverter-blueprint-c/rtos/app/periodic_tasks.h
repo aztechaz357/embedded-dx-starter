@@ -1,6 +1,6 @@
 /**
  * @file periodic_tasks.h
- * @brief TOPPERS/ASP3 で動かすタスクと割り込み（モータの制御は 10 ms のタスクで行う）
+ * @brief TOPPERS/ASP3 で動かすタスクと割り込み（保護は 1 ms、出力は 5 ms、記録は 10 ms のタスクで行う）
  *
  * 制御・指令・記録の中身は firmware/inverter_app.c にあり、ASP3 を使わないファームウェアと同じものを使う。
  * ここでは、それをどのタスクと割り込みから呼ぶかを決める。優先度・周期・スタックの大きさは
@@ -34,11 +34,15 @@ extern volatile uint32_t g_test_load_runs; /**< 足す残りの回数（0 なら
 /** @brief カーネルが動き始める前の初期化 @param exinf 使わない */
 extern void init_routine(EXINF exinf);
 
-/** @brief 1 ms と 5 ms のタスクの本体（今は周期の計測だけ） @param exinf 周期タスクの番号 */
+/**
+ * @brief 1 ms・5 ms・10 ms のタスクの本体（周期通知で起こされるたびに、番号に応じた処理を 1 回行う）
+ *
+ * 1 ms は計測と保護の判定、5 ms は状態の切り替えと出力、10 ms は記録を行う。
+ *
+ * @param exinf 周期タスクの番号
+ * @trace SPEC-FW-008 SPEC-FW-009 SPEC-FW-010 SPEC-FW-011
+ */
 extern void periodic_task(EXINF exinf);
-
-/** @brief 10 ms のタスクの本体（モータの制御） @param exinf 周期タスクの番号 */
-extern void control_period_task(EXINF exinf);
 
 /**
  * @brief UART の指令を実行するタスクの本体
@@ -46,6 +50,7 @@ extern void control_period_task(EXINF exinf);
  * 返事は表示のタスクに渡し、ここでは UART に送らない。
  *
  * @param exinf 使わない
+ * @trace SPEC-FW-011
  */
 extern void command_task(EXINF exinf);
 

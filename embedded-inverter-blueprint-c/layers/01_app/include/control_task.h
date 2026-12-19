@@ -101,7 +101,7 @@ void control_task_on_timer(ControlTask *task);
 /**
  * @brief 保護の判定だけを 1 回行う（app_protect を参照）。出力の処理より短い周期のタスクから呼ぶ
  * @param task 制御周期の処理
- * @trace SPEC-TASK-003
+ * @trace SPEC-FW-008 SPEC-FW-010 SPEC-TASK-003
  */
 void control_task_on_protect(ControlTask *task);
 
@@ -112,7 +112,7 @@ void control_task_on_protect(ControlTask *task);
  * control_task_init の dt_s と period_count には、この関数を呼ぶ周期を渡す。
  *
  * @param task 制御周期の処理
- * @trace SPEC-TASK-002 SPEC-TASK-003
+ * @trace SPEC-FW-009 SPEC-FW-010 SPEC-TASK-002 SPEC-TASK-003
  */
 void control_task_on_control(ControlTask *task);
 

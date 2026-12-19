@@ -15,7 +15,7 @@ just test      # C 版の自動テスト 15 件（約 45 秒）。結果は buil
 just test-rs   # Rust 版の自動テスト（同じ 15 件）。結果は build-rs/ に出る
 just test-integration      # 波形表示ツールと C 版のファームウェアをつなぐシステム統合テスト（2 件）
 just test-integration-rs   # 同じテストを Rust 版のファームウェアで行う
-just test-asp3 # リアルタイム OS（ASP3）を使う C 版の自動テスト。同じ 15 件とタスクの 7 件（先に C 版のフォルダで just asp3。結果は build-asp3/ と build-asp3-tasks/）
+just test-asp3 # リアルタイム OS（ASP3）を使う C 版の自動テスト。同じ 15 件とタスクの 10 件（先に C 版のフォルダで just asp3。結果は build-asp3/ と build-asp3-tasks/）
 just run       # C 版を実時間で動かす（Rust 版は just run-rs）
 ```
 

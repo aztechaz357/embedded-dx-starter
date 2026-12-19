@@ -20,13 +20,14 @@
 #include "sim_command.h"
 #include "stm32_inverter.h"
 
-#define FAULT_BLINK_N 10U /**< FAULT のときに LED を反転する間隔 [制御周期] */
+#define FAULT_BLINK_N 10U /**< FAULT のときに LED を反転する間隔 [記録の回数] */
 /** @brief CSV に出す電流の上限 [A]（計測できないときの無限大を、表示ツールが読める数にする） */
 #define MAX_SHOWN_A 999.999f
 
-static Stm32Inverter g_inverter;       /**< 実機インバータ（HAL 層） */
-static ControlTask g_task;             /**< 制御周期の処理 */
-static volatile uint32_t g_tick_count; /**< 制御周期の処理の回数 */
+static Stm32Inverter g_inverter; /**< 実機インバータ（HAL 層） */
+static ControlTask g_task;       /**< 制御周期の処理 */
+static ControlStatus g_recorded; /**< 次に送る記録（排他: 割り込み禁止） */
+static uint32_t g_record_count;  /**< 記録した回数（排他: 割り込み禁止） */
 
 void inverter_app_on_pwm_update(void)
 {
@@ -40,7 +41,26 @@ void inverter_app_on_pwm_update(void)
 void inverter_app_on_control_period(void)
 {
     control_task_on_timer(&g_task);
-    g_tick_count++;
+    inverter_app_on_record();
+}
+
+void inverter_app_on_protect(void)
+{
+    control_task_on_protect(&g_task);
+}
+
+void inverter_app_on_output(void)
+{
+    control_task_on_control(&g_task);
+}
+
+void inverter_app_on_record(void)
+{
+    const unsigned int saved = board_irq_lock(); /* 番号と状態を組で残す */
+
+    g_recorded = control_task_get_status(&g_task);
+    g_record_count++;
+    board_irq_unlock(saved);
 }
 
 void inverter_app_on_cpu_fault(void)
@@ -68,7 +88,7 @@ static void format_fixed(char *out, size_t size, float value, long scale, int di
 }
 
 /**
- * @brief 制御周期 1 回分の CSV を送る
+ * @brief 記録 1 回分の CSV を送る
  * @param tick   制御周期の番号（0 から）
  * @param status その周期の状態
  * @trace SPEC-FW-002
@@ -79,9 +99,9 @@ static void send_row(uint32_t tick, const ControlStatus *status)
     char voltage[16];
     char current[16];
     char line[96];
-    const uint32_t seconds = tick / INVERTER_CONTROL_HZ;
+    const uint32_t seconds = tick / INVERTER_RECORD_HZ;
     const uint32_t hundredths =
-        tick % INVERTER_CONTROL_HZ; /* INVERTER_CONTROL_HZ が 100 なので 0.01 s 単位 */
+        tick % INVERTER_RECORD_HZ; /* INVERTER_RECORD_HZ が 100 なので 0.01 s 単位 */
 
     format_fixed(freq, sizeof freq, status->freq_hz, 100L, 2);
     format_fixed(voltage, sizeof voltage, status->voltage_v, 100L, 2);
@@ -120,7 +140,7 @@ static void show_state(uint32_t tick, InvState state)
                   ((state == INV_STATE_FAULT) && (((tick / FAULT_BLINK_N) % 2U) == 0U)));
 }
 
-void inverter_app_init(void)
+void inverter_app_init(unsigned int control_hz, unsigned int oc_trip_count)
 {
     static const Stm32InverterConfig inverter_cfg = {
         .timer_clock_hz = BOARD_CLOCK_HZ,
@@ -133,11 +153,11 @@ void inverter_app_init(void)
         .adc_channel_u = 1U,
         .adc_channel_v = 2U,
     };
-    static const VfConfig vf_cfg = {.v_per_hz = 4.0f,
-                                    .max_voltage_v = 200.0f,
-                                    .accel_rate_hz_s = 50.0f,
-                                    .oc_threshold_a = 15.0f,
-                                    .oc_trip_count = OC_TRIP_COUNT};
+    const VfConfig vf_cfg = {.v_per_hz = 4.0f,
+                             .max_voltage_v = 200.0f,
+                             .accel_rate_hz_s = 50.0f,
+                             .oc_threshold_a = 15.0f,
+                             .oc_trip_count = oc_trip_count};
     static const ControlPort port = {board_irq_lock, board_irq_unlock, board_cycle_count};
     static HalInverter hal;
     InverterIo io;
@@ -154,17 +174,17 @@ void inverter_app_init(void)
     }
     hal = stm32_inverter_as_hal(&g_inverter);
     inverter_io_init(&io, &hal);
-    control_task_init(&g_task, &port, &io, &vf_cfg, 1.0f / (float)INVERTER_CONTROL_HZ,
-                      BOARD_CLOCK_HZ / INVERTER_CONTROL_HZ);
+    control_task_init(&g_task, &port, &io, &vf_cfg, 1.0f / (float)control_hz,
+                      BOARD_CLOCK_HZ / control_hz);
     board_uart_write("time_s,state,freq_hz,voltage_v,current_a\n");
 }
 
 void inverter_app_report(void)
 {
     static uint32_t sent;                        /* 最後に送った周期の回数 */
-    const unsigned int saved = board_irq_lock(); /* 番号と状態を同じ周期の組で読む */
-    const uint32_t count = g_tick_count;
-    const ControlStatus status = control_task_get_status(&g_task);
+    const unsigned int saved = board_irq_lock(); /* 番号と状態を組で読む */
+    const uint32_t count = g_record_count;
+    const ControlStatus status = g_recorded;
 
     board_irq_unlock(saved);
     if (count != sent) { /* 送信が間に合わなかった周期は飛ばす */

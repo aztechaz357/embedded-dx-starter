@@ -18,7 +18,7 @@ control_modes:
 test_levels:
   - {id: component, name: コンポーネントテスト, prefixes: [UT]}
   - {id: integration, name: コンポーネント統合テスト, prefixes: [IT]}
-  - {id: system, name: システムテスト, prefixes: [ST, VB]}
+  - {id: system, name: システムテスト, prefixes: [ST, VB, RT]}
   - {id: system_integration, name: システム統合テスト, prefixes: [SIT], shared_from: {tool: [c, rs]}}
   - {id: acceptance, name: 受け入れテスト, prefixes: [AT]}
   - {id: static, name: 静的な検査（テストレベルではない）, prefixes: [SA]}
@@ -26,6 +26,7 @@ test_levels:
 # ソースコードのコメント以外に書いてあるテストの一覧（件数だけを数える）
 test_lists:
   - {file: tools/virtual-board/tests/nucleo_g474re.robot, pattern: '^(VB-\d+) ', targets: [c, rs]}
+  - {file: tools/virtual-board/tests/asp3_tasks.robot, pattern: '^(RT-\d+) ', targets: [c]}
   # 設計書に手で書いた表（CI の比較 ST-10・11 と、静的な検査 SA-*）
   - {file: embedded-inverter-blueprint-c/docs/design/test-design.md, pattern: '^\| ((?:SA|ST)-\d+[a-z]?) \|', targets: [c]}
   - {file: embedded-inverter-blueprint-rs/docs/design/test-design.md, pattern: '^\| ((?:SA|ST)-\d+[a-z]?) \|', targets: [rs]}
@@ -43,6 +44,8 @@ targets:
       - app_main/*.c
       - firmware/*.h
       - firmware/*.c
+      - rtos/app/*.h
+      - rtos/app/*.c
       - tests/**/*.cpp
       - CMakeLists.txt
       - cmake/*.cmake
@@ -58,6 +61,7 @@ targets:
       - {pattern: '^library/', name: library}
       - {pattern: '^app_main/', name: app_main}
       - {pattern: '^firmware/', name: firmware}
+      - {pattern: '^rtos/', name: rtos}
       - {pattern: '^tests/', name: tests}
       - {pattern: '^(CMakeLists\.txt|cmake/)', name: build}
   - id: rs

@@ -68,6 +68,10 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
                     PeakLineVoltage = Math.Max(PeakLineVoltage, Math.Abs(vU - vV));
                 }
             }
+            if(gateOn && !GateOn)
+            {
+                GateOnCount++;
+            }
             GateOn = gateOn;
         }
 
@@ -85,6 +89,7 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
             OvercurrentToShutdownMs = -1;
             overcurrentSeconds = -1;
             GateOn = false;
+            GateOnCount = 0;
         }
 
         // ---- 試験から変える条件 ----
@@ -111,6 +116,7 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
         public double PeakLineVoltage { get; private set; }          // 線間電圧（キャリア 1 周期の平均）の最大 [V]
         public double OvercurrentToShutdownMs { get; private set; }  // 過電流からゲート遮断までの時間 [ms]（未発生は -1）
         public bool GateOn { get; private set; }
+        public double GateOnCount { get; private set; }              // ゲートがオフからオンになった回数
 
         // 巻線だけの電流（短絡電流を除く）
         private double WindingU => iA;

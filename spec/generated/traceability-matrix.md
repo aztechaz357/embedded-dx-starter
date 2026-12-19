@@ -12,7 +12,7 @@
 
 | 実装 | 対象の仕様（実装済） | 実装へのトレースあり | 検証ありの仕様 | 未トレース |
 |---|---:|---:|---:|---:|
-| C 言語版 | 88 | 79 / 79 | 88 / 88 | ✅ 0 |
+| C 言語版 | 92 | 83 / 83 | 92 / 92 | ✅ 0 |
 | Rust 版 | 90 | 81 / 81 | 90 / 90 | ✅ 0 |
 | 波形表示ツール（Python） | 14 | 12 / 12 | 14 / 14 | ✅ 0 |
 
@@ -85,14 +85,14 @@
 | REQ-PROT-01 | **SPEC-PROT-001** 出力電流を制御周期ごとに（状態によらず）計測する | [app_protect](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[vec_app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h) | [UT-APP-05](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-23](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-AVEC-04](../../embedded-inverter-blueprint-c/tests/component/test_app_vec.cpp)<br>[IT-CTRL-01](../../embedded-inverter-blueprint-c/tests/integration/test_control_sim.cpp) | [InverterApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[VectorApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs) | [UT-APP-05](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-AVEC-04](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[IT-CTRL-01](../../embedded-inverter-blueprint-rs/crates/app_main/tests/integration_control.rs) | 対象外 | 対象外 | ✅ |
 | REQ-PROT-01 | **SPEC-PROT-002** 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | [vf_is_overcurrent](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | [UT-APP-09](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-17](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-MW-12](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[UT-MW-13](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[UT-MW-14](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[ST-04](../../embedded-inverter-blueprint-c/tests/system/test_sim_scenario.cpp)<br>[ST-05](../../embedded-inverter-blueprint-c/tests/system/test_sim_scenario.cpp) | [is_overcurrent](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs) | [UT-APP-09](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-APP-11](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-MW-12](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-MW-13](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-MW-14](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-PBT-06](../../embedded-inverter-blueprint-rs/crates/02_middleware/tests/component_properties.rs)<br>[ST-04](../../embedded-inverter-blueprint-rs/crates/app_main/tests/system_scenario.rs)<br>[ST-05](../../embedded-inverter-blueprint-rs/crates/app_main/tests/system_scenario.rs) | 対象外 | 対象外 | ✅ |
 | REQ-PROT-01 | **SPEC-PROT-003** STOP・RUN のどちらでも、過電流でトリップする（SPEC-PROT-011）制御周期のうちに FAULT へ遷移し、ゲートを遮断する | [app_protect](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[vec_app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h)<br>[app_shutdown_output](../../embedded-inverter-blueprint-c/layers/01_app/src/app_state.c)<br>[vec_app_shutdown_output](../../embedded-inverter-blueprint-c/layers/01_app/src/app_vec.c)<br>[inverter_io_shutdown](../../embedded-inverter-blueprint-c/layers/02_middleware/include/inverter_io.h)<br>[vec_inverter_io_shutdown](../../embedded-inverter-blueprint-c/layers/02_middleware/include/inverter_io.h) | [AT-02](../../embedded-inverter-blueprint-c/tests/acceptance/test_acceptance.cpp)<br>[UT-APP-08](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-09](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-10](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-23](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-AVEC-04](../../embedded-inverter-blueprint-c/tests/component/test_app_vec.cpp)<br>[UT-IO-02](../../embedded-inverter-blueprint-c/tests/component/test_inverter_io.cpp)<br>[UT-IO-04](../../embedded-inverter-blueprint-c/tests/component/test_inverter_io.cpp)<br>[IT-CTRL-02](../../embedded-inverter-blueprint-c/tests/integration/test_control_sim.cpp)<br>[ST-05](../../embedded-inverter-blueprint-c/tests/system/test_sim_scenario.cpp) | [InverterApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[InverterApp::shutdown_output](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[VectorApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[VectorApp::shutdown_output](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[InverterIo::shutdown](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/inverter_io.rs)<br>[VecInverterIo::shutdown](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/inverter_io.rs) | [UT-APP-08](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-APP-09](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-APP-10](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-AVEC-04](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[UT-IO-02](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/inverter_io.rs)<br>[UT-IO-04](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/inverter_io.rs)<br>[AT-02](../../embedded-inverter-blueprint-rs/crates/app_main/tests/acceptance.rs)<br>[IT-CTRL-02](../../embedded-inverter-blueprint-rs/crates/app_main/tests/integration_control.rs)<br>[ST-05](../../embedded-inverter-blueprint-rs/crates/app_main/tests/system_scenario.rs) | 対象外 | 対象外 | ✅ |
-| REQ-PROT-01 | **SPEC-PROT-004** 過電流の判定を状態ごとの処理より先に行い、過電流でトリップする制御周期には PWM 出力を指令しない | [app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[vec_app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h) | [UT-APP-08](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-24](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-TASK-09](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | [InverterApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[VectorApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs) | [UT-APP-08](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs) | 対象外 | 対象外 | ✅ |
+| REQ-PROT-01 | **SPEC-PROT-004** 過電流の判定を状態ごとの処理より先に行い、過電流でトリップする制御周期には PWM 出力を指令しない | [app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[vec_app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h) | [UT-APP-08](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-24](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp) | [InverterApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[VectorApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs) | [UT-APP-08](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs) | 対象外 | 対象外 | ✅ |
 | REQ-PROT-01 | **SPEC-PROT-005** FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | [app_protect](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[vec_app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h)<br>[vf_reset](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | [AT-02](../../embedded-inverter-blueprint-c/tests/acceptance/test_acceptance.cpp)<br>[UT-APP-08](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-MW-08](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[ST-05](../../embedded-inverter-blueprint-c/tests/system/test_sim_scenario.cpp) | [InverterApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[VectorApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[ControlVf::reset](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs) | [UT-APP-08](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-MW-02](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[AT-02](../../embedded-inverter-blueprint-rs/crates/app_main/tests/acceptance.rs)<br>[ST-05](../../embedded-inverter-blueprint-rs/crates/app_main/tests/system_scenario.rs) | 対象外 | 対象外 | ✅ |
 | REQ-PROT-01 | **SPEC-PROT-009** ハードウェアがゲートを遮断したかを制御周期ごとに確かめ、STOP・RUN のどちらでも、遮断していれば 電流の計測値によらず過電流と同じ処理で FAULT へ遷移する。原因が続いている間は、異常リセットをしても FAULT に戻る | [app_protect](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[vec_app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h)<br>[inverter_io_measure](../../embedded-inverter-blueprint-c/layers/02_middleware/include/inverter_io.h)<br>[vec_inverter_io_measure](../../embedded-inverter-blueprint-c/layers/02_middleware/include/inverter_io.h) | [UT-APP-18](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-19](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-22](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-AVEC-05](../../embedded-inverter-blueprint-c/tests/component/test_app_vec.cpp)<br>[UT-IO-01](../../embedded-inverter-blueprint-c/tests/component/test_inverter_io.cpp)<br>[UT-IO-03](../../embedded-inverter-blueprint-c/tests/component/test_inverter_io.cpp)<br>[IT-STM-02](../../embedded-inverter-blueprint-c/tests/integration/test_app_stm32.cpp) | [InverterApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[VectorApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[InverterIo::measure](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/inverter_io.rs)<br>[VecInverterIo::measure](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/inverter_io.rs)<br>[poll_hw_trip](../../embedded-inverter-blueprint-rs/crates/03_hal/src/lib.rs) | [UT-APP-18](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-APP-19](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-APP-22](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-AVEC-05](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[UT-IO-01](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/inverter_io.rs)<br>[UT-IO-03](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/inverter_io.rs)<br>[IT-STM-02](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/tests/integration_app.rs) | 対象外 | 対象外 | ✅ |
 | REQ-PROT-01 | **SPEC-PROT-010** 計測電流が数値でない（NaN）ときは、過電流と判定する | [vf_is_overcurrent](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h)<br>[lib_absf](../../embedded-inverter-blueprint-c/library/include/lib_math.h) | [UT-APP-20](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-AVEC-04](../../embedded-inverter-blueprint-c/tests/component/test_app_vec.cpp)<br>[UT-LIB-01](../../embedded-inverter-blueprint-c/tests/component/test_library_math.cpp)<br>[UT-MW-15](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp) | [is_overcurrent](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[abs_f64](../../embedded-inverter-blueprint-rs/crates/library/src/lib.rs)<br>[abs](../../embedded-inverter-blueprint-rs/crates/library/src/lib.rs) | [UT-APP-20](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-AVEC-04](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[UT-MW-15](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-LIB-01](../../embedded-inverter-blueprint-rs/crates/library/src/lib.rs) | 対象外 | 対象外 | ✅ |
 | REQ-PROT-02-01 | **SPEC-PROT-006** FAULT 中は運転指令を受け付けない | [app_start](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[vec_app_start](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h) | [AT-02](../../embedded-inverter-blueprint-c/tests/acceptance/test_acceptance.cpp)<br>[UT-APP-11](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-AVEC-07](../../embedded-inverter-blueprint-c/tests/component/test_app_vec.cpp) | [InverterApp::start](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[VectorApp::start](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs) | [UT-APP-12](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-AVEC-07](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[AT-02](../../embedded-inverter-blueprint-rs/crates/app_main/tests/acceptance.rs) | 対象外 | 対象外 | ✅ |
 | REQ-PROT-02-01 | **SPEC-PROT-007** FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | [app_control](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[vec_app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h) | [AT-02](../../embedded-inverter-blueprint-c/tests/acceptance/test_acceptance.cpp)<br>[UT-APP-11](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-24](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[ST-06](../../embedded-inverter-blueprint-c/tests/system/test_sim_scenario.cpp) | [InverterApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[VectorApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs) | [UT-APP-12](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[AT-02](../../embedded-inverter-blueprint-rs/crates/app_main/tests/acceptance.rs)<br>[ST-06](../../embedded-inverter-blueprint-rs/crates/app_main/tests/system_scenario.rs) | 対象外 | 対象外 | ✅ |
 | REQ-PROT-02-02 | **SPEC-PROT-008** 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | [app_reset_fault](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[vec_app_reset_fault](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h) | [AT-02](../../embedded-inverter-blueprint-c/tests/acceptance/test_acceptance.cpp)<br>[UT-APP-12](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-13](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-15](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-19](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-20](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-AVEC-07](../../embedded-inverter-blueprint-c/tests/component/test_app_vec.cpp)<br>[IT-CTRL-02](../../embedded-inverter-blueprint-c/tests/integration/test_control_sim.cpp) | [InverterApp::reset_fault](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[VectorApp::reset_fault](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs) | [UT-APP-13](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-APP-14](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-APP-16](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-APP-20](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-AVEC-07](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[AT-02](../../embedded-inverter-blueprint-rs/crates/app_main/tests/acceptance.rs)<br>[IT-CTRL-02](../../embedded-inverter-blueprint-rs/crates/app_main/tests/integration_control.rs) | 対象外 | 対象外 | ✅ |
-| REQ-PROT-03 | **SPEC-PROT-011** 過電流の判定（SPEC-PROT-002・SPEC-PROT-010）が oc_trip_count 周期連続したときにトリップする。連続が oc_trip_count − 1 周期まではトリップせず、過電流でないときと同じく運転を続ける | [app_protect](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[vec_app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h)<br>[OcFilter](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h)<br>[oc_filter_update](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h)<br>[oc_filter_get_count](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | [AT-02](../../embedded-inverter-blueprint-c/tests/acceptance/test_acceptance.cpp)<br>[AT-03](../../embedded-inverter-blueprint-c/tests/acceptance/test_acceptance.cpp)<br>[UT-APP-08](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-21](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-23](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-AVEC-04](../../embedded-inverter-blueprint-c/tests/component/test_app_vec.cpp)<br>[UT-TASK-08](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[UT-MW-16](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[UT-MW-17](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[UT-MW-18](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[UT-MW-20](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[IT-CTRL-02](../../embedded-inverter-blueprint-c/tests/integration/test_control_sim.cpp)<br>[ST-04](../../embedded-inverter-blueprint-c/tests/system/test_sim_scenario.cpp)<br>[ST-05](../../embedded-inverter-blueprint-c/tests/system/test_sim_scenario.cpp) | [InverterApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[VectorApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[OcFilter::update](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[OcFilter::count](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs) | [UT-APP-08](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-APP-21](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-AVEC-04](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[UT-MW-16](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-MW-17](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-MW-18](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[AT-02](../../embedded-inverter-blueprint-rs/crates/app_main/tests/acceptance.rs)<br>[AT-03](../../embedded-inverter-blueprint-rs/crates/app_main/tests/acceptance.rs)<br>[IT-CTRL-02](../../embedded-inverter-blueprint-rs/crates/app_main/tests/integration_control.rs)<br>[ST-04](../../embedded-inverter-blueprint-rs/crates/app_main/tests/system_scenario.rs)<br>[ST-05](../../embedded-inverter-blueprint-rs/crates/app_main/tests/system_scenario.rs) | 対象外 | 対象外 | ✅ |
+| REQ-PROT-03 | **SPEC-PROT-011** 過電流の判定（SPEC-PROT-002・SPEC-PROT-010）が oc_trip_count 周期連続したときにトリップする。連続が oc_trip_count − 1 周期まではトリップせず、過電流でないときと同じく運転を続ける | [app_protect](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[vec_app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h)<br>[OcFilter](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h)<br>[oc_filter_update](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h)<br>[oc_filter_get_count](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | [AT-02](../../embedded-inverter-blueprint-c/tests/acceptance/test_acceptance.cpp)<br>[AT-03](../../embedded-inverter-blueprint-c/tests/acceptance/test_acceptance.cpp)<br>[UT-APP-08](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-21](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-23](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-AVEC-04](../../embedded-inverter-blueprint-c/tests/component/test_app_vec.cpp)<br>[UT-MW-16](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[UT-MW-17](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[UT-MW-18](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[UT-MW-20](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[IT-CTRL-02](../../embedded-inverter-blueprint-c/tests/integration/test_control_sim.cpp)<br>[ST-04](../../embedded-inverter-blueprint-c/tests/system/test_sim_scenario.cpp)<br>[ST-05](../../embedded-inverter-blueprint-c/tests/system/test_sim_scenario.cpp) | [InverterApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[VectorApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[OcFilter::update](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[OcFilter::count](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs) | [UT-APP-08](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-APP-21](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-AVEC-04](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[UT-MW-16](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-MW-17](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-MW-18](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[AT-02](../../embedded-inverter-blueprint-rs/crates/app_main/tests/acceptance.rs)<br>[AT-03](../../embedded-inverter-blueprint-rs/crates/app_main/tests/acceptance.rs)<br>[IT-CTRL-02](../../embedded-inverter-blueprint-rs/crates/app_main/tests/integration_control.rs)<br>[ST-04](../../embedded-inverter-blueprint-rs/crates/app_main/tests/system_scenario.rs)<br>[ST-05](../../embedded-inverter-blueprint-rs/crates/app_main/tests/system_scenario.rs) | 対象外 | 対象外 | ✅ |
 | REQ-PROT-03 | **SPEC-PROT-012** 過電流でない周期があれば、連続の数を 0 に戻す。初期化のときと、FAULT へ遷移するとき（ハードウェアの遮断によるものを含む）にも 0 に戻す | [app_init](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[app_protect](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[vec_app_init](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h)<br>[vec_app_tick](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h)<br>[oc_filter_reset](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h)<br>[oc_filter_update](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | [AT-03](../../embedded-inverter-blueprint-c/tests/acceptance/test_acceptance.cpp)<br>[UT-APP-21](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-22](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-MW-18](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[UT-MW-19](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp) | [InverterApp::new](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[InverterApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[VectorApp::new](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[VectorApp::tick](../../embedded-inverter-blueprint-rs/crates/01_app/src/vector.rs)<br>[OcFilter::new](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[OcFilter::reset](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[OcFilter::update](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs) | [UT-APP-21](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-APP-22](../../embedded-inverter-blueprint-rs/crates/01_app/src/lib.rs)<br>[UT-MW-18](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[UT-MW-19](../../embedded-inverter-blueprint-rs/crates/02_middleware/src/lib.rs)<br>[AT-03](../../embedded-inverter-blueprint-rs/crates/app_main/tests/acceptance.rs) | 対象外 | 対象外 | ✅ |
 
 ### ARCH — ソフトウェア構造
@@ -163,7 +163,7 @@
 |---|---|---|---|---|---|---|---|---|
 | REQ-TASK-01 | **SPEC-TASK-001** タイマ割り込みの処理 1 回につき、制御周期の処理を 1 回行う | [control_task_init](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_on_timer](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | [UT-TASK-01](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[UT-TASK-02](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[IT-CTRL-05](../../embedded-inverter-blueprint-c/tests/integration/test_control_sim.cpp) | [ControlTask::on_timer](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | [UT-TASK-01](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[IT-CTRL-05](../../embedded-inverter-blueprint-rs/crates/app_main/tests/integration_control.rs) | 対象外 | 対象外 | ✅ |
 | REQ-TASK-01 | **SPEC-TASK-002** 割り込みの間隔の最小・最大、設定した周期と間隔の差（絶対値）の最大（ジッタ）、割り込みの処理時間の最大を、 32 ビットのカウンタで計測する。カウンタが一周しても正しく計測し、計測は途中でやり直せる | [control_task_on_timer](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_on_control](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_get_timing](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_reset_timing](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[clear_timing](../../embedded-inverter-blueprint-c/layers/01_app/src/control_task.c)<br>[update_interval](../../embedded-inverter-blueprint-c/layers/01_app/src/control_task.c)<br>[update_exec](../../embedded-inverter-blueprint-c/layers/01_app/src/control_task.c) | [UT-TASK-03](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[UT-TASK-04](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[UT-TASK-05](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[UT-TASK-08](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | [TimingMeter::enter](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[TimingMeter::result](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::on_timer](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::timing](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::reset_timing](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | [UT-TASK-03](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[UT-TASK-04](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[UT-TASK-05](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | 対象外 | 対象外 | ✅ |
-| REQ-TASK-02 | **SPEC-TASK-003** 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | [control_task_on_timer](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_on_protect](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_on_control](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_start](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_stop](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_reset_fault](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_get_status](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_get_timing](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_reset_timing](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | [UT-TASK-02](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[UT-TASK-06](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[UT-TASK-08](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[UT-TASK-07](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[UT-TASK-09](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | [ControlTask::lock](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::on_timer](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::with](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::timing](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::reset_timing](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | [UT-TASK-07](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | 対象外 | 対象外 | ✅ |
+| REQ-TASK-02 | **SPEC-TASK-003** 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | [control_task_on_timer](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_on_protect](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_on_control](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_start](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_stop](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_reset_fault](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_get_status](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_get_timing](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_reset_timing](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | [UT-TASK-02](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[UT-TASK-06](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[UT-TASK-07](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | [ControlTask::lock](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::on_timer](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::with](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::timing](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::reset_timing](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | [UT-TASK-07](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | 対象外 | 対象外 | ✅ |
 | REQ-TASK-02 | **SPEC-TASK-004** 割り込み禁止区間を出るときは、入る前の状態に戻す。入る前から禁止されていれば、禁止のままにする | [ControlPort](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | [UT-TASK-06](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | [ControlTask::lock](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | [UT-TASK-06](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | 対象外 | 対象外 | ✅ |
 | REQ-TASK-02 | **SPEC-TASK-005** アプリケーションを登録するまでは、割り込みが起きても何もしない | 対象外 | 対象外 | [ControlTask::install](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::on_timer](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::with](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | [UT-TASK-02](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | 対象外 | 対象外 | ✅ |
 
@@ -172,12 +172,16 @@
 | 要求 | 仕様 | C 言語版 実装 | C 言語版 検証 | Rust 版 実装 | Rust 版 検証 | 波形表示ツール（Python） 実装 | 波形表示ツール（Python） 検証 | 判定 |
 |---|---|---|---|---|---|---|---|---|
 | REQ-FW-01 | **SPEC-FW-001** 電源を入れると、マイコンを 170 MHz で動かし、キャリア周波数 10 kHz の PWM と 0.01 s の制御周期を始め、STOP で待つ | [inverter_app_init](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[inverter_app_on_control_period](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[SysTick_Handler](../../embedded-inverter-blueprint-c/firmware/main.c)<br>[main](../../embedded-inverter-blueprint-c/firmware/main.c)<br>[board_init](../../embedded-inverter-blueprint-c/layers/03_hal/nucleo_g474re/include/board.h)<br>[board_inverter_init](../../embedded-inverter-blueprint-c/layers/03_hal/nucleo_g474re/include/board.h)<br>[board_start_interrupts](../../embedded-inverter-blueprint-c/layers/03_hal/nucleo_g474re/include/board.h) | テスト | [InverterParts::build](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/board.rs)<br>[take](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/board.rs)<br>[init](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/board.rs)<br>[Interrupts::start](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/board.rs)<br>[SysTick](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[main](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | テスト | 対象外 | 対象外 | ✅ |
-| REQ-FW-01 | **SPEC-FW-002** UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | [send_row](../../embedded-inverter-blueprint-c/firmware/inverter_app.c)<br>[inverter_app_report](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[inverter_app_execute](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[main](../../embedded-inverter-blueprint-c/firmware/main.c) | テスト | [Uart::start](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/uart.rs)<br>[parse_command](../../embedded-inverter-blueprint-rs/crates/command/src/lib.rs)<br>[LineBuffer::push](../../embedded-inverter-blueprint-rs/crates/command/src/lib.rs)<br>[send_row](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[handle_line](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[main](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | [UT-SCMD-08](../../embedded-inverter-blueprint-rs/crates/command/src/lib.rs)<br>テスト | 対象外 | 対象外 | ✅ |
+| REQ-FW-01 | **SPEC-FW-002** UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | [send_row](../../embedded-inverter-blueprint-c/firmware/inverter_app.c)<br>[inverter_app_on_record](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[inverter_app_report](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[inverter_app_execute](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[main](../../embedded-inverter-blueprint-c/firmware/main.c) | テスト | [Uart::start](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/uart.rs)<br>[parse_command](../../embedded-inverter-blueprint-rs/crates/command/src/lib.rs)<br>[LineBuffer::push](../../embedded-inverter-blueprint-rs/crates/command/src/lib.rs)<br>[send_row](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[handle_line](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[main](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | [UT-SCMD-08](../../embedded-inverter-blueprint-rs/crates/command/src/lib.rs)<br>テスト | 対象外 | 対象外 | ✅ |
 | REQ-FW-01 | **SPEC-FW-003** UART の指令で、制御周期の間隔・ジッタ・処理時間（SPEC-TASK-002）を出力し、計測をやり直せる | [send_timing](../../embedded-inverter-blueprint-c/firmware/inverter_app.c)<br>[inverter_app_execute](../../embedded-inverter-blueprint-c/firmware/inverter_app.h) | テスト | [send_timing](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[handle_line](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | テスト | 対象外 | 対象外 | ✅ |
 | REQ-FW-01 | **SPEC-FW-004** 実機インバータの初期化に失敗したときと、CPU の異常（HardFault）が起きたときは、ゲートを遮断し、電源を入れ直すまで運転しない | [inverter_app_init](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[inverter_app_on_cpu_fault](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[HardFault_Handler](../../embedded-inverter-blueprint-c/firmware/main.c)<br>[board_force_pwm_off](../../embedded-inverter-blueprint-c/layers/03_hal/nucleo_g474re/include/board.h) | テスト | [halt](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/board.rs)<br>[shutdown](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/tim1.rs)<br>[HardFault](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[panic](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[main](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | テスト | 対象外 | 対象外 | ✅ |
 | REQ-FW-01 | **SPEC-FW-007** 遮断信号（SPEC-HW-015）は PB12 で受ける。配線が外れているときは遮断する | [board_init](../../embedded-inverter-blueprint-c/layers/03_hal/nucleo_g474re/include/board.h) | テスト | [init](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/board.rs) | テスト | 対象外 | 対象外 | ✅ |
 | REQ-FW-02 | **SPEC-FW-005** 仮想評価ボードは、実機に書き込むものと同じファームウェアを動かす。PWM のデューティ比・出力の許可・ピンの設定から モータに加わる電圧を決め、誘導電動機の電流と回転速度を計算して、電流を AD 変換値として返す | — | テスト | — | テスト | 対象外 | 対象外 | ✅ |
 | REQ-FW-02 | **SPEC-FW-006** 運転・停止・過電流トリップ・異常リセットを、仮想評価ボードで自動的に確かめる | — | テスト | — | テスト | 対象外 | 対象外 | ✅ |
+| REQ-FW-03 | **SPEC-FW-008** 1 ms ごとに電流を計測し、過電流の判定が 5 回連続したら FAULT にしてゲートを遮断する。4 回までなら運転を続ける | [inverter_app_on_protect](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[control_task_on_protect](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[periodic_task](../../embedded-inverter-blueprint-c/rtos/app/periodic_tasks.h) | [UT-TASK-08](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>テスト | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
+| REQ-FW-03 | **SPEC-FW-009** 5 ms ごとに、状態の切り替え・加減速ランプ・出力電圧の計算を行い、PWM へ指令する | [inverter_app_on_output](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[control_task_on_control](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[periodic_task](../../embedded-inverter-blueprint-c/rtos/app/periodic_tasks.h) | [UT-TASK-08](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>テスト | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
+| REQ-FW-03 | **SPEC-FW-010** 保護の判定と出力の処理は、互いに割り込ませない。異常で遮断したゲートを、ほかのタスクの処理で有効に戻さない | [control_task_on_protect](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_on_control](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[periodic_task](../../embedded-inverter-blueprint-c/rtos/app/periodic_tasks.h) | [UT-TASK-08](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[UT-TASK-09](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>テスト | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
+| REQ-FW-03 | **SPEC-FW-011** 10 ms ごとの処理が間に合わないときも、過電流の遮断と、運転・停止の指令の受け付けを続ける | [periodic_task](../../embedded-inverter-blueprint-c/rtos/app/periodic_tasks.h)<br>[command_task](../../embedded-inverter-blueprint-c/rtos/app/periodic_tasks.h) | テスト | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
 
 ## 3. XDDP トレーサビリティマトリクス（仕様 × モジュール）
 
@@ -189,96 +193,100 @@
 
 ### C 言語版
 
-| 仕様 | 01_app | 02_middleware | 03_hal | 04_hardware | app_main | build | firmware | library | tests |
-|---|---|---|---|---|---|---|---|---|---|
-| SPEC-CMD-001 | ●2 | ●1 |  |  |  |  |  |  | ○4 |
-| SPEC-CMD-002 | ●5 | ●1 |  |  |  |  |  |  | ○5 |
-| SPEC-CMD-003 | ●5 |  |  |  |  |  |  |  | ○2 |
-| SPEC-CMD-004 | ●3 |  |  |  |  |  |  |  | ○2 |
-| SPEC-CMD-005 | ●2 | ●1 |  |  |  |  |  |  | ○3 |
-| SPEC-CMD-006 | ●4 |  |  |  |  |  |  |  | ○5 |
-| SPEC-CMD-007 | ●8 | ●1 |  |  |  |  |  |  | ○3 |
-| SPEC-CMD-008 | ●1 |  |  |  |  |  |  |  | ○2 |
-| SPEC-CMD-009 | ●1 |  |  |  |  |  |  |  | ○1 |
-| SPEC-VF-001 |  | ●1 |  |  |  |  |  |  | ○3 |
-| SPEC-VF-002 |  | ●1 |  |  |  |  |  |  | ○3 |
-| SPEC-VF-003 |  | ●1 |  |  |  |  |  |  | ○1 |
-| SPEC-VF-004 | ●1 | ●1 |  |  |  |  |  |  | ○4 |
-| SPEC-VF-005 |  | ●1 |  |  |  |  |  |  | ○5 |
-| SPEC-VF-006 |  | ●1 |  |  |  |  |  |  | ○2 |
-| SPEC-VF-007 |  | ●1 |  |  |  |  |  |  | ○4 |
-| SPEC-VF-008 |  | ●1 |  |  |  |  |  |  | ○1 |
-| SPEC-VEC-001 |  | ●1 |  |  |  |  |  |  | ○2 |
-| SPEC-VEC-002 |  | ●1 |  |  |  |  |  |  | ○2 |
-| SPEC-VEC-003 |  | ●2 |  |  |  |  |  |  | ○3 |
-| SPEC-VEC-004 |  | ●2 |  |  |  |  |  | ●4 | ○8 |
-| SPEC-VEC-005 | ●1 | ●3 |  |  |  |  |  |  | ○4 |
-| SPEC-VEC-006 |  | ●1 |  |  |  |  |  |  | ○1 |
-| SPEC-VEC-007 |  | ●1 |  |  |  |  |  |  | ○2 |
-| SPEC-VEC-008 |  | ●1 |  |  |  |  |  |  | ○1 |
-| SPEC-VEC-011 |  | ●1 |  |  |  |  |  |  | ○2 |
-| SPEC-VEC-013 |  | ●1 |  |  |  |  |  |  | ○4 |
-| SPEC-VEC-009 | ●2 |  |  |  |  |  |  |  | ○3 |
-| SPEC-VEC-010 | ●2 | ●2 |  |  | ●1 |  |  |  | ○6 |
-| SPEC-VEC-012 | ●2 |  |  |  |  |  |  |  | ○3 |
-| SPEC-VEC-014 | ●2 |  |  |  |  |  |  |  | ○4 |
-| SPEC-VEC-015 |  |  |  |  | ●1 |  |  |  | ○3 |
-| SPEC-VEC-016 | ●1 |  |  |  |  |  |  |  | ○1 |
-| SPEC-VEC-017 | ●5 |  |  |  | ●2 |  |  |  | ○2 |
-| SPEC-VEC-023 |  |  |  |  | ●1 |  |  |  | ○5 |
-| SPEC-VEC-022 |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-018 |  |  | ●6 | ●6 | ●1 |  |  |  | ○6 |
-| SPEC-VEC-019 |  |  | ●1 | ●2 |  |  |  |  | ○4 |
-| SPEC-VEC-020 |  |  | ●1 | ●2 |  |  |  |  | ○4 |
-| SPEC-VEC-021 |  |  |  |  |  |  |  |  | ○3 |
-| SPEC-PROT-001 | ●3 |  |  |  |  |  |  |  | ○4 |
-| SPEC-PROT-002 |  | ●1 |  |  |  |  |  |  | ○7 |
-| SPEC-PROT-003 | ●5 | ●2 |  |  |  |  |  |  | ○10 |
-| SPEC-PROT-004 | ●2 |  |  |  |  |  |  |  | ○3 |
-| SPEC-PROT-005 | ●3 | ●1 |  |  |  |  |  |  | ○4 |
-| SPEC-PROT-009 | ●3 | ●2 |  |  |  |  |  |  | ○7 |
-| SPEC-PROT-010 |  | ●1 |  |  |  |  |  | ●1 | ○4 |
-| SPEC-PROT-006 | ●2 |  |  |  |  |  |  |  | ○3 |
-| SPEC-PROT-007 | ●3 |  |  |  |  |  |  |  | ○4 |
-| SPEC-PROT-008 | ●2 |  |  |  |  |  |  |  | ○8 |
-| SPEC-PROT-011 | ●3 | ●3 |  |  |  |  |  |  | ○14 |
-| SPEC-PROT-012 | ●5 | ●2 |  |  |  |  |  |  | ○5 |
-| SPEC-ARCH-001 |  | ●8 | ●4 |  |  |  |  |  | ○9 |
-| SPEC-ARCH-002 |  |  |  |  |  | ●1 ○1 |  |  |  |
-| SPEC-ARCH-003 |  |  |  |  |  | ○1 |  |  |  |
-| SPEC-SIM-001 |  |  | ●3 | ●4 |  |  |  |  | ○7 |
-| SPEC-SIM-002 |  |  | ●1 | ●1 | ●2 |  |  |  | ○6 |
-| SPEC-SIM-003 |  |  |  |  | ●1 |  |  |  | ○2 |
-| SPEC-SIM-004 |  |  |  |  |  |  |  |  |  |
-| SPEC-SIM-005 |  |  |  |  | ●1 |  |  |  | ○6 |
-| SPEC-SIM-006 |  |  |  |  | ●1 |  |  |  | ○7 |
-| SPEC-SIM-007 |  |  |  |  | ●3 |  |  |  | ○9 |
-| SPEC-SIM-008 |  |  |  |  | ●1 |  |  |  | ○7 |
-| SPEC-HW-001 |  |  | ●1 |  |  | ●1 |  |  | ○1 |
-| SPEC-HW-002 |  |  | ●5 |  |  |  |  |  | ○2 |
-| SPEC-HW-003 |  |  | ●4 |  |  |  |  |  | ○2 |
-| SPEC-HW-004 |  |  | ●2 |  |  |  |  |  | ○2 |
-| SPEC-HW-005 |  |  | ●2 |  |  |  |  |  | ○1 |
-| SPEC-HW-006 |  |  | ●3 |  |  |  |  |  | ○1 |
-| SPEC-HW-007 |  |  | ●2 |  |  |  |  |  | ○2 |
-| SPEC-HW-008 |  |  | ●2 |  |  |  |  |  | ○2 |
-| SPEC-HW-009 |  |  | ●2 |  |  |  |  |  | ○1 |
-| SPEC-HW-010 |  |  | ●4 |  |  |  |  |  | ○2 |
-| SPEC-HW-011 |  |  | ●1 |  |  |  |  |  | ○1 |
-| SPEC-HW-014 |  |  | ●1 |  |  |  |  |  | ○1 |
-| SPEC-HW-015 |  |  | ●1 |  |  |  |  |  | ○1 |
-| SPEC-HW-016 |  |  | ●2 |  |  |  |  |  | ○2 |
-| SPEC-TASK-001 | ●2 |  |  |  |  |  |  |  | ○3 |
-| SPEC-TASK-002 | ●7 |  |  |  |  |  |  |  | ○4 |
-| SPEC-TASK-003 | ●9 |  |  |  |  |  |  |  | ○5 |
-| SPEC-TASK-004 | ●1 |  |  |  |  |  |  |  | ○1 |
-| SPEC-FW-001 |  |  | ●3 |  |  |  | ●4 |  |  |
-| SPEC-FW-002 |  |  |  |  |  |  | ●4 |  |  |
-| SPEC-FW-003 |  |  |  |  |  |  | ●2 |  |  |
-| SPEC-FW-004 |  |  | ●1 |  |  |  | ●3 |  |  |
-| SPEC-FW-007 |  |  | ●1 |  |  |  |  |  |  |
-| SPEC-FW-005 |  |  |  |  |  |  |  |  |  |
-| SPEC-FW-006 |  |  |  |  |  |  |  |  |  |
+| 仕様 | 01_app | 02_middleware | 03_hal | 04_hardware | app_main | build | firmware | library | rtos | tests |
+|---|---|---|---|---|---|---|---|---|---|---|
+| SPEC-CMD-001 | ●2 | ●1 |  |  |  |  |  |  |  | ○4 |
+| SPEC-CMD-002 | ●5 | ●1 |  |  |  |  |  |  |  | ○5 |
+| SPEC-CMD-003 | ●5 |  |  |  |  |  |  |  |  | ○2 |
+| SPEC-CMD-004 | ●3 |  |  |  |  |  |  |  |  | ○2 |
+| SPEC-CMD-005 | ●2 | ●1 |  |  |  |  |  |  |  | ○3 |
+| SPEC-CMD-006 | ●4 |  |  |  |  |  |  |  |  | ○5 |
+| SPEC-CMD-007 | ●8 | ●1 |  |  |  |  |  |  |  | ○3 |
+| SPEC-CMD-008 | ●1 |  |  |  |  |  |  |  |  | ○2 |
+| SPEC-CMD-009 | ●1 |  |  |  |  |  |  |  |  | ○1 |
+| SPEC-VF-001 |  | ●1 |  |  |  |  |  |  |  | ○3 |
+| SPEC-VF-002 |  | ●1 |  |  |  |  |  |  |  | ○3 |
+| SPEC-VF-003 |  | ●1 |  |  |  |  |  |  |  | ○1 |
+| SPEC-VF-004 | ●1 | ●1 |  |  |  |  |  |  |  | ○4 |
+| SPEC-VF-005 |  | ●1 |  |  |  |  |  |  |  | ○5 |
+| SPEC-VF-006 |  | ●1 |  |  |  |  |  |  |  | ○2 |
+| SPEC-VF-007 |  | ●1 |  |  |  |  |  |  |  | ○4 |
+| SPEC-VF-008 |  | ●1 |  |  |  |  |  |  |  | ○1 |
+| SPEC-VEC-001 |  | ●1 |  |  |  |  |  |  |  | ○2 |
+| SPEC-VEC-002 |  | ●1 |  |  |  |  |  |  |  | ○2 |
+| SPEC-VEC-003 |  | ●2 |  |  |  |  |  |  |  | ○3 |
+| SPEC-VEC-004 |  | ●2 |  |  |  |  |  | ●4 |  | ○8 |
+| SPEC-VEC-005 | ●1 | ●3 |  |  |  |  |  |  |  | ○4 |
+| SPEC-VEC-006 |  | ●1 |  |  |  |  |  |  |  | ○1 |
+| SPEC-VEC-007 |  | ●1 |  |  |  |  |  |  |  | ○2 |
+| SPEC-VEC-008 |  | ●1 |  |  |  |  |  |  |  | ○1 |
+| SPEC-VEC-011 |  | ●1 |  |  |  |  |  |  |  | ○2 |
+| SPEC-VEC-013 |  | ●1 |  |  |  |  |  |  |  | ○4 |
+| SPEC-VEC-009 | ●2 |  |  |  |  |  |  |  |  | ○3 |
+| SPEC-VEC-010 | ●2 | ●2 |  |  | ●1 |  |  |  |  | ○6 |
+| SPEC-VEC-012 | ●2 |  |  |  |  |  |  |  |  | ○3 |
+| SPEC-VEC-014 | ●2 |  |  |  |  |  |  |  |  | ○4 |
+| SPEC-VEC-015 |  |  |  |  | ●1 |  |  |  |  | ○3 |
+| SPEC-VEC-016 | ●1 |  |  |  |  |  |  |  |  | ○1 |
+| SPEC-VEC-017 | ●5 |  |  |  | ●2 |  |  |  |  | ○2 |
+| SPEC-VEC-023 |  |  |  |  | ●1 |  |  |  |  | ○5 |
+| SPEC-VEC-022 |  |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-018 |  |  | ●6 | ●6 | ●1 |  |  |  |  | ○6 |
+| SPEC-VEC-019 |  |  | ●1 | ●2 |  |  |  |  |  | ○4 |
+| SPEC-VEC-020 |  |  | ●1 | ●2 |  |  |  |  |  | ○4 |
+| SPEC-VEC-021 |  |  |  |  |  |  |  |  |  | ○3 |
+| SPEC-PROT-001 | ●3 |  |  |  |  |  |  |  |  | ○4 |
+| SPEC-PROT-002 |  | ●1 |  |  |  |  |  |  |  | ○7 |
+| SPEC-PROT-003 | ●5 | ●2 |  |  |  |  |  |  |  | ○10 |
+| SPEC-PROT-004 | ●2 |  |  |  |  |  |  |  |  | ○2 |
+| SPEC-PROT-005 | ●3 | ●1 |  |  |  |  |  |  |  | ○4 |
+| SPEC-PROT-009 | ●3 | ●2 |  |  |  |  |  |  |  | ○7 |
+| SPEC-PROT-010 |  | ●1 |  |  |  |  |  | ●1 |  | ○4 |
+| SPEC-PROT-006 | ●2 |  |  |  |  |  |  |  |  | ○3 |
+| SPEC-PROT-007 | ●3 |  |  |  |  |  |  |  |  | ○4 |
+| SPEC-PROT-008 | ●2 |  |  |  |  |  |  |  |  | ○8 |
+| SPEC-PROT-011 | ●3 | ●3 |  |  |  |  |  |  |  | ○13 |
+| SPEC-PROT-012 | ●5 | ●2 |  |  |  |  |  |  |  | ○5 |
+| SPEC-ARCH-001 |  | ●8 | ●4 |  |  |  |  |  |  | ○9 |
+| SPEC-ARCH-002 |  |  |  |  |  | ●1 ○1 |  |  |  |  |
+| SPEC-ARCH-003 |  |  |  |  |  | ○1 |  |  |  |  |
+| SPEC-SIM-001 |  |  | ●3 | ●4 |  |  |  |  |  | ○7 |
+| SPEC-SIM-002 |  |  | ●1 | ●1 | ●2 |  |  |  |  | ○6 |
+| SPEC-SIM-003 |  |  |  |  | ●1 |  |  |  |  | ○2 |
+| SPEC-SIM-004 |  |  |  |  |  |  |  |  |  |  |
+| SPEC-SIM-005 |  |  |  |  | ●1 |  |  |  |  | ○6 |
+| SPEC-SIM-006 |  |  |  |  | ●1 |  |  |  |  | ○7 |
+| SPEC-SIM-007 |  |  |  |  | ●3 |  |  |  |  | ○9 |
+| SPEC-SIM-008 |  |  |  |  | ●1 |  |  |  |  | ○7 |
+| SPEC-HW-001 |  |  | ●1 |  |  | ●1 |  |  |  | ○1 |
+| SPEC-HW-002 |  |  | ●5 |  |  |  |  |  |  | ○2 |
+| SPEC-HW-003 |  |  | ●4 |  |  |  |  |  |  | ○2 |
+| SPEC-HW-004 |  |  | ●2 |  |  |  |  |  |  | ○2 |
+| SPEC-HW-005 |  |  | ●2 |  |  |  |  |  |  | ○1 |
+| SPEC-HW-006 |  |  | ●3 |  |  |  |  |  |  | ○1 |
+| SPEC-HW-007 |  |  | ●2 |  |  |  |  |  |  | ○2 |
+| SPEC-HW-008 |  |  | ●2 |  |  |  |  |  |  | ○2 |
+| SPEC-HW-009 |  |  | ●2 |  |  |  |  |  |  | ○1 |
+| SPEC-HW-010 |  |  | ●4 |  |  |  |  |  |  | ○2 |
+| SPEC-HW-011 |  |  | ●1 |  |  |  |  |  |  | ○1 |
+| SPEC-HW-014 |  |  | ●1 |  |  |  |  |  |  | ○1 |
+| SPEC-HW-015 |  |  | ●1 |  |  |  |  |  |  | ○1 |
+| SPEC-HW-016 |  |  | ●2 |  |  |  |  |  |  | ○2 |
+| SPEC-TASK-001 | ●2 |  |  |  |  |  |  |  |  | ○3 |
+| SPEC-TASK-002 | ●7 |  |  |  |  |  |  |  |  | ○4 |
+| SPEC-TASK-003 | ●9 |  |  |  |  |  |  |  |  | ○3 |
+| SPEC-TASK-004 | ●1 |  |  |  |  |  |  |  |  | ○1 |
+| SPEC-FW-001 |  |  | ●3 |  |  |  | ●4 |  |  |  |
+| SPEC-FW-002 |  |  |  |  |  |  | ●5 |  |  |  |
+| SPEC-FW-003 |  |  |  |  |  |  | ●2 |  |  |  |
+| SPEC-FW-004 |  |  | ●1 |  |  |  | ●3 |  |  |  |
+| SPEC-FW-007 |  |  | ●1 |  |  |  |  |  |  |  |
+| SPEC-FW-005 |  |  |  |  |  |  |  |  |  |  |
+| SPEC-FW-006 |  |  |  |  |  |  |  |  |  |  |
+| SPEC-FW-008 | ●1 |  |  |  |  |  | ●1 |  | ●1 | ○1 |
+| SPEC-FW-009 | ●1 |  |  |  |  |  | ●1 |  | ●1 | ○1 |
+| SPEC-FW-010 | ●2 |  |  |  |  |  |  |  | ●1 | ○2 |
+| SPEC-FW-011 |  |  |  |  |  |  |  |  | ●2 |  |
 
 ### Rust 版
 
@@ -428,8 +436,8 @@
 | 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | ControlPort | 実装 | SPEC-TASK-004 |
 | 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_init | 実装 | SPEC-TASK-001 |
 | 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_on_timer | 実装 | SPEC-TASK-001, SPEC-TASK-002, SPEC-TASK-003 |
-| 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_on_protect | 実装 | SPEC-TASK-003 |
-| 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_on_control | 実装 | SPEC-TASK-002, SPEC-TASK-003 |
+| 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_on_protect | 実装 | SPEC-FW-008, SPEC-FW-010, SPEC-TASK-003 |
+| 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_on_control | 実装 | SPEC-FW-009, SPEC-FW-010, SPEC-TASK-002, SPEC-TASK-003 |
 | 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_start | 実装 | SPEC-TASK-003 |
 | 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_stop | 実装 | SPEC-TASK-003 |
 | 01_app | [layers/01_app/include/control_task.h](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | control_task_reset_fault | 実装 | SPEC-TASK-003 |
@@ -535,6 +543,9 @@
 | firmware | [firmware/inverter_app.c](../../embedded-inverter-blueprint-c/firmware/inverter_app.c) | send_timing | 実装 | SPEC-FW-003 |
 | firmware | [firmware/inverter_app.h](../../embedded-inverter-blueprint-c/firmware/inverter_app.h) | inverter_app_init | 実装 | SPEC-FW-001, SPEC-FW-004 |
 | firmware | [firmware/inverter_app.h](../../embedded-inverter-blueprint-c/firmware/inverter_app.h) | inverter_app_on_control_period | 実装 | SPEC-FW-001 |
+| firmware | [firmware/inverter_app.h](../../embedded-inverter-blueprint-c/firmware/inverter_app.h) | inverter_app_on_protect | 実装 | SPEC-FW-008 |
+| firmware | [firmware/inverter_app.h](../../embedded-inverter-blueprint-c/firmware/inverter_app.h) | inverter_app_on_output | 実装 | SPEC-FW-009 |
+| firmware | [firmware/inverter_app.h](../../embedded-inverter-blueprint-c/firmware/inverter_app.h) | inverter_app_on_record | 実装 | SPEC-FW-002 |
 | firmware | [firmware/inverter_app.h](../../embedded-inverter-blueprint-c/firmware/inverter_app.h) | inverter_app_on_cpu_fault | 実装 | SPEC-FW-004 |
 | firmware | [firmware/inverter_app.h](../../embedded-inverter-blueprint-c/firmware/inverter_app.h) | inverter_app_report | 実装 | SPEC-FW-002 |
 | firmware | [firmware/inverter_app.h](../../embedded-inverter-blueprint-c/firmware/inverter_app.h) | inverter_app_execute | 実装 | SPEC-FW-002, SPEC-FW-003 |
@@ -545,6 +556,8 @@
 | library | [library/include/lib_math.h](../../embedded-inverter-blueprint-c/library/include/lib_math.h) | lib_wrap_pi | 実装 | SPEC-VEC-004 |
 | library | [library/include/lib_math.h](../../embedded-inverter-blueprint-c/library/include/lib_math.h) | lib_sinf | 実装 | SPEC-VEC-004 |
 | library | [library/include/lib_math.h](../../embedded-inverter-blueprint-c/library/include/lib_math.h) | lib_sqrtf | 実装 | SPEC-VEC-004 |
+| rtos | [rtos/app/periodic_tasks.h](../../embedded-inverter-blueprint-c/rtos/app/periodic_tasks.h) | periodic_task | 実装 | SPEC-FW-008, SPEC-FW-009, SPEC-FW-010, SPEC-FW-011 |
+| rtos | [rtos/app/periodic_tasks.h](../../embedded-inverter-blueprint-c/rtos/app/periodic_tasks.h) | command_task | 実装 | SPEC-FW-011 |
 | tests | [tests/acceptance/test_acceptance.cpp](../../embedded-inverter-blueprint-c/tests/acceptance/test_acceptance.cpp) | AT-01 | 検証 | SPEC-CMD-002, SPEC-CMD-005, SPEC-CMD-006, SPEC-VF-001, SPEC-VF-005, SPEC-VF-006 |
 | tests | [tests/acceptance/test_acceptance.cpp](../../embedded-inverter-blueprint-c/tests/acceptance/test_acceptance.cpp) | AT-02 | 検証 | SPEC-PROT-003, SPEC-PROT-005, SPEC-PROT-006, SPEC-PROT-007, SPEC-PROT-008, SPEC-PROT-011 |
 | tests | [tests/acceptance/test_acceptance.cpp](../../embedded-inverter-blueprint-c/tests/acceptance/test_acceptance.cpp) | AT-03 | 検証 | SPEC-PROT-011, SPEC-PROT-012 |
@@ -589,9 +602,9 @@
 | tests | [tests/component/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | UT-TASK-04 | 検証 | SPEC-TASK-002 |
 | tests | [tests/component/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | UT-TASK-05 | 検証 | SPEC-TASK-002 |
 | tests | [tests/component/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | UT-TASK-06 | 検証 | SPEC-TASK-003, SPEC-TASK-004 |
-| tests | [tests/component/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | UT-TASK-08 | 検証 | SPEC-TASK-002, SPEC-TASK-003, SPEC-PROT-011 |
+| tests | [tests/component/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | UT-TASK-08 | 検証 | SPEC-FW-008, SPEC-FW-009, SPEC-FW-010, SPEC-TASK-002 |
 | tests | [tests/component/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | UT-TASK-07 | 検証 | SPEC-TASK-003 |
-| tests | [tests/component/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | UT-TASK-09 | 検証 | SPEC-TASK-003, SPEC-PROT-004 |
+| tests | [tests/component/test_control_task.cpp](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | UT-TASK-09 | 検証 | SPEC-FW-010 |
 | tests | [tests/component/test_hardware_sim_motor.cpp](../../embedded-inverter-blueprint-c/tests/component/test_hardware_sim_motor.cpp) | UT-DRV-01 | 検証 | SPEC-SIM-001 |
 | tests | [tests/component/test_hardware_sim_motor.cpp](../../embedded-inverter-blueprint-c/tests/component/test_hardware_sim_motor.cpp) | UT-DRV-02 | 検証 | SPEC-SIM-001 |
 | tests | [tests/component/test_hardware_sim_motor.cpp](../../embedded-inverter-blueprint-c/tests/component/test_hardware_sim_motor.cpp) | UT-DRV-03 | 検証 | SPEC-SIM-002 |

@@ -15,7 +15,7 @@
 /* 周期 [us] */
 #define PERIOD_1MS_US  1000U
 #define PERIOD_5MS_US  5000U
-#define PERIOD_10MS_US 10000U /* 制御周期（INVERTER_CONTROL_HZ と同じ） */
+#define PERIOD_10MS_US 10000U /* 記録の周期（INVERTER_RECORD_HZ と同じ） */
 
 /* 周期タスクの番号（タスクに渡す値と、計測結果の配列の添字） */
 #define INDEX_1MS  0
@@ -23,8 +23,7 @@
 #define INDEX_10MS 2
 
 /* スタックの大きさ [byte] */
-#define STACK_PERIODIC 1024
-#define STACK_CONTROL  2048
+#define STACK_PERIODIC 2048
 #define STACK_COMMAND  2048
 #define STACK_REPORT   2048
 
