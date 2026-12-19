@@ -22,6 +22,8 @@ from waveform_viewer.acquisition import Acquisition
 from waveform_viewer.buffer import SampleBuffer
 from waveform_viewer.display import DEFAULT_WINDOW_S, DisplayController
 from waveform_viewer.recording import DEFAULT_REPLAY_SPEED, FileSource
+from waveform_viewer.scenario import Scenario, ScenarioError, load
+from waveform_viewer.scenario_run import Outcome, ScenarioRunner
 from waveform_viewer.sources import (
     BOARD_MOTOR_PORT,
     BOARD_UART_PORT,
@@ -89,6 +91,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--window", type=float, default=DEFAULT_WINDOW_S, help="表示する時間幅 [s]（1〜60）"
     )
     p.add_argument("--no-trigger", action="store_true", help="FAULT への遷移で波形を止めない")
+    p.add_argument(
+        "--scenario",
+        metavar="FILE",
+        help="テストシナリオ（UML の状態遷移図）を実行する（--virtual-board と --headless のとき）",
+    )
     p.add_argument(
         "--headless", action="store_true", help="画面を開かず、件数を 1 秒ごとに表示する"
     )
@@ -180,7 +187,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv: 起動オプション（``None`` ならコマンドラインから読む）
 
     Returns:
-        終了コード（0: 正常 / 1: 取得中の異常 / 2: 起動オプションの誤り）
+        終了コード（0: 正常か合格 / 1: 取得中の異常か不合格 / 2: 起動オプションかシナリオの誤り）
 
     """
     _tolerate_console_encoding()
@@ -188,6 +195,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.file and not os.path.isfile(args.file):
         parser.error(f"記録のファイルがありません: {args.file}")
+    scenario = None
+    if args.scenario:
+        if not (args.virtual_board and args.headless):
+            parser.error("--scenario は、--virtual-board と --headless と一緒に使います")
+        try:
+            scenario = load(args.scenario)
+        except ScenarioError as e:
+            parser.error(f"シナリオを読めません: {args.scenario}\n{e}")
     acq = Acquisition(make_source(args), SampleBuffer(), make_motor(args))
     if not args.headless:
         from waveform_viewer.gui import run_gui  # Qt は画面を開くときだけ読み込む
@@ -195,7 +210,50 @@ def main(argv: Sequence[str] | None = None) -> int:
         controller = DisplayController(acq.buffer, window_s=args.window)
         controller.trigger_enabled = not args.no_trigger
         return run_gui(acq, controller, args.speed)
+    if scenario is not None:
+        return run_scenario(acq, scenario)
     return run_headless(acq)
+
+
+# @trace SPEC-TOOL-032
+def run_scenario(acq: Acquisition, scenario: Scenario) -> int:
+    """画面を開かずにシナリオを 1 回実行し、段階と結果を表示する.
+
+    Args:
+        acq: 仮想評価ボードにつなぐ取得スレッド（まだ始めていないもの）
+        scenario: 実行するシナリオ
+
+    Returns:
+        終了コード（0: 合格 / 1: 不合格か中止か実行できない）
+
+    """
+    try:
+        acq.start()
+    except OSError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    runner = ScenarioRunner(scenario, acq)
+    shown = 0
+    try:
+        runner.start()
+        while True:
+            running = runner.running
+            progress = runner.progress
+            for step in progress.steps[shown:]:
+                print(f"{step.time_s:8.3f} s  {step.stage}（{step.label}）", flush=True)
+            shown = len(progress.steps)
+            if not running:
+                break
+            runner.join(0.1)
+    except KeyboardInterrupt:
+        runner.abort()
+        progress = runner.progress
+    finally:
+        acq.stop()
+    if progress.message:
+        print(progress.message, file=sys.stderr)
+    print(f"結果: {progress.outcome.value}")
+    return 0 if progress.outcome is Outcome.PASSED else 1
 
 
 def run_headless(acq: Acquisition) -> int:

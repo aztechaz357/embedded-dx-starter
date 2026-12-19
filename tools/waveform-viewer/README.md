@@ -54,6 +54,7 @@ uv run waveform-viewer --file waveform.csv --speed 0
 | `--speed 倍率` | 記録の再生の速さ（実時間の倍率、既定 1。0 は待たずに一度に読み込む）。`--file` と画面の「CSV 読込」で使う |
 | `--manual` | シミュレータを標準シナリオなしで起動し、操作パネルの指令だけで動かす（`--sim` のとき） |
 | `--control vf\|vector` | シミュレータの制御方式（既定 vf。`--sim` のとき） |
+| `--scenario ファイル` | テストシナリオを 1 回実行し、合否を返す（`--virtual-board` と `--headless` のとき） |
 | `--headless` | 画面を開かず、受信した件数と最新のサンプルを 1 秒ごとに表示する（Ctrl+C で終了） |
 
 ### 画面の操作
@@ -153,6 +154,48 @@ uv run waveform-viewer --file result.csv --speed 0
 - 窓口につながらないときは、表の場所に理由が出ます。波形はそのまま見られます。
 - 実機（`--serial`）につないだときは、出ません。
 
+### テストシナリオを実行する
+
+負荷の変動や外乱の順序と、正しい動きを、UML の状態遷移図（Mermaid の文字）で描き、仮想評価ボードで実行します。GitHub では、次のように図で見えます（[scenarios/overload.mmd](scenarios/overload.mmd)）。
+
+```mermaid
+stateDiagram-v2
+    %% 定格の負荷では運転を続け、過負荷では過電流の保護で止まることを確かめる
+    [*] --> 加速 : run 50
+    加速 --> 無負荷 : when freq_hz >= 50
+    加速 --> 不合格 : after 3 s
+    無負荷 --> 定格負荷 : after 0.5 s / load_nm = 5
+    定格負荷 --> 不合格 : when state == FAULT
+    定格負荷 --> 過負荷 : after 1.0 s / load_nm = 20
+    過負荷 --> 合格 : when state == FAULT
+    過負荷 --> 不合格 : after 0.5 s
+    合格 --> [*]
+    不合格 --> [*]
+```
+
+```sh
+uv run waveform-viewer --virtual-board --headless --scenario scenarios/overload.mmd
+```
+
+1 つの状態が 1 段階です。矢印には「きっかけ / すること」を書きます。矢印が複数あるときは、先に書いたものから調べます。
+
+| 書き方 | 意味 |
+|---|---|
+| `after 1.0 s` | その段階に入ってから 1.0 秒後（0〜600 秒） |
+| `when freq_hz >= 50` | 波形の値が条件に合ったとき。`freq_hz`・`voltage_v`・`current_a` と、調整用のファームウェアでは変数の一覧の名前を使える。比べ方は `>=` `<=` `>` `<` `==` `!=` |
+| `when state == FAULT` | 状態が STOP・RUN・FAULT になったとき |
+| `run 50`・`stop`・`reset` | 運転・停止・異常リセット |
+| `load_nm = 5` | 仮想モータの条件を変える（`load_nm`・`noise_a`・`offset_a`・`dc_v`） |
+| `noise_a = 3 for 0.2 s` | 0.2 秒だけ変えて、元に戻す |
+| `run 50, load_nm = 2` | することを並べる |
+| `合格 --> [*]`・`不合格 --> [*]` | 終わりの段階。着いたほうが結果になる |
+
+- STOP のときだけ始められます。書き方・名前・範囲を先に調べ、誤りがあれば、何も変えずに理由を出します。
+- 終わったとき・中止したとき（Ctrl+C）は、停止指令を送り、条件を始める前の値に戻します。接続が切れたときは戻せないので、そのことを表示します。
+- 終了コードは、合格が 0、不合格・中止・異常が 1、書き方の誤りが 2 です。自動テストに使えます。
+- 波形を見てから指令を送るので、起こる時刻は数十 ms 遅れ、実行のたびに少し変わります。`for` の長さは変わりません。
+- 実機（`--serial`）では実行できません。
+
 ### 1 ms ごとの記録
 
 ASP3 を使う調整用のファームウェア（`just run-asp3-tune`）は、過電流を 1 ms ごとに判定し、約 5 ms で止めます。10 ms ごとの波形では見えないので、1 ms ごとの電流を 0.5 秒分ためて、後から送ります。つなぐと、変数の一覧の下に操作が出ます。
@@ -204,6 +247,8 @@ flowchart LR
 | `variables.py` | 変数の一覧と、選んだ変数の波形（`@` で始まる行）。CSV の保存 | SPEC-TOOL-018〜020、022 |
 | `captures.py` | 1 ms ごとの記録（`^` で始まる行）。CSV の保存 | SPEC-TOOL-023、024 |
 | `commands.py` | 指令（run / stop / reset / load / params / set / vars / watch / capture / quit）の文字列を作り、範囲の外の値を送る前に止める | SPEC-TOOL-009、010 |
+| `scenario.py` | テストシナリオ（Mermaid の状態遷移図）を読み、検査する | SPEC-TOOL-029 |
+| `scenario_run.py` | シナリオを専用のスレッドで実行し、終わったら条件を元に戻す | SPEC-TOOL-030〜032 |
 | `recording.py` | CSV の保存（`save_csv`）と、記録を時刻に合わせて再生する取得元 `FileSource` | SPEC-TOOL-011 |
 | `display.py` | 表示の判断（GUI に依存しない）: 表示範囲・状態の区間・一時停止・FAULT トリガ・全体表示。画面なしでテストできる | SPEC-TOOL-001、003〜005、011 |
 | `gui.py` | pyqtgraph（Qt）の画面。`display.py` が決めた内容を 50 ms ごとに描くだけ。操作パネル `ControlPanel`、記録の保存・読み込み | SPEC-TOOL-001〜005、009〜012 |
@@ -231,10 +276,10 @@ uv run ruff format .       # 整形（CI は --check で検査）
 <!-- usdm:test-levels:tool:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 85 | UT-ACQ 4、UT-BUF 5、UT-CLI 2、UT-CPT 3、UT-DSP 11、UT-GUI 10、UT-PNL 12、UT-PRM 5、UT-REC 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 6 |
+| コンポーネントテスト | `UT-` | 95 | UT-ACQ 4、UT-BUF 5、UT-CLI 2、UT-CPT 3、UT-DSP 11、UT-GUI 10、UT-PNL 12、UT-PRM 5、UT-REC 5、UT-SCN 10、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 6 |
 | コンポーネント統合テスト | `IT-` | 4 | IT-ACQ 2、IT-GUI 2 |
 | システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 3 | ST-CLI 3 |
-| システム統合テスト | `SIT-` | 12 | SIT-TOOL 12 |
+| システム統合テスト | `SIT-` | 13 | SIT-TOOL 13 |
 | 受け入れテスト | `AT-` | 1 | AT-TOOL 1 |
 | 静的な検査（テストレベルではない） | `SA-` | 0 | — |
 

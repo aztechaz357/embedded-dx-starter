@@ -88,6 +88,20 @@ class SampleBuffer:
                 return []
             return list(self._samples)[-last_n:]
 
+    def since(self, seen: int) -> tuple[list[Sample], int]:
+        """前に見た後に追加されたサンプルを、抜けも重なりもなく返す.
+
+        Args:
+            seen: 前に見たときの ``total``
+
+        Returns:
+            新しいサンプル（古い順。容量を超えて捨てた分は含まない）と、今の ``total``
+
+        """
+        with self._lock:
+            count = min(self._total - seen, len(self._samples))
+            return (list(self._samples)[-count:] if count > 0 else []), self._total
+
     def clear(self) -> None:
         """サンプルと件数をすべて消す（再生の読み込み前など）."""
         with self._lock:

@@ -1,0 +1,12 @@
+stateDiagram-v2
+    %% 定格の負荷では運転を続け、過負荷では過電流の保護で止まることを確かめる
+    [*] --> 加速 : run 50
+    加速 --> 無負荷 : when freq_hz >= 50
+    加速 --> 不合格 : after 3 s
+    無負荷 --> 定格負荷 : after 0.5 s / load_nm = 5
+    定格負荷 --> 不合格 : when state == FAULT
+    定格負荷 --> 過負荷 : after 1.0 s / load_nm = 20
+    過負荷 --> 合格 : when state == FAULT
+    過負荷 --> 不合格 : after 0.5 s
+    合格 --> [*]
+    不合格 --> [*]

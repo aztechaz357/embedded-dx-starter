@@ -1,0 +1,16 @@
+stateDiagram-v2
+    %% ノイズ・センサのずれ・電圧の低下が短い時間だけ起きても、運転を続けることを確かめる
+    [*] --> 加速 : run 50, load_nm = 2
+    加速 --> 安定 : when freq_hz >= 50
+    加速 --> 不合格 : when state == FAULT
+    安定 --> ノイズ : after 0.5 s / noise_a = 2 for 0.2 s
+    ノイズ --> 不合格 : when state == FAULT
+    ノイズ --> センサのずれ : after 0.5 s / offset_a = 3 for 0.2 s
+    センサのずれ --> 不合格 : when state == FAULT
+    センサのずれ --> 電圧低下 : after 0.5 s / dc_v = 280 for 0.1 s
+    電圧低下 --> 不合格 : when state == FAULT
+    電圧低下 --> 減速 : after 1.0 s / stop
+    減速 --> 合格 : when state == STOP
+    減速 --> 不合格 : after 3 s
+    合格 --> [*]
+    不合格 --> [*]
