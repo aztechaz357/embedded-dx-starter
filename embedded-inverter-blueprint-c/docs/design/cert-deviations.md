@@ -14,6 +14,8 @@ MISRA C の検査と同じです。
 |---|---|---|
 | `layers/`（全層）、`library/` | ✅ | 制御ソフト本体 |
 | `firmware/`、`app_main/sim_command.c` | ✅ | ファームウェアに入る |
+| `rtos/app/` | ✅ | ASP3 を使うファームウェアに入る。ASP3 の宣言は、抜き書き（`rtos/check/`）を読む |
+| `rtos/target/`、ASP3 のカーネル | — | TOPPERS のコードと、それを書き換えたもの |
 | `app_main/` のそのほか | — | PC で動くシミュレータだけの部品で、ファームウェアに入らない |
 | `tests/` | — | C++（GoogleTest）のため対象外 |
 | CMSIS のヘッダ | — | ST・Arm のコード。マクロや型を解釈するために読むが、その中の指摘は出さない |

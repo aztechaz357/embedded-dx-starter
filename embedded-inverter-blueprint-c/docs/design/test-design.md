@@ -588,7 +588,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 #### 5.3.3 仮想評価ボード `tools/virtual-board`
 
-実機と同じファームウェア（`nucleo_g474re.elf`）を動かし、UART の指令で操作する。結果は、UART の記録と、仮想モータの電流・回転速度で確かめる。テストコードは [nucleo_g474re.robot](../../../tools/virtual-board/tests/nucleo_g474re.robot)（この表は手で書いているので、テストを変えたら直す）。
+実機と同じファームウェア（`nucleo_g474re.elf`）を動かし、UART の指令で操作する。結果は、UART の記録と、仮想モータの電流・回転速度で確かめる。テストコードは [nucleo_g474re.robot](../../../tools/virtual-board/tests/nucleo_g474re.robot)（この表は手で書いているので、テストを変えたら直す）。リアルタイム OS の ASP3 を使うファームウェア（`nucleo_g474re_asp3.elf`）も、同じ 15 件で確かめる。タスクの周期のテスト（RT-01〜07）は [rtos/README.md](../../rtos/README.md) にある。
 
 | ID | 目的 | 手順 | 期待値 | 検証する仕様 |
 |---|---|---|---|---|
@@ -768,10 +768,10 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-TASK-01 | SPEC-TASK-002 割り込みの間隔の最小・最大、設定した周期と間隔の差（絶対値）の最大（ジッタ）、割り込みの処理時間の最大を、 32 ビットのカウンタで計測する。カウンタが一周しても正しく計測し、計測は途中でやり直せる | `clear_timing`, `control_task_get_timing`, `control_task_on_timer`, `control_task_reset_timing`, `update_interval` | UT-TASK-03, UT-TASK-04, UT-TASK-05 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-003 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | `control_task_get_status`, `control_task_get_timing`, `control_task_on_timer`, `control_task_reset_fault`, `control_task_reset_timing`, `control_task_start`, `control_task_stop` | UT-TASK-02, UT-TASK-06, UT-TASK-07 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-004 割り込み禁止区間を出るときは、入る前の状態に戻す。入る前から禁止されていれば、禁止のままにする | `ControlPort` | UT-TASK-06 | ✅ |
-| REQ-FW-01 | SPEC-FW-001 電源を入れると、マイコンを 170 MHz で動かし、キャリア周波数 10 kHz の PWM と 0.01 s の制御周期を始め、STOP で待つ | `SysTick_Handler`, `board_init`, `board_inverter_init`, `board_start_interrupts`, `main` | テスト | ✅ |
-| REQ-FW-01 | SPEC-FW-002 UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | `handle_line`, `main`, `send_row` | テスト | ✅ |
-| REQ-FW-01 | SPEC-FW-003 UART の指令で、制御周期の間隔・ジッタ・処理時間（SPEC-TASK-002）を出力し、計測をやり直せる | `handle_line`, `send_timing` | テスト | ✅ |
-| REQ-FW-01 | SPEC-FW-004 実機インバータの初期化に失敗したときと、CPU の異常（HardFault）が起きたときは、ゲートを遮断し、電源を入れ直すまで運転しない | `HardFault_Handler`, `board_force_pwm_off`, `main` | テスト | ✅ |
+| REQ-FW-01 | SPEC-FW-001 電源を入れると、マイコンを 170 MHz で動かし、キャリア周波数 10 kHz の PWM と 0.01 s の制御周期を始め、STOP で待つ | `SysTick_Handler`, `board_init`, `board_inverter_init`, `board_start_interrupts`, `inverter_app_init`, `inverter_app_on_control_period`, `main` | テスト | ✅ |
+| REQ-FW-01 | SPEC-FW-002 UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | `inverter_app_execute`, `inverter_app_report`, `main`, `send_row` | テスト | ✅ |
+| REQ-FW-01 | SPEC-FW-003 UART の指令で、制御周期の間隔・ジッタ・処理時間（SPEC-TASK-002）を出力し、計測をやり直せる | `inverter_app_execute`, `send_timing` | テスト | ✅ |
+| REQ-FW-01 | SPEC-FW-004 実機インバータの初期化に失敗したときと、CPU の異常（HardFault）が起きたときは、ゲートを遮断し、電源を入れ直すまで運転しない | `HardFault_Handler`, `board_force_pwm_off`, `inverter_app_init`, `inverter_app_on_cpu_fault` | テスト | ✅ |
 | REQ-FW-01 | SPEC-FW-007 遮断信号（SPEC-HW-015）は PB12 で受ける。配線が外れているときは遮断する | `board_init` | テスト | ✅ |
 | REQ-FW-02 | SPEC-FW-005 仮想評価ボードは、実機に書き込むものと同じファームウェアを動かす。PWM のデューティ比・出力の許可・ピンの設定から モータに加わる電圧を決め、誘導電動機の電流と回転速度を計算して、電流を AD 変換値として返す | — | テスト | ✅ |
 | REQ-FW-02 | SPEC-FW-006 運転・停止・過電流トリップ・異常リセットを、仮想評価ボードで自動的に確かめる | — | テスト | ✅ |

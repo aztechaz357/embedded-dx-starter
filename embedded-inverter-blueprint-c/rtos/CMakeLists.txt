@@ -1,4 +1,4 @@
-# TOPPERS/ASP3 を使うファームウェア（1 ms・5 ms・10 ms のタスク。just asp3 でビルドする）
+# TOPPERS/ASP3 のタスクでモータを制御するファームウェア（just asp3 でビルドする）
 #   ASP3 のカーネルは asp3_core（TOPPERS ライセンス）をそのまま使い、ボードごとの設定だけをこのフォルダに置く
 FetchContent_Declare(
     asp3_core
@@ -24,9 +24,12 @@ target_link_options(cfg1_out PRIVATE -Wl,--no-gc-sections)
 
 # カーネル（クロックなどの初期化）とタスクから、HAL 層のボードを使う
 target_link_libraries(asp3 PRIVATE layer_hal_board)
-target_link_libraries(asp PRIVATE layer_hal_board)
-set_source_files_properties(app/periodic_tasks.c TARGET_DIRECTORY asp
-    PROPERTIES COMPILE_OPTIONS "${LAYER_WARNINGS}")
+target_link_libraries(asp PRIVATE layer_app layer_hal_board layer_hal_sim m)
+# 制御・指令・記録の中身は、ASP3 を使わないファームウェアと同じソースを使う
+target_sources(asp PRIVATE ${PROJECT_SOURCE_DIR}/firmware/inverter_app.c ${PROJECT_SOURCE_DIR}/app_main/sim_command.c)
+target_include_directories(asp PRIVATE ${PROJECT_SOURCE_DIR}/firmware ${PROJECT_SOURCE_DIR}/app_main)
+set_source_files_properties(app/periodic_tasks.c ${PROJECT_SOURCE_DIR}/firmware/inverter_app.c
+    TARGET_DIRECTORY asp PROPERTIES COMPILE_OPTIONS "${LAYER_WARNINGS}")
 
 set_target_properties(asp PROPERTIES OUTPUT_NAME nucleo_g474re_asp3 SUFFIX .elf)
 # asp は asp3_core のフォルダで作られるので、POST_BUILD でなく別のターゲットで変換する

@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 # ファームウェアに入るコード（PC だけで動く部品は対象外。理由は逸脱一覧の文書の「対象」）
-TARGETS = ["layers", "library", "firmware", "app_main/sim_command.c"]
+TARGETS = ["layers", "library", "firmware", "rtos/app", "app_main/sim_command.c"]
 INCLUDES = [
     "layers/01_app/include",
     "layers/02_middleware/include",
@@ -44,6 +44,8 @@ INCLUDES = [
     "library/include",
     "app_main",
     "firmware",
+    "rtos/app",
+    "rtos/check",  # ASP3 の宣言の抜き書き
 ]
 CMSIS_INCLUDES = ["cmsis_core-src/Include", "cmsis_device_g4-src/Include"]
 # arm-none-eabi-gcc で Cortex-M4F 向けにビルドするときと同じ分岐を CMSIS に選ばせる（cppcheck）
@@ -220,7 +222,7 @@ def run_clang_tidy(clang_tidy: str, cmsis: Path) -> list[Finding]:
         "--checks=-*,cert-*",
         "--quiet",
         # 自分のヘッダの指摘も出す（CMSIS は -isystem で読むので出ない）
-        "--header-filter=(layers|library|firmware|app_main)/",
+        "--header-filter=(layers|library|firmware|rtos/app|app_main)/",
         *(f.as_posix() for f in sources),
         "--",
         "-std=c11",

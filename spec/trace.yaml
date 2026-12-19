@@ -41,6 +41,7 @@ targets:
       - library/**/*.h
       - library/**/*.c
       - app_main/*.c
+      - firmware/*.h
       - firmware/*.c
       - tests/**/*.cpp
       - CMakeLists.txt

@@ -86,4 +86,7 @@ void board_uart_write(const char *text);
  */
 bool board_uart_read_line(char *line, size_t size);
 
+/** @brief UART の受信割り込みの処理（受信した文字をバッファにためる） */
+void LPUART1_IRQHandler(void);
+
 #endif /* BOARD_H */

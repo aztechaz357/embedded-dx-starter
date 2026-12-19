@@ -176,12 +176,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     target_link_libraries(layer_hal_board PUBLIC layer_hal_stm32)
     target_compile_options(layer_hal_board PRIVATE ${LAYER_WARNINGS})
 
-    add_executable(nucleo_g474re firmware/main.c app_main/sim_command.c
+    add_executable(nucleo_g474re firmware/main.c firmware/inverter_app.c app_main/sim_command.c
                    ${CMSIS_TEMPLATES}/system_stm32g4xx.c ${CMSIS_TEMPLATES}/gcc/startup_stm32g474xx.s)
     set_target_properties(nucleo_g474re PROPERTIES SUFFIX .elf LINK_DEPENDS ${FIRMWARE_LD})
     target_include_directories(nucleo_g474re PRIVATE app_main)
     target_link_libraries(nucleo_g474re PRIVATE layer_app layer_hal_board layer_hal_sim m)
-    set_source_files_properties(firmware/main.c PROPERTIES COMPILE_OPTIONS "${LAYER_WARNINGS}")
+    set_source_files_properties(firmware/main.c firmware/inverter_app.c PROPERTIES COMPILE_OPTIONS "${LAYER_WARNINGS}")
     target_link_options(nucleo_g474re PRIVATE -T${FIRMWARE_LD} --specs=nosys.specs
                         -Wl,-Map=${CMAKE_BINARY_DIR}/bin/nucleo_g474re.map)
     add_custom_command(TARGET nucleo_g474re POST_BUILD
