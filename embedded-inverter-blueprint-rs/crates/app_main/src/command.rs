@@ -1,6 +1,7 @@
 //! `sim_inv` への指令の反映と、時刻付きの指令ファイル（C 言語版 `app_main/sim_command.c` と同じ形式）
 //!
-//! 1 行の指令の形式は [`inv_command`] を参照。
+//! 1 行の指令の形式は [`inv_command`] を参照。そのほかに、設定値の指令（[`crate::debug`]）と変数の指令（[`crate::watch`]）を、
+//! 行のまま取り出す。この 2 つは `sim_inv` だけの指令なので、ファームウェアと共有する `inv_command` には入れない。
 //!
 //! 時刻付きの指令ファイル（`--commands`）は、1 行に `<時刻 s> <指令>` を書く（例: `0.10 run 50`）。
 //! `#` で始まる行と空の行は読み飛ばす。時刻は前の行と同じか後でなければならない。
@@ -8,14 +9,41 @@
 
 use inv_app::vector::VectorApp;
 use inv_app::InverterApp;
-pub use inv_command::{parse_command, Command};
+pub use inv_command::Command;
+use inv_command::{parse_command, CommandError, MAX_LINE};
 use inv_hal_sim::{SimInverter, SimVecInverter};
 use inv_middleware::inverter_io::{InverterIo, VecInverterIo};
 
 use crate::options::SIM_DT_S;
 
 /// 計算で決まる範囲の端に足す余裕（端の値が、丸めの誤差で範囲の外にならないようにする）
-const PARAM_TOLERANCE: f64 = 1.000_01;
+pub const PARAM_TOLERANCE: f64 = 1.000_01;
+
+/// 設定値の指令と変数の指令の、始めの語
+const DEBUG_WORDS: [&str; 5] = ["set", "params", "watch", "vars", "period"];
+
+/// `sim_inv` が受け付ける 1 行
+#[derive(Debug, Clone, PartialEq)]
+pub enum Input {
+    /// 運転・停止などの指令
+    Command(Command),
+    /// 設定値の指令か変数の指令（行の全体）
+    Debug(String),
+}
+
+/// 1 行を読む（空の行は `None`）
+///
+/// # Errors
+/// 形式が違うとき、理由を返す。設定値と変数の指令の値の誤りは、ここでは調べない（返事で知らせる）。
+///
+/// Trace: SPEC-SIM-007, SPEC-PARAM-001, SPEC-PARAM-006
+pub fn parse_line(line: &str) -> Result<Option<Input>, CommandError<'_>> {
+    let word = line.split_whitespace().next().unwrap_or_default();
+    if line.len() < MAX_LINE && DEBUG_WORDS.contains(&word) {
+        return Ok(Some(Input::Debug(line.to_owned())));
+    }
+    Ok(parse_command(line)?.map(Input::Command))
+}
 
 /// 指令ファイルの 1 行の最大の長さ \[byte\]（改行を含まない。C 言語版の読み込みバッファに合わせる）
 const MAX_SCRIPT_LINE: usize = 158;
@@ -59,7 +87,7 @@ pub fn apply_vec(cmd: Command, app: &mut VectorApp<VecInverterIo<SimVecInverter>
 
 /// 倍精度の値を単精度に丸める（C 言語版の `(float)` と同じく最も近い値）
 #[allow(clippy::cast_possible_truncation)]
-const fn to_f32(x: f64) -> f32 {
+pub const fn to_f32(x: f64) -> f32 {
     x as f32
 }
 
@@ -67,7 +95,7 @@ const fn to_f32(x: f64) -> f32 {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Script {
     /// (反映する制御周期の番号, 指令)
-    items: Vec<(u64, Command)>,
+    items: Vec<(u64, Input)>,
     /// 次に反映する指令の位置
     next: usize,
 }
@@ -75,7 +103,7 @@ pub struct Script {
 impl Script {
     /// 指令の列を作る（周期の番号の順に並べておくこと）
     #[must_use]
-    pub fn new(items: Vec<(u64, Command)>) -> Self {
+    pub fn new(items: Vec<(u64, Input)>) -> Self {
         Self { items, next: 0 }
     }
 
@@ -96,13 +124,13 @@ impl Script {
     /// この周期に反映する指令を 1 つ取り出す（同じ周期の指令が複数あれば、呼ぶたびに書いた順に返す）
     ///
     /// Trace: SPEC-SIM-007, SPEC-SIM-008
-    pub fn next(&mut self, step: u64) -> Option<Command> {
-        let &(at, cmd) = self.items.get(self.next)?;
-        if at > step {
+    pub fn next(&mut self, step: u64) -> Option<Input> {
+        let (at, input) = self.items.get(self.next)?;
+        if *at > step {
             return None;
         }
         self.next += 1;
-        Some(cmd)
+        Some(input.clone())
     }
 }
 
@@ -114,7 +142,7 @@ fn parse_time(text: &str) -> Option<f64> {
 }
 
 /// 時刻付きの 1 行を読む（`<時刻 s> <指令>`）。`#` で始まる行と空の行は `None`
-fn parse_timed(line: &str, dt_s: f64) -> Result<Option<(u64, Command)>, String> {
+fn parse_timed(line: &str, dt_s: f64) -> Result<Option<(u64, Input)>, String> {
     let s = line.trim_start();
     if s.is_empty() || s.starts_with('#') {
         return Ok(None);
@@ -122,7 +150,7 @@ fn parse_timed(line: &str, dt_s: f64) -> Result<Option<(u64, Command)>, String> 
     let (time, rest) = s.split_at(s.find(char::is_whitespace).unwrap_or(s.len()));
     let t = parse_time(time)
         .ok_or_else(|| "行の始めに 0 以上の時刻 [s] を書いてください".to_owned())?;
-    let cmd = parse_command(rest)
+    let cmd = parse_line(rest)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "時刻の後に指令がありません".to_owned())?;
     // t は 0 以上の有限の数
@@ -138,7 +166,7 @@ fn parse_timed(line: &str, dt_s: f64) -> Result<Option<(u64, Command)>, String> 
 ///
 /// Trace: SPEC-SIM-008
 pub fn load_script(text: &str, dt_s: f64) -> Result<Script, String> {
-    let mut items: Vec<(u64, Command)> = Vec::new();
+    let mut items: Vec<(u64, Input)> = Vec::new();
     for (i, line) in text.lines().enumerate() {
         let lineno = i + 1;
         let parsed = if line.len() > MAX_SCRIPT_LINE {
@@ -162,7 +190,7 @@ pub fn load_script(text: &str, dt_s: f64) -> Result<Script, String> {
 
 #[cfg(test)]
 mod tests {
-    //! `sim_inv` への指令のコンポーネントテスト（UT-SCMD-05〜07、C 言語版 `tests/component/test_sim_command.cpp` と同じケース）
+    //! `sim_inv` への指令のコンポーネントテスト（UT-SCMD-05〜07・11、C 言語版 `tests/component/test_sim_command.cpp` と同じケース）
 
     use super::*;
 
@@ -188,12 +216,12 @@ mod tests {
         .expect("ok");
         assert_eq!(s.len(), 4);
         assert_eq!(s.next(9), None);
-        assert_eq!(s.next(10), Some(Command::Run(50.0)));
+        assert_eq!(s.next(10), Some(Input::Command(Command::Run(50.0))));
         assert_eq!(s.next(11), None);
-        assert_eq!(s.next(150), Some(Command::Load(5.0)));
-        assert_eq!(s.next(150), Some(Command::Stop));
+        assert_eq!(s.next(150), Some(Input::Command(Command::Load(5.0))));
+        assert_eq!(s.next(150), Some(Input::Command(Command::Stop)));
         assert_eq!(s.next(150), None);
-        assert_eq!(s.next(200), Some(Command::Quit));
+        assert_eq!(s.next(200), Some(Input::Command(Command::Quit)));
     }
 
     /// UT-SCMD-06 誤った指令ファイルは行の番号を付けて拒否する
@@ -237,6 +265,42 @@ mod tests {
         let mut s = load_script("# nothing\n", 0.01).expect("ok");
         assert!(s.is_empty());
         assert_eq!(s.next(0), None);
+    }
+
+    /// UT-SCMD-11 設定値と変数の指令は、行をそのまま取り出す
+    ///
+    /// - **目的**: 指令ファイルと標準入力のどちらからでも、設定値と変数の指令を同じように渡せることを確認する。
+    /// - **技法**: 同値分割（params・set・vars・watch・period・ほかの指令・長すぎる行）
+    /// - **手順**:
+    ///   1. "params"、"set v_per_hz 5"、"vars"、"watch freq_hz,run_cmd"、"period 1" を読む
+    ///   2. "stop"、空の行、128 文字の "set …" を読む
+    ///   3. 指令ファイル "0.2 set v_per_hz 5" を読む
+    /// - **期待値**:
+    ///   - 手順 1: `Debug` で、中身は元の行と同じ
+    ///   - 手順 2: stop は `Command`、空の行はなし、長い行はエラー
+    ///   - 手順 3: 周期 20 に、`Debug` として取り出せる
+    /// - **Verifies**: SPEC-PARAM-001, SPEC-PARAM-006
+    #[test]
+    fn keeps_debug_command_text() {
+        for line in [
+            "params",
+            "set v_per_hz 5",
+            "vars",
+            "watch freq_hz,run_cmd",
+            "period 1",
+        ] {
+            assert_eq!(parse_line(line), Ok(Some(Input::Debug(line.to_owned()))));
+        }
+        assert_eq!(parse_line("stop"), Ok(Some(Input::Command(Command::Stop))));
+        assert_eq!(parse_line(""), Ok(None));
+        let long = format!("set {}", "x".repeat(124));
+        assert_eq!(parse_line(&long), Err(CommandError::TooLong));
+
+        let mut s = load_script("0.2 set v_per_hz 5\n", 0.01).expect("ok");
+        match s.next(20) {
+            Some(Input::Debug(text)) => assert_eq!(text.trim(), "set v_per_hz 5"),
+            other => panic!("{other:?}"),
+        }
     }
 }
 

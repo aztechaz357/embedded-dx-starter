@@ -1,4 +1,4 @@
-//! HAL 層の模擬インバータと Hardware 層の模擬モータのコンポーネント統合テスト（IT-HSIM-01〜05。C 版の `test_hal_sim.cpp` と同じケース）
+//! HAL 層の模擬インバータと Hardware 層の模擬モータのコンポーネント統合テスト（IT-HSIM-01〜06。C 版の `test_hal_sim.cpp` と同じケース）
 //!
 //! モータの式そのものは、Hardware 層のテスト（UT-DRV・UT-PMSM）で確かめる。
 
@@ -118,18 +118,72 @@ fn angle_advances_and_load_slows() {
     assert!(free > loaded, "{free} / {loaded}");
 }
 
-/// IT-HSIM-05 計算が発散しない、最大の負荷抵抗を読める
+/// IT-HSIM-05 模擬モータの定数と、使える範囲を読み書きできる
 ///
-/// - **目的**: main が Hardware 層を直接使わずに、負荷抵抗の範囲を確かめられることを確認する。
-/// - **技法**: 計算式との一致（最大の抵抗 = L ÷ dt）
+/// - **目的**: main が Hardware 層を直接使わずに、モータの定数を変えて範囲を確かめられることを確認する。
+/// - **技法**: 計算式との一致（最大の抵抗 = L ÷ dt、最小のインダクタンス = R × dt）
 /// - **手順**:
-///   1. L = 0.5 H で作り、刻み 10 ms と 5 ms での最大の負荷抵抗を読む
+///   1. R = 20 Ω、L = 0.5 H で作り、刻み 10 ms での範囲を読む
+///   2. L を 1 H、R を 80 Ω に変え、もう一度読む
+///   3. 電圧を指令し、遮断する
 /// - **期待値**:
-///   - 50 Ω と 100 Ω（誤差 1e-9 未満）
-/// - **Verifies**: SPEC-PARAM-005
+///   - 手順 1: 今の値は 20 Ω・0.5 H、範囲は 50 Ω まで・0.2 H から（誤差 1e-9 未満）
+///   - 手順 2: 今の値は 80 Ω・1 H、範囲は 100 Ω まで・0.8 H から
+///   - 手順 3: ゲートは、始めは遮断、指令の後は有効、遮断の後は遮断
+/// - **Verifies**: SPEC-PARAM-001, SPEC-PARAM-004, SPEC-PARAM-005, SPEC-PARAM-006
 #[test]
-fn max_load_follows_inductance_and_step() {
-    let inv = SimInverter::new(20.0, 0.5);
+#[allow(clippy::float_cmp)]
+fn motor_constants_and_limits() {
+    let mut inv = SimInverter::new(20.0, 0.5);
+    assert_eq!((inv.load_ohm(), inv.inductance_h()), (20.0, 0.5));
     assert!((inv.max_load_ohm(0.01) - 50.0).abs() < 1e-9);
-    assert!((inv.max_load_ohm(0.005) - 100.0).abs() < 1e-9);
+    assert!((inv.min_inductance_h(0.01) - 0.2).abs() < 1e-9);
+
+    inv.set_inductance_h(1.0);
+    inv.set_load_ohm(80.0);
+    assert_eq!((inv.load_ohm(), inv.inductance_h()), (80.0, 1.0));
+    assert!((inv.max_load_ohm(0.01) - 100.0).abs() < 1e-9);
+    assert!((inv.min_inductance_h(0.01) - 0.8).abs() < 1e-9);
+
+    assert!(!inv.gate_on());
+    inv.set_pwm_voltage(1.0);
+    assert!(inv.gate_on());
+    inv.gate_shutdown();
+    assert!(!inv.gate_on());
+}
+
+/// IT-HSIM-06 仮想 PMSM の定数・負荷トルク・ゲートの状態を読み書きできる
+///
+/// - **目的**: main が Hardware 層を直接使わずに、モータの条件を変え、今の値を波形に出せることを確認する。
+/// - **技法**: 書いた値と読んだ値の一致、状態の変化（ゲート遮断 → 有効 → 遮断）
+/// - **手順**:
+///   1. 標準の定数で作って読む
+///   2. 負荷トルクを 2 N·m、鎖交磁束を 0.4 Wb に変えて読む
+///   3. HAL から電圧を出し、続けて遮断する
+/// - **期待値**:
+///   - 手順 1: 標準の定数、0 N·m、ゲート遮断
+///   - 手順 2: 2 N·m、0.4 Wb。ほかの定数は変わらない
+///   - 手順 3: ゲートは有効、遮断の順
+/// - **Verifies**: SPEC-PARAM-009, SPEC-PARAM-010
+#[test]
+#[allow(clippy::float_cmp)]
+fn pmsm_constants_load_and_gate() {
+    let mut inv = SimVecInverter::new(PMSM);
+    assert_eq!(inv.config(), &PMSM);
+    assert_eq!(inv.load_nm(), 0.0);
+    assert!(!inv.gate_on());
+
+    let changed = SimVecInverterConfig {
+        flux_wb: 0.4,
+        ..PMSM
+    };
+    inv.set_load_torque(2.0);
+    inv.set_config(changed);
+    assert_eq!(inv.load_nm(), 2.0);
+    assert_eq!(inv.config(), &changed);
+
+    inv.set_phase_voltages(1.0, -0.5, -0.5);
+    assert!(inv.gate_on());
+    inv.gate_shutdown();
+    assert!(!inv.gate_on());
 }

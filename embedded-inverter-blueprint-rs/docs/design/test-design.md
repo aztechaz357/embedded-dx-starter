@@ -43,9 +43,9 @@ flowchart TB
 <!-- usdm:test-levels:rs:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 129 | UT-APP 22、UT-AVEC 8、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MW 19、UT-OPT 10、UT-PBT 6、UT-PMSM 7、UT-SCMD 8、UT-STM 13、UT-TASK 7、UT-VEC 16 |
-| コンポーネント統合テスト | `IT-` | 16 | IT-CTRL 5、IT-HSIM 5、IT-SCMD 3、IT-STM 3 |
-| システムテスト | `ST-`・`VB-`・`RT-` | 32 | ST 11、ST-RT 6、VB 15 |
+| コンポーネントテスト | `UT-` | 143 | UT-APP 25、UT-AVEC 10、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MW 23、UT-OPT 10、UT-PBT 6、UT-PMSM 8、UT-SCMD 9、UT-SDBG 1、UT-STM 13、UT-TASK 7、UT-VEC 18 |
+| コンポーネント統合テスト | `IT-` | 27 | IT-CTRL 5、IT-HSIM 6、IT-SCMD 3、IT-SDBG 5、IT-STM 3、IT-SWCH 5 |
+| システムテスト | `ST-`・`VB-`・`RT-` | 35 | ST 11、ST-RT 9、VB 15 |
 | システム統合テスト | `SIT-` | 8 | SIT-TOOL 8 |
 | 受け入れテスト | `AT-` | 6 | AT 6 |
 | 静的な検査（テストレベルではない） | `SA-` | 7 | SA 5、SA-ARCH 2 |
@@ -248,6 +248,10 @@ C 言語版の `test_library_math` と同じケースで、正弦・平方根な
 | UT-MW-17 | `oc_filter_trips_on_n_consecutive_and_saturates`<br>過電流が N 回連続したらトリップし、続けて入れてもトリップを保つ | 前提: `OcFilter::new()` 直後（連続の数 0）<br>1. `update(true)` を 3 回呼ぶ<br>2. さらに 1 回呼ぶ | ・手順 1: 3 回目の戻り値 = `true`、`count()` = 3<br>・手順 2: 戻り値 = `true`、`count()` = 3 のまま（飽和） | SPEC-PROT-011 |
 | UT-MW-18 | `oc_filter_normal_sample_resets_count`<br>途中で正常値に戻ると連続の数が 0 に戻る | 前提: `OcFilter::new()` 直後（連続の数 0）<br>1. 過電流を 2 回、正常を 1 回入れる<br>2. 過電流を 2 回入れる<br>3. 過電流を 1 回入れる | ・手順 1: 戻り値 = `false`、`count()` = 0<br>・手順 2: 戻り値 = `false`、`count()` = 2（過電流は計 4 回でも、連続していない）<br>・手順 3: 戻り値 = `true` | SPEC-PROT-011<br>SPEC-PROT-012 |
 | UT-MW-19 | `oc_filter_reset_clears_count`<br>リセットで連続の数が 0 に戻り、数え直す | 前提: 過電流を 3 回入れてトリップした状態<br>1. `reset()` を呼ぶ<br>2. 過電流を 1 回入れる | ・手順 1: `count()` = 0<br>・手順 2: 戻り値 = `false`、`count()` = 1 | SPEC-PROT-012 |
+| UT-MW-21 | `params_accept_range_ends_and_reject_outside`<br>設定値は範囲の端まで変えられ、その外と NaN は断る | 前提: 標準パラメータ（4 V/Hz、200 V、50 Hz/s、15 A、3 回）、`Stop`<br>1. 5 つの設定値それぞれに、範囲の最小と最大を指定する<br>2. 最小より小さい値、最大より大きい値、NaN、無限大を指定する | ・手順 1: すべて受け付け、読み出した値が指定した値と同じ<br>・手順 2: すべて `OutOfRange` で、値は手順 1 の最後（最大）のまま | SPEC-PARAM-001<br>SPEC-PARAM-002 |
+| UT-MW-22 | `protection_values_need_stop`<br>保護と上限の値は `Stop` のときだけ変えられる | 1. `Stop` でないとして、電圧上限 100 V・しきい値 10 A・判定回数 2 回を指定する<br>2. `Stop` でないとして、V/f 比 5 と加減速 100 Hz/s を指定する | ・手順 1: すべて `NotStopped` で、値は変わらない<br>・手順 2: どちらも受け付ける | SPEC-PARAM-003 |
+| UT-MW-23 | `protection_never_exceeds_initial_value`<br>保護の値は、下げた後でも起動したときの値までしか戻せない | 1. しきい値を 5 A に下げ、15 A に戻し、15.5 A を指定する | ・15.5 A だけ `OutOfRange` で、15 A のまま。範囲の最大は、いつも 15 A | SPEC-PARAM-003 |
+| UT-MW-24 | `trip_count_must_be_integer`<br>整数でない判定回数は断る | 1. 判定回数に 2.5 と 2 を指定し、過電流を 2 回入れる | ・2.5 は `NotInteger`、2 は受け付ける。2 回目でトリップする | SPEC-PARAM-002 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-MW:end -->
@@ -275,6 +279,8 @@ C 言語版の `test_middleware_vec` と同じケースである。期待値は 
 | UT-VEC-14 | `integral_holds_while_limited`<br>電圧を制限している間は積分項を増やさず、制限が外れると積分を再開する | 1. 目標 (0, 2) A で 1 回呼び、積分項を作る<br>2. 目標 (0, 100) A で 1000 回呼ぶ（比例だけで 600 V。ずっと制限される）<br>3. 目標 (0, 2) A に戻して 1 回呼ぶ | ・手順 2: 積分項は手順 1 の値（q 軸 0.12 V）のまま。`voltage_limited` = true<br>・手順 3: 電圧は手順 1 と同じ 12.0 ＋ 0.12 V で、積分項が再び増える。`voltage_limited` = false | SPEC-VEC-008 |
 | UT-VEC-15 | `speed_from_angle_handles_wrap`<br>回転子の角度の変化から速度を求め、2π をまたいでも正しい | 1. 機械角 6.265 rad で呼ぶ（最初の呼び出し）<br>2. 機械角を 0.01 rad ずつ増やして 2 回呼ぶ（2 回目は 2π をまたいで 0.0018 rad 付近）<br>3. 機械角を 0.005 rad 減らして呼ぶ（逆転）<br>4. 機械角 NaN で呼び、続けて 0.003 rad で呼ぶ | ・手順 1: 0 Hz（前の角度がない）<br>・手順 2: どちらも 極対数 2 × 0.01 rad ÷ (2π × 100 µs) ≒ 31.83 Hz（誤差 0.05 Hz 以内）<br>・手順 3: ≒ −15.92 Hz（誤差 0.05 Hz 以内）。`speed_hz()` にも記録される<br>・手順 4: どちらも 0 Hz（前の角度が NaN） | SPEC-VEC-011 |
 | UT-VEC-16 | `speed_pi_limits_current`<br>速度制御は q 軸電流の目標を上限で制限し、制限中は積分しない | 1. 目標 15 Hz・計測 10 Hz（誤差 5 Hz）で 1 回呼ぶ<br>2. 誤差 +100 Hz で呼ぶ<br>3. 誤差 −100 Hz で呼ぶ | ・手順 1: 0.8 × 5 = 4 A、積分項 = 5 × 5 × 100 µs = 0.0025 A<br>・手順 2: 10 A、手順 3: −10 A。どちらも積分項は 0.0025 A のまま | SPEC-VEC-013 |
+| UT-VEC-17 | `param_range_and_condition`<br>ゲインはいつでも、上限の値は `Stop` のときだけ、始めの値より小さい側にだけ変えられる | 1. 6 つの設定値ごとに、`Stop` で、最小・最大・最小のすぐ下・最大のすぐ上・NaN を指定する<br>2. `Stop` でないときに、範囲の中の値を指定する<br>3. 上限の値を下げてから `reset` を呼び、範囲を読む | ・手順 1: 端の値は受け付け、読み出すと同じ値になる。外の値と NaN は断り、前の値のまま<br>・手順 2: 4 つのゲインは受け付け、q 軸電流の上限と電圧の上限は断る<br>・手順 3: 範囲の最大は、起動したときの値のまま | SPEC-PARAM-008 |
+| UT-VEC-18 | `changing_integral_gain_does_not_jump`<br>積分ゲインを変えた瞬間に、出力が飛ばない | 1. 電流の誤差 1 A で 100 周期進め、積分項をためる<br>2. 誤差 0 A で計算し、`current_ki` を 600 から 3000 に変えて、もう一度計算する | ・2 つの q 軸の電圧は同じ（どちらも、たまった積分項だけ） | SPEC-PARAM-008 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-VEC:end -->
@@ -321,6 +327,9 @@ HAL に、呼ばれた順番と引数を記録する Fake を注入し、HAL の
 | UT-APP-20 | `nan_current_causes_fault_and_can_recover`<br>電流が NaN の状態が N 周期続いたら Fault になり、測れるようになれば復帰できる | 前提: `start(50.0)` で 10 周期運転、電流 0 A<br>1. Fake の電流を NaN にして N = 3 周期進める<br>2. 異常リセットだけを出して N = 3 周期進める<br>3. 電流を 0 A に戻し、異常リセットと運転指令を出して 1 周期進める | ・手順 1: `Fault`、0 Hz・0 V、`gate_shutdown` の呼び出し 1 回、`set_pwm_voltage` は N − 1 = 2 周期分だけ増える（12 回）<br>・手順 2: `Fault`（Stop でも検出する）<br>・手順 3: `Run`、周波数 = 0.5 Hz | SPEC-PROT-010<br>SPEC-PROT-008 |
 | UT-APP-21 | `intermittent_overcurrent_does_not_trip`<br>途切れ途切れの過電流ではトリップしない | 前提: `start(50.0)` で 10 周期運転（5 Hz）<br>1. 20 A で N − 1 = 2 周期、0 A で 1 周期、20 A で N − 1 = 2 周期進める<br>2. 20 A のまま 1 周期進める | ・手順 1 の後: `Run` のまま、`shutdown_calls` = 0、`pwm_calls` は毎周期増える（計 15 回）<br>・手順 2 の後: `Fault`、`shutdown_calls` = 1 | SPEC-PROT-011<br>SPEC-PROT-012 |
 | UT-APP-22 | `fault_transition_clears_overcurrent_count`<br>Fault への遷移で連続の数を 0 に戻し、リセット後は数え直す | 前提: `start(50.0)` で 10 周期運転（5 Hz）<br>1. 20 A で N − 1 = 2 周期進め、遮断の記録を付けて 1 周期進める<br>2. 異常リセットし、20 A のまま N − 1 = 2 周期進める<br>3. 1 周期進める | ・手順 1 の後: `Fault`（ハードウェアの遮断は連続を待たない）、`shutdown_calls` = 1<br>・手順 2 の後: `Stop` のまま（連続の数は 0 から数え直している）<br>・手順 3 の後: `Fault`、`shutdown_calls` = 2 | SPEC-PROT-012<br>SPEC-PROT-009 |
+| UT-APP-25 | `trips_with_tightened_protection`<br>下げた過電流しきい値と判定回数で Fault になる | 前提: `Stop`、電流 0 A<br>1. `Stop` のまま、しきい値を 10 A、判定回数を 2 回にする<br>2. 50 Hz で運転し、10 A を 5 周期流す<br>3. 11 A を 1 周期流し、もう 1 周期流す | ・手順 1: どちらも受け付け、読み出した値も同じ<br>・手順 2: `Run` のまま。目標は 50 Hz、運転指令あり<br>・手順 3: 1 周期目は `Run`、2 周期目で `Fault` になりゲートを遮断する | SPEC-PARAM-001<br>SPEC-PARAM-003<br>SPEC-PARAM-006 |
+| UT-APP-26 | `protection_is_locked_while_running_and_faulted`<br>Run と Fault の間は保護の値を変えられず、状態も変わらない | 前提: 50 Hz で運転中<br>1. しきい値 10 A と判定回数 2 回を指定する<br>2. 20 A を N = 3 周期流して `Fault` にし、しきい値 10 A と、加減速 100 Hz/s を指定する | ・手順 1: `NotStopped`。範囲には「`Stop` のときだけ」の印が付いている<br>・手順 2: しきい値は `NotStopped`、加減速は受け付ける。状態は `Fault` のまま、PWM は出ない | SPEC-PARAM-003 |
+| UT-APP-27 | `changing_parameters_does_not_delay_trip`<br>設定値を変え続けても、過電流のトリップは遅れない | 前提: `Stop`（`Stop` でも過電流の判定は行う）<br>1. 20 A を 2 周期流す間、周期ごとにしきい値 15 A と判定回数 3 回を指定し直す<br>2. 判定回数を 1 回に下げ、もう 1 周期流す | ・手順 1: `Stop` のまま、判定が続いた回数は 2<br>・手順 2: `Fault` | SPEC-PARAM-003<br>SPEC-PROT-011 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-APP:end -->
@@ -340,6 +349,8 @@ C 言語版の `test_app_vec` と同じケースで、`FakeVecHal` を注入し�
 | UT-AVEC-06 | `stop_ramps_down_then_gate_off`<br>停止指令で速度の目標を下げ、0 Hz に達したら STOP にしてゲートを遮断する | 前提: 運転指令 1 Hz で 300 周期運転（速度の目標が 1 Hz に達する）<br>1. 停止指令を与え、STOP になるまで 1 周期ずつ進める | ・200 周期（= 1 Hz ÷ 0.005 Hz）か、単精度の丸めで 1 周期遅れて 201 周期で STOP になる。それまでは RUN で、`gate_shutdown` は呼ばれない<br>・STOP になった周期: 速度の目標 0 Hz、電圧 0 V、`gate_shutdown` の呼び出し 1 回、この周期は電圧を出さない | SPEC-CMD-005<br>SPEC-CMD-006<br>SPEC-VEC-014 |
 | UT-AVEC-07 | `fault_ignores_start_and_restart_clears_integrals`<br>FAULT 中は運転指令を無視し、リセット後の運転は積分項を消してから始める | 前提: 運転指令 10 Hz で 100 周期運転し（積分項がたまる）、ハードウェア遮断で `Fault`<br>1. 運転指令 10 Hz を与えて 1 周期進める<br>2. リセットし、運転指令 10 Hz を与えて 1 周期進める | ・手順 1: `Fault` のまま、電圧を出さない<br>・手順 2: `Run`、電圧は初めての運転の 1 周期目と同じ 0.024 V（誤差 1e-7 V 以内） | SPEC-PROT-006<br>SPEC-PROT-008<br>SPEC-VEC-005 |
 | UT-AVEC-08 | `voltage_stays_inside_circle`<br>RUN 中の電圧は上限の円に収まる | 前提: 運転指令 10 Hz で `Run`<br>1. q 軸電流 −14 A（目標から大きく外れた値）を計測させて 300 周期進める | ・電圧ベクトルの大きさ = 200 V（誤差 1e-3 V 以内）<br>・三相の電圧の振幅 √(2/3 × (vu² + vv² + vw²)) も 200 V 以下（誤差 1e-3 V 以内） | SPEC-VEC-007<br>SPEC-VEC-010 |
+| UT-AVEC-09 | `exposes_internal_values`<br>制御の内部の値を読める。Run でなければ、電流の目標と電圧指令は 0 | 1. 初期化の直後に読む<br>2. 10 Hz の運転指令を与え、1 周期進めて読む<br>3. しきい値を超える電流（20 A）を 1 周期、続けて `Fault` になるまで与えて読む<br>4. 作り直し、運転を始めてから、停止指令を与えて `Stop` になるまで進めて読む | ・手順 1: 目標・運転指令・回数・電圧指令はすべて 0<br>・手順 2: 目標 10 Hz、運転指令あり、q 軸電流の目標 0.004 A、q 軸の電圧 = 出力電圧 = 0.024 V<br>・手順 3: 1 周期目の回数は 1。`Fault` では電流の目標と電圧指令が 0<br>・手順 4: 電流の目標と電圧指令は 0、運転指令なし | SPEC-PARAM-009 |
+| UT-AVEC-10 | `protection_params_only_while_stopped`<br>保護と上限の値は Stop のときだけ変えられ、変えた後の値で Fault になる | 1. `Stop` で過電流しきい値を 5 A、判定回数を 2 回、q 軸電流の上限を 4 A にする。16 A も指定する<br>2. 運転を始め、保護と上限の値、ゲインと加減速レートを変えようとする<br>3. 6 A を流して `Fault` にし、しきい値を 15 A に戻そうとする | ・手順 1: 5 A・2 回・4 A は受け付け、16 A は範囲の外<br>・手順 2: 保護と上限の値は断り、ゲインと加減速レートは受け付ける<br>・手順 3: 2 回目の判定で `Fault` になり、しきい値の変更は断る | SPEC-PARAM-003<br>SPEC-PARAM-008 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-AVEC:end -->
@@ -394,7 +405,7 @@ PWM・ゲートの端子・ADC・遮断の記録を模擬に差し替え、書�
 | UT-DRV-01 | `current_converges_to_v_over_r`<br>一定電圧を加え続けると電流は V/R に収束する | 前提: R = 20 Ω、L = 0.5 H、`apply_voltage(200.0)`（ゲート ON）<br>1. `step(0.001)` を 1000 回呼ぶ（1 s = 時定数 L/R = 25 ms の 40 倍） | ・`current_a()` が 10.0 A に一致（誤差 1e-6 未満） | SPEC-SIM-001 |
 | UT-DRV-02 | `open_gate_removes_voltage`<br>ゲート遮断後は印加電圧 0 V で電流が減衰する | 前提: R = 5 Ω、L = 0.5 H、100 V で 1 ステップ通電（電流 > 0）<br>1. `open_gate()`<br>2. `step(0.01)` を 1 回呼ぶ | ・`gate_on()` = `false`<br>・電流が遮断前より小さい | SPEC-SIM-001 |
 | UT-DRV-03 | `set_resistance_changes_load`<br>負荷抵抗を変更できる | 前提: R = 20 Ω<br>1. `set_resistance(5.0)` | ・`resistance_ohm()` = 5.0 Ω | SPEC-SIM-002 |
-| UT-DRV-04 | `limit_keeps_integration_stable`<br>使える抵抗の端では、電流が振動も発散もしない | 前提: L = 0.5 H、刻み 10 ms<br>1. 最大の抵抗を求める<br>2. 50 Ω で 200 V を 100 ステップ掛ける<br>3. 110 Ω にして 100 ステップ進める | ・手順 1: 50 Ω（誤差 1e-9 未満）<br>・手順 2: どのステップでも 4 A（V ÷ R）を超えず、最後は 4 A<br>・手順 3: 1000 A を超える（発散する） | SPEC-PARAM-005 |
+| UT-DRV-04 | `limit_keeps_integration_stable`<br>使える抵抗とインダクタンスの端では、電流が振動も発散もしない | 前提: L = 0.5 H、刻み 10 ms<br>1. 最大の抵抗を求める<br>2. 50 Ω で 200 V を 100 ステップ掛ける<br>3. 110 Ω にして 100 ステップ進める<br>4. 最小のインダクタンスを求めて設定し、200 ステップ進める | ・手順 1: 50 Ω（誤差 1e-9 未満）<br>・手順 2: どのステップでも 4 A（V ÷ R）を超えず、最後は 4 A<br>・手順 3: 1000 A を超える（発散する）<br>・手順 4: 1.1 H で、電流は 200 V ÷ 110 Ω になる | SPEC-PARAM-004<br>SPEC-PARAM-005 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-DRV:end -->
@@ -415,6 +426,7 @@ C 言語版の `test_hardware_sim_pmsm` と同じケースで、仮想 PMSM の�
 | UT-PMSM-05 | `steady_state_matches_theory`<br>定常状態の電流・トルク・速度が、モータの式から計算した値と一致する | 前提: 停止中から始める<br>1. 負荷を 1 N·m にし、毎ステップ、今の機械角で上の dq 軸の電圧を三相に直して与え、2 s 進める | ・速度 = 50π rad/s（誤差 0.1% 以内）<br>・q 軸電流 = 1.9285 A（誤差 2e-3 A 以内）、d 軸電流 = 0 A（誤差 5e-3 A 以内）<br>・発生トルク = 負荷 ＋ 摩擦 = 1 + B ω（誤差 1e-3 N·m 以内）<br>・三相の電流から求めた振幅 √(2/3 × (iu² + iv² + iw²)) = q 軸電流（誤差 2e-3 A 以内）単精度の速度（約 157 rad/s）は、1 ステップの増分が 1.5e-5 rad/s（最小の刻みの半分）より小さいと変わらなくなる。このため速度は理論値の 0.01% 手前で止まり、q 軸の電圧方程式を通して d 軸電流に約 0.002 A の差が残る。 | SPEC-VEC-021 |
 | UT-PMSM-06 | `gate_off_zero_current_and_coasts`<br>ゲートを遮断すると電流は 0 A になり、摩擦と負荷で減速して止まる | 前提: 速度 100 rad/s、d 軸電流 1 A、q 軸電流 2 A、負荷 1 N·m、ゲート有効<br>1. `open_gate` を呼び、1 ステップ進める<br>2. 続けて 1 s 進める | ・手順 1: d 軸・q 軸電流 0 A、三相の電流 0 A、発生トルク 0 N·m、ゲート遮断<br>・手順 1: 速度 = 100 − 100 µs × (B × 100 + 1) ÷ J = 99.978 rad/s（誤差 1e-4 以内）<br>・手順 2: 途中の速度は −0.022 rad/s（負荷が 1 ステップだけ逆向きに効いた分）を下回らず、最後は 0.022 rad/s 以下 | SPEC-VEC-019<br>SPEC-VEC-020 |
 | UT-PMSM-07 | `load_acts_only_while_forward`<br>負荷トルクは正の向きに回っている間だけ働く | 前提: ゲート遮断（電流 0 A）<br>1. 停止中に負荷を 1 N·m にして、1000 ステップ進める<br>2. 速度 10 rad/s で負荷 0 N·m と 2 N·m のときに 1 ステップずつ進め、速度の減り方を比べる | ・手順 1: 速度 0 rad/s、機械角 0 rad のまま<br>・手順 2: 負荷 2 N·m のほうが 100 µs × 2 ÷ J = 0.04 rad/s だけ多く減る（誤差 1e-5 以内） | SPEC-VEC-020 |
+| UT-PMSM-08 | `config_change_keeps_state_and_pole_pairs`<br>定数を変えても、その瞬間の電流・速度・角度と、極対数は変わらない | 1. q 軸に 5 V を 100 周期かけて回す<br>2. 巻線抵抗を 2 Ω、極対数を 3 にした定数を渡す | ・三相の電流・速度・機械角は、変える前と同じ。巻線抵抗は 2 Ω、極対数は 2 のまま | SPEC-PARAM-010 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-PMSM:end -->
@@ -453,9 +465,20 @@ C 言語版の `test_hardware_sim_pmsm` と同じケースで、仮想 PMSM の�
 | UT-SCMD-07 | `empty_script_has_no_commands`<br>空の指令ファイルは指令なしになる | 1. "# nothing\n" を読み、周期 0 で `next` を呼ぶ | ・読めて、指令は 0 個、取り出せる指令はない | SPEC-SIM-008 |
 | UT-SCMD-08 | `line_buffer_splits_lines`<br>届いた文字を 1 行ずつにまとめる | 1. "run 50\n"、"stop\r\n"、0xFF の行、128 byte の行、129 byte の行、300 byte の行、"reset\n" を続けて入れる | ・行は "run 50"、"stop"、""（CR と LF の間）、`NotText`、128 byte の行、`TooLong` が 2 回、"reset" の順になる | SPEC-FW-002 |
 | UT-SCMD-09 | `parses_torque_within_range`<br>torque で負荷トルクを指定し、範囲の外と値なしは拒否する | 1. "torque 1.5"、"torque 0"、"torque 10" を解析する<br>2. "torque -0.1"、"torque 10.1"、"torque"、"torque abc"、"torque 1 2" を解析する | ・手順 1: `Torque(1.5)`・`Torque(0.0)`・`Torque(10.0)`<br>・手順 2: エラー。範囲の外は理由に "0〜10 N·m"、ほかは "torque には" を含む | SPEC-VEC-023 |
+| UT-SCMD-11 | `keeps_debug_command_text`<br>設定値と変数の指令は、行をそのまま取り出す | 1. "params"、"set v_per_hz 5"、"vars"、"watch freq_hz,run_cmd"、"period 1" を読む<br>2. "stop"、空の行、128 文字の "set …" を読む<br>3. 指令ファイル "0.2 set v_per_hz 5" を読む | ・手順 1: `Debug` で、中身は元の行と同じ<br>・手順 2: stop は `Command`、空の行はなし、長い行はエラー<br>・手順 3: 周期 20 に、`Debug` として取り出せる | SPEC-PARAM-001<br>SPEC-PARAM-006 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-SCMD:end -->
+
+設定値の一覧と返事に使う数の書き方（`app_main::debug::tests`。C 言語版は標準の `printf` を使うので、Rust 版だけのケース）:
+
+<!-- usdm:test-cases:rs:UT-SDBG:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| UT-SDBG-01 | `formats_like_c`<br>数の書き方が C 言語の `%g` と同じ | 1. それぞれの値を文字列にする | ・C 言語の `printf("%g")` の結果と同じ | SPEC-PARAM-001 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:rs:UT-SDBG:end -->
 
 #### 5.1.13 Middleware 層の性質ベーステスト `crates/02_middleware/tests/component_properties.rs`
 
@@ -537,6 +560,34 @@ HAL のトレイトを通して模擬モータ・仮想 PMSM を動かし、つ�
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:IT-SCMD:end -->
 
+#### 5.2.5 設定値の指令 ＋ Application 層 ＋ 模擬モータ `app_main::debug::integration_tests`
+
+<!-- usdm:test-cases:rs:IT-SDBG:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| IT-SDBG-01 | `lists_parameters`<br>params で設定値の一覧を返す | 前提: 本物の Application 層に模擬モータ（20 Ω、0.5 H）をつなぐ（`sim_inv` と同じ構成）<br>1. params を実行する | ・7 つの設定値が 1 行ずつ出て、最後に "# end params"。負荷抵抗の最大は 50 Ω、インダクタンスの最小は 0.2 H | SPEC-PARAM-001 |
+| IT-SDBG-02 | `set_reaches_app_and_motor`<br>set が制御ソフトと模擬モータの両方に届く | 1. `accel_rate_hz_s` を 80、`oc_trip_count` を 2、`motor_r_ohm` を 10、`motor_l_h` を 0.7 にする | ・返事は "# ok set <名前> <値> 1.23" で、制御ソフトと模擬モータの値も同じ | SPEC-PARAM-001<br>SPEC-PARAM-004 |
+| IT-SDBG-03 | `rejects_with_reason`<br>受け付けない set は、理由を返して何も変えない | 1. 知らない名前・数でない値・範囲の外・整数でない値・値なし・余分な値・発散する組み合わせ・NaN を指定する<br>2. 運転を始め、`oc_threshold_a` 10 を指定する<br>3. params の後に余分な語を付ける | ・すべて "# error" で始まり、理由の言葉を含む。params の結果は、始めと同じ | SPEC-PARAM-002<br>SPEC-PARAM-003<br>SPEC-PARAM-005 |
+| IT-SDBG-04 | `vector_control_parameters`<br>ベクトル制御の設定値を一覧で返し、制御ソフトと仮想 PMSM に届ける | 1. ベクトル制御で、params を実行する<br>2. 置き場所ごとに値を変え、仮想 PMSM と制御ソフトの値を読む<br>3. V/f 制御だけの設定値・範囲の外の値を指定する<br>4. 運転を始めてから、過電流しきい値を指定する | ・手順 1: 15 の設定値と "# end params"。モータの定数の範囲は、標準の値の 1/4〜4 倍<br>・手順 2: 指定した値になる。極対数は 2 のまま<br>・手順 3・4: 理由を返して断る | SPEC-PARAM-001<br>SPEC-PARAM-008<br>SPEC-PARAM-010 |
+| IT-SDBG-05 | `vector_control_stays_finite_at_range_corners`<br>ベクトル制御の設定値が範囲の端のどの組み合わせでも、計算が発散しない | 1. 9 つの設定値を範囲の端にし、加減速レート 200 Hz/s で 100 Hz まで 0.3 s 運転する<br>2. 途中の 0.15 s で負荷トルク 10 N·m をかける | ・設定はすべて受け付けられる<br>・電流の大きさは、いつも有限で 30 A 以下（過電流は 15 A で見つけて止めるので、超えるのは判定の 3 回の間だけ） | SPEC-PARAM-010 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:rs:IT-SDBG:end -->
+
+#### 5.2.6 変数の指令 ＋ Application 層 ＋ 模擬モータ `app_main::watch::integration_tests`
+
+<!-- usdm:test-cases:rs:IT-SWCH:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| IT-SWCH-01 | `lists_variables`<br>vars で変数の一覧を返す | 1. V/f 制御で vars を実行する<br>2. vars all、params、空の行を実行する | ・手順 1: 8 つの変数が 1 行ずつ出て、最後に "# end vars"<br>・手順 2: vars all は "# error vars"、params は変数の指令ではないので何もしない | SPEC-PARAM-006 |
+| IT-SWCH-02 | `prints_selected_values_in_order`<br>選んだ変数の今の値を、選んだ順に出す | 1. 何も選ばずに出す<br>2. 8 つすべてを選んで出す<br>3. 50 Hz で運転し、1 周期進めてから出す<br>4. しきい値を 1 A に下げて運転し直し、電流が 1 A を超えた周期で出す<br>5. watch off の後に出す | ・手順 1・5: 何も出ない<br>・手順 2: 抵抗だけ 20、ほかは 0<br>・手順 3: 周波数 0.5、電圧 2、電流 0、目標 50、運転指令 1、判定 0 回、ゲート 1、抵抗 20<br>・手順 4: 判定が続いた回数は 1 | SPEC-PARAM-006<br>SPEC-PARAM-007 |
+| IT-SWCH-03 | `rejects_with_reason_and_keeps_selection`<br>受け付けない watch は、理由を返して選択を変えない | 1. `target_hz` を選ぶ<br>2. 知らない名前・名前の一部・空の名前・重複・名前なし・余分な語を指定する<br>3. ベクトル制御で、9 個の変数を指定する | ・すべて "# error watch" と理由が返り、選択は変わらない | SPEC-PARAM-007 |
+| IT-SWCH-04 | `vector_control_variables`<br>ベクトル制御の変数の一覧と値 | 1. ベクトル制御で vars を実行する<br>2. 電圧の上限を 10 V、負荷トルクを 1 N·m にし、30 Hz の運転を始めて 0.2 s 進める<br>3. 18 の変数を 1 つずつ選んで出す | ・手順 1: 18 の変数と、選べる間隔 10 ms・1 ms、最後に "# end vars"<br>・手順 3: どの値も、制御ソフトと仮想 PMSM から読んだ値と同じ（誤差 1e-4 以内）。電圧は上限に収めている | SPEC-PARAM-009<br>SPEC-PARAM-011 |
+| IT-SWCH-05 | `selects_period`<br>計測の間隔を選ぶ。V/f 制御では 1 ms を断る | 1. V/f 制御で、period 10・period 1 を実行する<br>2. ベクトル制御で、period 1、続けて period 5・period・period 10 を実行する | ・V/f 制御: 10 は受け付け、1 は断る。変数の行の時刻は小数点以下 2 桁<br>・ベクトル制御: 1 は受け付け、時刻は小数点以下 3 桁になる。5 と値なしは断り、3 桁のまま。10 で 2 桁に戻る | SPEC-PARAM-011 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:rs:IT-SWCH:end -->
+
 ### 5.3 システムテスト（ST・VB）
 
 `sim_inv` のテストは `app_main/tests/system_*.rs` に置く。
@@ -598,6 +649,9 @@ sequenceDiagram
 | ST-RT-04 | `stdin_commands_are_applied_next_period`<br>実時間モードで標準入力の指令を反映し、形式の違う指令は理由を出して無視する | 1. `sim_inv --realtime --manual --duration 3` を起動する<br>2. 標準入力に "run 30" と "bogus 1" を書く<br>3. 0.5 s 待って "quit" を書き、終了を待つ | ・最初の RUN の行は 0.2 s 以内（指令は次の制御周期で反映する）<br>・RUN の間、周波数は増え続ける<br>・quit で 3 s より前に終わる（最後の行は 2 s より前）<br>・標準エラーに "bogus" を含む理由が出る | SPEC-SIM-007 |
 | ST-RT-05 | `standard_commands_file_matches_built_in_scenario`<br>標準シナリオの指令ファイルで、オプションなしと同じ CSV を出す | 1. `sim_inv`（オプションなし）を起動する<br>2. 標準シナリオの指令ファイルを書き、`sim_inv --commands <ファイル>` を起動する | ・2 つの出力が全行一致する（ヘッダ ＋ 251 行） | SPEC-SIM-008 |
 | ST-RT-06 | `overload_recovery_commands_file`<br>指令ファイルで過電流から復帰して再運転できる | 1. 過電流から復帰する指令ファイルを書き、`sim_inv --commands <ファイル> --duration 5` を起動する | ・状態は STOP → RUN → FAULT → STOP → RUN → STOP の順に変わる<br>・2.00 s の行は STOP（reset を周期の始めに反映）、2.10 s の行は RUN<br>・4.00 s の quit で終わる（最後の行は 3.99 s、ヘッダ ＋ 400 行） | SPEC-SIM-007<br>SPEC-SIM-008 |
+| ST-RT-07 | `accel_rate_changes_while_running`<br>運転中に加減速レートを変えると、加速の傾きが変わる | 1. `sim_inv --commands scenarios/tune-accel.txt --duration 0.5` を起動する（0.10 s に run 50、0.20 s にしきい値 10 A、0.30 s に加減速 100 Hz/s） | ・0.29 s の周波数は 10 Hz（50 Hz/s × 0.2 s）、0.39 s は 20 Hz（さらに 100 Hz/s × 0.1 s）<br>・0.20 s の行の前に `# error set oc_threshold_a`、0.30 s の行の前に `# ok set accel_rate_hz_s 100 0.30` | SPEC-PARAM-001<br>SPEC-PARAM-003 |
+| ST-RT-08 | `watched_variables_follow_csv_rows`<br>選んだ変数を、CSV の行の次に出す | 1. `sim_inv --commands scenarios/watch-vars.txt --duration 0.5` を起動する（0.05 s に watch `freq_hz,target_hz,run_cmd`、0.10 s に run 50、0.40 s に watch off） | ・"@" の行は 0.05〜0.39 s の 35 行だけで、どれも同じ時刻の CSV の行の次にある<br>・出力周波数は CSV と同じ（小数点以下 2 桁まで）。目標周波数と運転指令は 0.10 s から 50 と 1 | SPEC-PARAM-007 |
+| ST-RT-09 | `vector_variables_every_millisecond`<br>ベクトル制御で、変数を 1 ms ごとに出す | 1. `sim_inv --control vector --commands scenarios/watch-vector.txt --duration 0.5` を起動する（0.05 s に period 1 と watch `iq_a,speed_hz,load_nm`、0.10 s に run 30、0.30 s に set `load_nm` 2、0.40 s に period 10） | ・"@" の行は、0.050〜0.399 s は 1 ms ごとに 350 行、0.40〜0.50 s は 10 ms ごとに 11 行<br>・CSV の行の次の "@" の行は、同じ時刻の q 軸電流・回転速度と一致する<br>・負荷トルクは 0.300 s から 2 N·m | SPEC-PARAM-009<br>SPEC-PARAM-011 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:ST-RT:end -->
@@ -623,9 +677,9 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 | SIT-TOOL-03 | `test_round_trips_built_sim_inv_output`<br>ビルド済みの sim_inv の出力を読み込み、そのまま保存し直す | 1. sim_inv を一括モードで実行し、標準出力を CSV ファイルにする<br>2. そのファイルを一括で再生し、バッファ全体を保存する | ・251 件すべてを変換し、捨てた行はない<br>・保存した CSV は sim_inv の出力と 1 バイトも変わらない | SPEC-TOOL-011 |
 | SIT-TOOL-04 | `test_observes_and_controls_firmware`<br>評価ボードの UART につなぎ、運転・過負荷・異常リセット・停止を観測して操作する | 前提: 仮想評価ボードが実時間で動いている<br>1. つないで、STOP の行が届くまで待つ<br>2. run 20 を送り、20 Hz の RUN になるまで待つ<br>3. モータの軸を固定し、run 50 を送って FAULT になるまで待つ<br>4. 軸の固定を外し、reset を送って STOP、run 10 を送って RUN になるまで待つ<br>5. stop を送り、STOP になるまで待つ | ・手順 1〜5: それぞれの状態の行が届く（計算機が遅いことがあるので 30 s まで待つ）<br>・届いた時刻は増え続け、間隔はすべて制御周期の 0.01 s（行が欠けていない） | SPEC-TOOL-006<br>SPEC-TOOL-009 |
 | SIT-TOOL-05 | `test_keeps_receiving_after_firmware_rejects_command`<br>評価ボードが指令を断っても、波形の受信を続ける | 1. STOP の行が届いたら load 5 を送り、捨てた行が増えるまで待つ<br>2. その後に届いた行を調べる | ・手順 1: 理由の行を、変換できない行として数える<br>・手順 2: 受信は続き、状態は STOP のまま | SPEC-TOOL-006<br>SPEC-TOOL-007 |
-| SIT-TOOL-06 | `test_changes_parameters_of_built_sim_inv`<br>ビルド済みの sim_inv の設定値を、運転中に変える | 前提: C 版だけ（Rust 版はまだ対応していない）<br>1. 取得を始めて params を送り、一覧が届くまで待つ<br>2. run 50 で RUN になるまで待ち、V/f 比を 3 に、過電流しきい値を 10 に変える指令を送る<br>3. 周波数が 50 Hz になるまで待つ | ・手順 1: 7 つの設定値が届き、範囲は最小 ≦ 今の値 ≦ 最大<br>・手順 2: V/f 比は成功、過電流しきい値は STOP のときだけという理由で断られる<br>・手順 3: 電圧は 150 V（3 V/Hz × 50 Hz）。捨てた行はない | SPEC-TOOL-015<br>SPEC-TOOL-016<br>SPEC-TOOL-017 |
-| SIT-TOOL-07 | `test_watches_variables_of_built_sim_inv`<br>ビルド済みの sim_inv の変数を選んで受け取る | 前提: C 版だけ（Rust 版はまだ対応していない）<br>1. 取得を始めて vars を送り、一覧が届くまで待つ<br>2. 一覧の 8 つすべてを選び、run 50 で 20 Hz を超えるまで待つ | ・手順 1: 8 つの変数が届く<br>・手順 2: 同じ時刻の出力周波数・電圧・電流は、波形の行の値と一致する。目標周波数は 50 Hz になる。捨てた行はない | SPEC-TOOL-018<br>SPEC-TOOL-019 |
-| SIT-TOOL-08 | `test_tunes_vector_control_of_built_sim_inv`<br>ビルド済みの sim_inv のベクトル制御を、1 ms ごとに計測しながら調整する | 前提: C 版だけ（Rust 版はまだ対応していない）<br>1. --control vector で取得を始め、変数と設定値の一覧が届くまで待つ<br>2. 間隔を 1 ms にして iq_a・iq_ref_a・load_nm を選び、run 20 で 20 Hz になるまで待つ<br>3. 負荷トルクを 2 N·m に変え、0.3 s 待つ | ・手順 1: 18 の変数、15 の設定値、間隔 10 ms と 1 ms<br>・手順 2: 値の行は 1 ms ごとに抜けなく届く<br>・手順 3: q 軸電流が、2 N·m に必要な 3.3 A（2 ÷ (1.5 × 極対数 2 × 0.2 Wb)）以上に増える。捨てた行はない | SPEC-TOOL-018<br>SPEC-TOOL-021 |
+| SIT-TOOL-06 | `test_changes_parameters_of_built_sim_inv`<br>ビルド済みの sim_inv の設定値を、運転中に変える | 1. 取得を始めて params を送り、一覧が届くまで待つ<br>2. run 50 で RUN になるまで待ち、V/f 比を 3 に、過電流しきい値を 10 に変える指令を送る<br>3. 周波数が 50 Hz になるまで待つ | ・手順 1: 7 つの設定値が届き、範囲は最小 ≦ 今の値 ≦ 最大<br>・手順 2: V/f 比は成功、過電流しきい値は STOP のときだけという理由で断られる<br>・手順 3: 電圧は 150 V（3 V/Hz × 50 Hz）。捨てた行はない | SPEC-TOOL-015<br>SPEC-TOOL-016<br>SPEC-TOOL-017 |
+| SIT-TOOL-07 | `test_watches_variables_of_built_sim_inv`<br>ビルド済みの sim_inv の変数を選んで受け取る | 1. 取得を始めて vars を送り、一覧が届くまで待つ<br>2. 一覧の 8 つすべてを選び、run 50 で 20 Hz を超えるまで待つ | ・手順 1: 8 つの変数が届く<br>・手順 2: 同じ時刻の出力周波数・電圧・電流は、波形の行の値と一致する。目標周波数は 50 Hz になる。捨てた行はない | SPEC-TOOL-018<br>SPEC-TOOL-019 |
+| SIT-TOOL-08 | `test_tunes_vector_control_of_built_sim_inv`<br>ビルド済みの sim_inv のベクトル制御を、1 ms ごとに計測しながら調整する | 1. --control vector で取得を始め、変数と設定値の一覧が届くまで待つ<br>2. 間隔を 1 ms にして iq_a・iq_ref_a・load_nm を選び、run 20 で 20 Hz になるまで待つ<br>3. 負荷トルクを 2 N·m に変え、0.3 s 待つ | ・手順 1: 18 の変数、15 の設定値、間隔 10 ms と 1 ms<br>・手順 2: 値の行は 1 ms ごとに抜けなく届く<br>・手順 3: q 軸電流が、2 N·m に必要な 3.3 A（2 ÷ (1.5 × 極対数 2 × 0.2 Wb)）以上に増える。捨てた行はない | SPEC-TOOL-018<br>SPEC-TOOL-021 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:tool:SIT:end -->
@@ -748,7 +802,7 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 | REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `InverterApp::start`, `VectorApp::start` | AT-02, UT-APP-12, UT-AVEC-07 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `InverterApp::tick`, `VectorApp::tick` | AT-02, ST-06, UT-APP-12 | ✅ |
 | REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `InverterApp::reset_fault`, `VectorApp::reset_fault` | AT-02, IT-CTRL-02, UT-APP-13, UT-APP-14, UT-APP-16, UT-APP-20, UT-AVEC-07 | ✅ |
-| REQ-PROT-03 | SPEC-PROT-011 過電流の判定（SPEC-PROT-002・SPEC-PROT-010）が oc_trip_count 周期連続したときにトリップする。連続が oc_trip_count − 1 周期まではトリップせず、過電流でないときと同じく運転を続ける | `InverterApp::tick`, `OcFilter::count`, `OcFilter::update`, `VectorApp::tick` | AT-02, AT-03, IT-CTRL-02, ST-04, ST-05, UT-APP-08, UT-APP-21, UT-AVEC-04, UT-MW-16, UT-MW-17, UT-MW-18 | ✅ |
+| REQ-PROT-03 | SPEC-PROT-011 過電流の判定（SPEC-PROT-002・SPEC-PROT-010）が oc_trip_count 周期連続したときにトリップする。連続が oc_trip_count − 1 周期まではトリップせず、過電流でないときと同じく運転を続ける | `InverterApp::tick`, `OcFilter::count`, `OcFilter::update`, `VectorApp::tick` | AT-02, AT-03, IT-CTRL-02, ST-04, ST-05, UT-APP-08, UT-APP-21, UT-APP-27, UT-AVEC-04, UT-MW-16, UT-MW-17, UT-MW-18 | ✅ |
 | REQ-PROT-03 | SPEC-PROT-012 過電流でない周期があれば、連続の数を 0 に戻す。初期化のときと、FAULT へ遷移するとき（ハードウェアの遮断によるものを含む）にも 0 に戻す | `InverterApp::new`, `InverterApp::tick`, `OcFilter::new`, `OcFilter::reset`, `OcFilter::update`, `VectorApp::new`, `VectorApp::tick` | AT-03, UT-APP-21, UT-APP-22, UT-MW-18, UT-MW-19 | ✅ |
 | REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る | `HalInverter`, `HalVectorInverter`, `impl HalInverter for SimInverter`, `impl HalVectorInverter for SimVecInverter`, `impl InverterPort for InverterIo`, `impl VecInverterPort for VecInverterIo` | IT-CTRL-01, IT-CTRL-05, IT-HSIM-01, IT-HSIM-03, IT-HSIM-04, UT-IO-01, UT-IO-02, UT-IO-03, UT-IO-04, テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-002 層はすぐ下の層だけを使い（app → middleware → hal → hardware）、main は app・middleware・hal だけを、 library は app・middleware・hal だけから使う。これ以外の依存は、ビルドエラーか自動テストの失敗にする | `Cargo.toml`, `impl InverterPort for InverterIo`, `impl VecInverterPort for VecInverterIo` | SA-ARCH-01, SA-ARCH-02, テスト | ✅ |
@@ -759,7 +813,7 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 | REQ-SIM-02 | SPEC-SIM-004 C 版と Rust 版の CSV は、同じシナリオでバイト単位で一致する | — | just parity | ✅ |
 | REQ-SIM-03 | SPEC-SIM-005 起動オプション --realtime を付けると、制御周期ごとに実時間に合わせて SPEC-SIM-003 の CSV を 1 行ずつ出力し、行ごとに flush する。オプションなしの動作と出力は今までどおりとする（SPEC-SIM-004 を保つ） | `parse`, `run` | ST-RT-01, ST-RT-02, UT-OPT-01, UT-OPT-02, UT-OPT-05, UT-OPT-07 | ✅ |
 | REQ-SIM-03 | SPEC-SIM-006 実時間モードの実行時間を --duration で指定できる。既定は sim_duration_s とし、0 なら quit の指令まで動き続ける | `SimOptions::last_step`, `parse`, `run` | ST-RT-01, ST-RT-03, UT-OPT-01, UT-OPT-02, UT-OPT-03, UT-OPT-04, UT-OPT-06 | ✅ |
-| REQ-SIM-04 | SPEC-SIM-007 実時間モードでは標準入力から 1 行 1 指令を受け付ける（run <周波数 Hz> / stop / reset / load <抵抗 Ω> / quit）。指令は次の制御周期の始めに反映する。形式の違う指令は無視し、理由を標準エラーに出す | `Script::next`, `Target::apply`, `apply`, `apply_commands`, `apply_vec`, `parse`, `parse_command`, `run`, `spawn_stdin_reader` | IT-SCMD-01, IT-SCMD-02, ST-RT-04, ST-RT-06, UT-OPT-08, UT-OPT-09, UT-SCMD-01, UT-SCMD-02, UT-SCMD-03 | ✅ |
+| REQ-SIM-04 | SPEC-SIM-007 実時間モードでは標準入力から 1 行 1 指令を受け付ける（run <周波数 Hz> / stop / reset / load <抵抗 Ω> / quit）。指令は次の制御周期の始めに反映する。形式の違う指令は無視し、理由を標準エラーに出す | `Script::next`, `Target::apply`, `apply`, `apply_commands`, `apply_vec`, `parse`, `parse_command`, `parse_line`, `run`, `spawn_stdin_reader` | IT-SCMD-01, IT-SCMD-02, ST-RT-04, ST-RT-06, UT-OPT-08, UT-OPT-09, UT-SCMD-01, UT-SCMD-02, UT-SCMD-03 | ✅ |
 | REQ-SIM-04 | SPEC-SIM-008 指令の形式と反映のタイミングは C 版と Rust 版で同じとし、同じ指令列に対して同じ CSV を出す | `Script::next`, `load_scenario`, `load_script`, `parse`, `parse_command` | ST-RT-05, ST-RT-06, UT-OPT-08, UT-SCMD-01, UT-SCMD-05, UT-SCMD-06, UT-SCMD-07, just parity | ✅ |
 | REQ-HW-01 | SPEC-HW-001 app・middleware・hal のインタフェースを変更せずに、HAL 層の実機の実装と組み合わせて Cortex-M4F 向けにビルドできる | `Cargo.toml`, `impl HalInverter for Stm32Inverter` | IT-STM-01, just stm32, テスト | ✅ |
 | REQ-HW-01 | SPEC-HW-002 指令された線間電圧（実効値）と周波数の三相正弦波（U → V → W の順に 120° ずつ遅れる）を PWM で出力する | `duty`, `on_pwm_update`, `set_pwm_voltage`, `write_duty` | UT-STM-01, UT-STM-05 | ✅ |
@@ -782,7 +836,18 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 | REQ-TASK-02 | SPEC-TASK-003 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | `ControlTask::lock`, `ControlTask::on_timer`, `ControlTask::reset_timing`, `ControlTask::timing`, `ControlTask::with` | UT-TASK-07 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-004 割り込み禁止区間を出るときは、入る前の状態に戻す。入る前から禁止されていれば、禁止のままにする | `ControlTask::lock` | UT-TASK-06 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-005 アプリケーションを登録するまでは、割り込みが起きても何もしない | `ControlTask::install`, `ControlTask::on_timer`, `ControlTask::with` | UT-TASK-02 | ✅ |
-| REQ-PARAM-03 | SPEC-PARAM-005 模擬モータの抵抗 × 制御周期 ÷ インダクタンスが 1 を超える組み合わせは、理由を出して断る。 負荷抵抗を変える指令（SPEC-SIM-007 の load）でも同じとする | `SimInverter::max_load_ohm`, `SimMotor::max_resistance_ohm`, `Target::apply`, `apply` | IT-HSIM-05, IT-SCMD-03, UT-DRV-04 | ✅ |
+| REQ-PARAM-01 | SPEC-PARAM-001 設定値の一覧（名前・今の値・範囲・単位・変えられるとき）を返す。名前と値を指定すると設定値を 1 つ変え、 次の制御周期から使う。返事には、変えた後の値と時刻を入れる | `ControlConfig::param`, `ControlConfig::set_param`, `ControlVf::set_param`, `InverterApp::oc_trip_count`, `InverterApp::param`, `InverterApp::param_range`, `InverterApp::set_oc_trip_count`, `InverterApp::set_param`, `OcFilter::set_trip_count`, `OcFilter::trip_count`, `SimInverter::inductance_h`, `Target::apply`, `apply_commands`, `execute`, `impl Tunable for VecTarget`, `impl Tunable for VfTarget`, `list_params`, `parse_line` | IT-HSIM-05, IT-SDBG-01, IT-SDBG-02, IT-SDBG-04, ST-RT-07, UT-APP-25, UT-MW-21, UT-SCMD-11, UT-SDBG-01 | ✅ |
+| REQ-PARAM-01 | SPEC-PARAM-002 範囲の外の値・数でない値・整数だけの値に指定した整数でない値・知らない名前は、理由を返して断る。 断ったときは、前の値のまま動き続ける | `ControlConfig::param_range`, `ControlConfig::set_param`, `ControlVf::param_range`, `ControlVf::set_param`, `InverterApp::set_param`, `OcFilter::set_trip_count`, `ParamRange::check`, `execute`, `impl Tunable for VecTarget`, `impl Tunable for VfTarget` | IT-SDBG-03, UT-MW-21, UT-MW-24 | ✅ |
+| REQ-PARAM-02 | SPEC-PARAM-003 過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、起動したときの値より大きくできない。 判定回数は 1 以上とする。変えても、過電流の判定が続いた回数は 0 に戻さない | `ControlConfig::param_range`, `ControlConfig::set_param`, `ControlVf::param_range`, `ControlVf::set_param`, `InverterApp::param_range`, `InverterApp::set_oc_trip_count`, `InverterApp::set_param`, `OcFilter::set_trip_count`, `OcFilter::trip_count_range`, `ParamRange::check`, `VectorApp::param_range`, `VectorApp::set_oc_trip_count`, `VectorApp::set_param`, `impl Tunable for VecTarget`, `impl Tunable for VfTarget`, `oc_trip_count_range` | IT-SDBG-03, ST-RT-07, UT-APP-25, UT-APP-26, UT-APP-27, UT-AVEC-10, UT-MW-22, UT-MW-23 | ✅ |
+| REQ-PARAM-02 | SPEC-PARAM-008 ベクトル制御では、電流制御と速度制御のゲイン・加減速レートを動作中にいつでも変えられる。q 軸電流の目標の上限と 電圧の上限は、過電流の判定の値（SPEC-PARAM-003）と同じく、STOP のときだけ、起動したときの値以下に変えられる | `VectorApp::controller`, `VectorApp::oc_trip_count`, `VectorApp::param`, `VectorApp::param_range`, `VectorApp::set_oc_trip_count`, `VectorApp::set_param`, `VectorApp::set_vec_param`, `VectorController::param`, `VectorController::param_range`, `VectorController::set_param`, `impl Tunable for VecTarget` | IT-SDBG-04, UT-AVEC-10, UT-VEC-17, UT-VEC-18 | ✅ |
+| REQ-PARAM-03 | SPEC-PARAM-004 模擬モータの負荷抵抗とインダクタンスを、動作中にいつでも変えられる。変えた瞬間の電流は変えない | `SimInverter::set_inductance_h`, `SimMotor::set_inductance`, `impl Tunable for VfTarget` | IT-HSIM-05, IT-SDBG-02, UT-DRV-04 | ✅ |
+| REQ-PARAM-03 | SPEC-PARAM-005 模擬モータの抵抗 × 制御周期 ÷ インダクタンスが 1 を超える組み合わせは、理由を出して断る。 負荷抵抗を変える指令（SPEC-SIM-007 の load）でも同じとする | `SimInverter::max_load_ohm`, `SimInverter::min_inductance_h`, `SimMotor::max_resistance_ohm`, `SimMotor::min_inductance_h`, `Target::apply`, `apply`, `impl Tunable for VfTarget` | IT-HSIM-05, IT-SCMD-03, IT-SDBG-03, UT-DRV-04 | ✅ |
+| REQ-PARAM-03 | SPEC-PARAM-010 仮想 PMSM の巻線抵抗・インダクタンス・鎖交磁束・慣性モーメント・粘性摩擦の係数と負荷トルクを、動作中にいつでも変えられる。 変えた瞬間の電流・速度・角度は変えない。範囲の端のどの組み合わせでも、計算が発散しない | `SimPmsm::config`, `SimPmsm::set_config`, `SimVecInverter::config`, `SimVecInverter::set_config`, `impl Tunable for VecTarget` | IT-HSIM-06, IT-SDBG-04, IT-SDBG-05, UT-PMSM-08 | ✅ |
+| REQ-PARAM-04 | SPEC-PARAM-006 計測できる変数の一覧（名前・単位）を返す。V/f 制御では、出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数・ゲートの状態・負荷抵抗とする | `InverterApp::oc_count`, `InverterApp::run_cmd`, `InverterApp::target_hz`, `SimInverter::gate_on`, `Target::apply`, `apply_commands`, `execute`, `impl Watchable for VfTarget`, `list_vars`, `parse_line` | IT-HSIM-05, IT-SWCH-01, IT-SWCH-02, UT-APP-25, UT-SCMD-11 | ✅ |
+| REQ-PARAM-04 | SPEC-PARAM-007 名前で選んだ変数（8 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として出す。選ばなければ出力は変わらない。知らない名前・重複・多すぎる指定は理由を返して断り、前の選択のままとする | `Target::run_row`, `Watch::print`, `execute`, `select` | IT-SWCH-02, IT-SWCH-03, ST-RT-08 | ✅ |
+| REQ-PARAM-04 | SPEC-PARAM-009 ベクトル制御では、SPEC-PARAM-006 の負荷抵抗の代わりに、回転速度・d 軸と q 軸の電流・q 軸電流の目標・d 軸と q 軸の電圧指令・ 電流制御と速度制御の積分項・電圧を上限に収めたか・負荷トルクを計測できる | `SimVecInverter::gate_on`, `VectorApp::controller`, `VectorApp::current_ref_dq`, `VectorApp::oc_count`, `VectorApp::run_cmd`, `VectorApp::target_hz`, `VectorApp::voltage_dq`, `VectorController::current_integral_v`, `VectorController::speed_integral_a`, `impl Watchable for VecTarget` | IT-HSIM-06, IT-SWCH-04, ST-RT-09, UT-AVEC-09 | ✅ |
+| REQ-PARAM-04 | SPEC-PARAM-011 ベクトル制御では、選んだ変数を出す間隔に 10 ms（既定）か 1 ms を選べる。V/f 制御の 1 ms と、ほかの間隔は、理由を返して断る | `Target::run_row`, `Watch::fast`, `Watch::print`, `execute`, `list_vars`, `set_period` | IT-SWCH-04, IT-SWCH-05, ST-RT-09 | ✅ |
+| REQ-PARAM-04 | SPEC-PARAM-012 設定値と変数の指令の形式と返事は C 版と Rust 版で同じとし、C 版の scenarios/ にある指令ファイルからは、 返事と変数の行を含めて、バイト単位で同じ出力を出す | — | just parity | ✅ |
 | REQ-FW-01 | SPEC-FW-001 電源を入れると、マイコンを 170 MHz で動かし、キャリア周波数 10 kHz の PWM と 0.01 s の制御周期を始め、STOP で待つ | `Interrupts::start`, `InverterParts::build`, `SysTick`, `init`, `main`, `take` | テスト | ✅ |
 | REQ-FW-01 | SPEC-FW-002 UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | `LineBuffer::push`, `Uart::start`, `handle_line`, `main`, `parse_command`, `send_row` | UT-SCMD-08, テスト | ✅ |
 | REQ-FW-01 | SPEC-FW-003 UART の指令で、制御周期の間隔・ジッタ・処理時間（SPEC-TASK-002）を出力し、計測をやり直せる | `handle_line`, `send_timing` | テスト | ✅ |

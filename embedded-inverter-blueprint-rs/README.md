@@ -154,7 +154,7 @@ just setup-nightly   # 分岐カバレッジ（just cov-branch）を計測する
 | `just docs` | `target/doc/inv_app/index.html` を生成（Mermaid 図入り） |
 | `just nostd` | no_std 層を Cortex-M4F 向けにクロスビルド |
 | `just stm32` | NUCLEO-G474RE のファームウェアをビルド（下記） |
-| `just parity` | C 言語版と Rust 版の CSV が完全一致するか確認 |
+| `just parity` | C 言語版と Rust 版の出力（CSV と指令の返事）が完全一致するか確認 |
 | `just all` | fmt-check → lint → test → cov → wave → docs |
 | `just clean` | `cargo clean` |
 
@@ -195,10 +195,21 @@ cargo run -q --bin sim_inv -- --commands ../embedded-inverter-blueprint-c/scenar
 `just parity` は、標準シナリオに加えて C 言語版の `scenarios/overload-recovery.txt` でも、C 言語版と CSV が 1 バイト残らず一致することを確かめます（SPEC-SIM-008）。
 指令の解析は [crates/command](crates/command/src/lib.rs)、反映は [crates/app_main/src/command.rs](crates/app_main/src/command.rs) にあります。
 
+### 設定値と変数を動作中に扱う
+
+`params`・`set` で設定値を、`vars`・`watch`・`period` で変数を、シミュレーションを止めずに見たり変えたりできます。形式と返事は C 言語版と同じで、[C 言語版の README](../embedded-inverter-blueprint-c/README.md#設定値と変数を動作中に扱う) に一覧があります。波形表示ツールの画面からも使えます。
+
+```sh
+cargo run -q --bin sim_inv -- --commands ../embedded-inverter-blueprint-c/scenarios/tune-accel.txt --duration 1
+cargo run -q --bin sim_inv -- --control vector --commands ../embedded-inverter-blueprint-c/scenarios/watch-vector.txt --duration 0.5
+```
+
+C 言語版と返事や変数の行も一致することを `just parity` で確かめます（SPEC-PARAM-012）。実装は [crates/app_main/src/debug.rs](crates/app_main/src/debug.rs)（設定値）と [crates/app_main/src/watch.rs](crates/app_main/src/watch.rs)（変数）、値の範囲の検査は [crates/02_middleware/src/param.rs](crates/02_middleware/src/param.rs) です。
+
 VS Code では [Coverage Gutters](https://marketplace.visualstudio.com/items?itemName=ryanluker.vscode-coverage-gutters) が `just cov` の結果をエディタのガターに表示します。
 
 ## C 言語版と同じ結果になる理由
 
 - 状態遷移・ランプ・電圧クリップ・過電流判定（`|i| > 15 A`、しきい値ちょうどは正常）・前進オイラー積分を、演算の順序も含めて C 言語版と同じに書いています。
-- C 言語版は単精度（`float`）、Rust 版は仕様どおり倍精度（`f64`）で計算していますが、出力は同じ書式（`%.2f` / `{:.2}`、電流は小数 3 桁）に丸めるため、このシナリオでは丸めた後の値がすべて一致します。精度の差は小数点以下 4〜6 桁目以降に収まっています。
+- C 言語版は単精度（`float`）、Rust 版は仕様どおり倍精度（`f64`）で計算していますが、出力は同じ書式（`%.2f` / `{:.2}`、電流は小数 3 桁）に丸めるため、このシナリオでは丸めた後の値がすべて一致します。精度の差は小数点以下 4〜6 桁目以降に収まっています。`set` で V/f 制御の設定値に割り切れない値（例: 33.3）を入れると、最後の 1 桁が違うことがあります。ベクトル制御は両方とも単精度なので、違いは出ません。
 - 結果: 1.09 s で 50 Hz / 200 V に到達し、定常 10 A。1.51 s に 13.000 A、1.52 s に 15.700 A でしきい値を超え、3 周期目の 1.54 s（20.317 A）で `FAULT`。

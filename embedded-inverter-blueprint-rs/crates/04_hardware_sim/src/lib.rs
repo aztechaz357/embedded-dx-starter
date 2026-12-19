@@ -12,7 +12,7 @@ pub mod pmsm;
 pub struct SimMotor {
     /// 巻線抵抗 \[Ω\]（負荷相当。`set_resistance` で変えられる）
     resistance_ohm: f64,
-    /// インダクタンス \[H\]
+    /// インダクタンス \[H\]（`set_inductance` で変えられる）
     inductance_h: f64,
     /// 電流 \[A\]
     current_a: f64,
@@ -44,6 +44,25 @@ impl SimMotor {
     /// 抵抗 \[Ω\]
     pub const fn resistance_ohm(&self) -> f64 {
         self.resistance_ohm
+    }
+
+    /// インダクタンスを変更する（変えた瞬間の電流は変わらない）
+    ///
+    /// Trace: SPEC-PARAM-004
+    pub fn set_inductance(&mut self, inductance_h: f64) {
+        self.inductance_h = inductance_h;
+    }
+
+    /// インダクタンス \[H\]
+    pub const fn inductance_h(&self) -> f64 {
+        self.inductance_h
+    }
+
+    /// 計算が振動も発散もしない、最小のインダクタンス `R × dt` \[H\]（理由は [`max_resistance_ohm`](Self::max_resistance_ohm) と同じ）
+    ///
+    /// Trace: SPEC-PARAM-005
+    pub fn min_inductance_h(&self, dt_s: f64) -> f64 {
+        self.resistance_ohm * dt_s
     }
 
     /// 計算が振動も発散もしない、最大の抵抗 `L / dt` \[Ω\]
@@ -168,7 +187,7 @@ mod tests {
         assert!((m.resistance_ohm() - 5.0).abs() < f64::EPSILON);
     }
 
-    /// UT-DRV-04 使える抵抗の端では、電流が振動も発散もしない
+    /// UT-DRV-04 使える抵抗とインダクタンスの端では、電流が振動も発散もしない
     ///
     /// - **目的**: 受け付ける範囲の計算が正しく、範囲の端でも意味のある電流になることを確認する。
     /// - **技法**: 境界値分析（R × dt ÷ L = 1）と、範囲の外（2.2）との比較
@@ -177,11 +196,13 @@ mod tests {
     ///   1. 最大の抵抗を求める
     ///   2. 50 Ω で 200 V を 100 ステップ掛ける
     ///   3. 110 Ω にして 100 ステップ進める
+    ///   4. 最小のインダクタンスを求めて設定し、200 ステップ進める
     /// - **期待値**:
     ///   - 手順 1: 50 Ω（誤差 1e-9 未満）
     ///   - 手順 2: どのステップでも 4 A（V ÷ R）を超えず、最後は 4 A
     ///   - 手順 3: 1000 A を超える（発散する）
-    /// - **Verifies**: SPEC-PARAM-005
+    ///   - 手順 4: 1.1 H で、電流は 200 V ÷ 110 Ω になる
+    /// - **Verifies**: SPEC-PARAM-004, SPEC-PARAM-005
     #[test]
     fn limit_keeps_integration_stable() {
         let mut m = SimMotor::new(50.0, 0.5);
@@ -197,5 +218,14 @@ mod tests {
             m.step(0.01);
         }
         assert!(m.current_a().abs() > 1000.0);
+
+        let min = m.min_inductance_h(0.01);
+        assert!((min - 1.1).abs() < 1e-9);
+        m.set_inductance(min);
+        assert!((m.inductance_h() - 1.1).abs() < 1e-9);
+        for _ in 0..200 {
+            m.step(0.01);
+        }
+        assert!((m.current_a() - 200.0 / 110.0).abs() < 1e-6);
     }
 }

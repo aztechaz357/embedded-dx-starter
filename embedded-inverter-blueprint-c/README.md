@@ -203,7 +203,7 @@ Rust 版も同じ指令ファイルから同じ CSV を出します（`just pari
 
 ### 設定値と変数を動作中に扱う
 
-指令の `params` と `set` で設定値を、`vars` と `watch` で変数を、シミュレーションを止めずに見たり変えたりできます（Rust 版は、まだ使えません）。返事は `#` で始まる行で、標準出力の CSV の行の間に出ます。
+指令の `params` と `set` で設定値を、`vars` と `watch` で変数を、シミュレーションを止めずに見たり変えたりできます（Rust 版も同じ形式です）。返事は `#` で始まる行で、標準出力の CSV の行の間に出ます。
 
 | 指令 | 返事 |
 |---|---|
@@ -220,9 +220,10 @@ Rust 版も同じ指令ファイルから同じ CSV を出します（`just pari
 ./build/bin/sim_inv --commands scenarios/tune-accel.txt --duration 1   # 加速の途中で加減速レートを変える
 ./build/bin/sim_inv --commands scenarios/watch-vars.txt --duration 1   # 目標周波数などを CSV と一緒に出す
 ./build/bin/sim_inv --control vector --commands scenarios/watch-vector.txt --duration 0.5   # q 軸電流などを 1 ms ごとに出す
+./build/bin/sim_inv --commands scenarios/debug-replies.txt --duration 1   # 一覧と、断られる指令の返事を一通り出す
 ```
 
-要求・仕様は SPEC-PARAM-001〜011、実装は `app_main/sim_debug.c`・`app_main/sim_watch.c` と `layers/02_middleware/src/control_param.c`、テストは `tests/integration/test_sim_debug.cpp`・`test_sim_watch.cpp` などです。設計は [docs/design/debug-tool.md](docs/design/debug-tool.md) にあります。
+要求・仕様は SPEC-PARAM-001〜012、実装は `app_main/sim_debug.c`・`app_main/sim_watch.c` と `layers/02_middleware/src/control_param.c`、テストは `tests/integration/test_sim_debug.cpp`・`test_sim_watch.cpp` などです。設計は [docs/design/debug-tool.md](docs/design/debug-tool.md) にあります。
 
 ## シミュレーション波形（過電流トリップ検証）
 

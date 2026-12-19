@@ -48,6 +48,34 @@ impl SimInverter {
         self.motor.max_resistance_ohm(dt_s)
     }
 
+    /// インダクタンス \[H\] を変える
+    ///
+    /// Trace: SPEC-PARAM-004
+    pub fn set_inductance_h(&mut self, inductance_h: f64) {
+        self.motor.set_inductance(inductance_h);
+    }
+
+    /// インダクタンス \[H\]
+    ///
+    /// Trace: SPEC-PARAM-001
+    pub const fn inductance_h(&self) -> f64 {
+        self.motor.inductance_h()
+    }
+
+    /// 計算が振動も発散もしない、最小のインダクタンス \[H\]（[`SimMotor::min_inductance_h`] を参照）
+    ///
+    /// Trace: SPEC-PARAM-005
+    pub fn min_inductance_h(&self, dt_s: f64) -> f64 {
+        self.motor.min_inductance_h(dt_s)
+    }
+
+    /// 模擬モータのゲートが有効か
+    ///
+    /// Trace: SPEC-PARAM-006
+    pub const fn gate_on(&self) -> bool {
+        self.motor.gate_on()
+    }
+
     /// 模擬モータの時間を 1 ステップ進める
     ///
     /// Trace: SPEC-SIM-001
@@ -103,6 +131,27 @@ impl SimVecInverter {
     /// 負荷トルク \[N·m\]
     pub const fn load_nm(&self) -> f32 {
         self.pmsm.load_nm()
+    }
+
+    /// 動作中に仮想 PMSM の定数を変える（極対数は変わらない。[`SimPmsm::set_config`] を参照）
+    ///
+    /// Trace: SPEC-PARAM-010
+    pub fn set_config(&mut self, cfg: SimVecInverterConfig) {
+        self.pmsm.set_config(cfg);
+    }
+
+    /// 仮想 PMSM の今の定数
+    ///
+    /// Trace: SPEC-PARAM-010
+    pub const fn config(&self) -> &SimVecInverterConfig {
+        self.pmsm.config()
+    }
+
+    /// 仮想 PMSM のゲートが有効か
+    ///
+    /// Trace: SPEC-PARAM-009
+    pub const fn gate_on(&self) -> bool {
+        self.pmsm.gate_on()
     }
 
     /// 仮想 PMSM の時間を 1 ステップ進める

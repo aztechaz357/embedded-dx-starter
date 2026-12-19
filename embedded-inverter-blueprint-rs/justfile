@@ -105,7 +105,7 @@ stm32:
     cargo build --release -p inv_firmware --features stm32g474 --target thumbv7em-none-eabihf
 
 # C 言語版と Rust 版のシミュレーション CSV が 1 バイト残らず一致することを確認
-# Verifies: SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-004, SPEC-SIM-008, SPEC-VEC-022
+# Verifies: SPEC-SIM-002, SPEC-SIM-003, SPEC-SIM-004, SPEC-SIM-008, SPEC-VEC-022, SPEC-PARAM-012
 parity: build
     cmake -S ../embedded-inverter-blueprint-c -B target/c-parity -DCMAKE_BUILD_TYPE=Release
     cmake --build target/c-parity --target sim_inv
@@ -123,7 +123,19 @@ parity: build
     cargo run -q --bin sim_inv -- --control vector --commands ../embedded-inverter-blueprint-c/scenarios/vector-torque-stop.txt --duration 4 > target/sim_rs_vec_cmd.csv
     {{ if os_family() == "windows" { "target/c-parity/bin/sim_inv.exe" } else { "target/c-parity/bin/sim_inv" } }} --control vector --commands ../embedded-inverter-blueprint-c/scenarios/vector-torque-stop.txt --duration 4 > target/sim_c_vec_cmd.csv
     git diff --no-index --exit-code target/sim_c_vec_cmd.csv target/sim_rs_vec_cmd.csv
-    @echo "parity OK: C と Rust の CSV は完全一致（V/f 制御とベクトル制御の標準シナリオ・指令ファイル）"
+    # 設定値と変数の指令でも、返事と変数の行を含めて同じ出力になることを確かめる（SPEC-PARAM-012）
+    just _parity tune --commands ../embedded-inverter-blueprint-c/scenarios/tune-accel.txt --duration 1
+    just _parity watch --commands ../embedded-inverter-blueprint-c/scenarios/watch-vars.txt --duration 1
+    just _parity replies --commands ../embedded-inverter-blueprint-c/scenarios/debug-replies.txt --duration 1
+    just _parity vec_watch --control vector --commands ../embedded-inverter-blueprint-c/scenarios/watch-vector.txt --duration 1
+    just _parity vec_replies --control vector --commands ../embedded-inverter-blueprint-c/scenarios/debug-replies.txt --duration 1
+    @echo "parity OK: C と Rust の出力は完全一致（V/f 制御とベクトル制御の標準シナリオ・指令ファイル）"
+
+# ビルド済みの C 言語版と Rust 版を同じ引数で動かし、出力を比べる（parity から使う）
+_parity name +args:
+    cargo run -q --bin sim_inv -- {{args}} > target/sim_rs_{{name}}.csv
+    {{ if os_family() == "windows" { "target/c-parity/bin/sim_inv.exe" } else { "target/c-parity/bin/sim_inv" } }} {{args}} > target/sim_c_{{name}}.csv
+    git diff --no-index --exit-code target/sim_c_{{name}}.csv target/sim_rs_{{name}}.csv
 
 # fmt-check → lint → test → cov → wave → docs を一括実行
 all: fmt-check lint test cov wave docs

@@ -12,7 +12,7 @@ pub const SIM_DT_S: f64 = 0.01;
 /// 既定の実行時間 \[s\]（標準シナリオの長さ）
 pub const SIM_DEFAULT_DURATION_S: f64 = 2.5;
 /// ベクトル制御で CSV の 1 行（10 ms）あたりに計算する回数
-pub const SIM_VEC_SUBSTEPS: usize = 100;
+pub const SIM_VEC_SUBSTEPS: u32 = 100;
 /// ベクトル制御の制御周期 \[s\]（100 µs。C 言語版の `(float)(SIM_DT_S / SIM_VEC_SUBSTEPS)` と同じ値）
 pub const SIM_VEC_DT_S: f32 = 1e-4;
 

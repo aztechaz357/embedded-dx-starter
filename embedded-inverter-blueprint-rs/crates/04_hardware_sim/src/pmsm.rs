@@ -73,6 +73,25 @@ impl SimPmsm {
         }
     }
 
+    /// 動作中にモータの定数を変える（変えた瞬間の電流・速度・角度は変えない）
+    ///
+    /// 極対数は使わず、始めの値のままにする（途中で変えると電気角が飛ぶため）。
+    ///
+    /// Trace: SPEC-PARAM-010
+    pub fn set_config(&mut self, cfg: PmsmConfig) {
+        self.cfg = PmsmConfig {
+            pole_pairs: self.cfg.pole_pairs,
+            ..cfg
+        };
+    }
+
+    /// 今の定数
+    ///
+    /// Trace: SPEC-PARAM-010
+    pub const fn config(&self) -> &PmsmConfig {
+        &self.cfg
+    }
+
     /// 負荷トルク \[N·m\] を変える
     ///
     /// 正の向き（機械角速度 > 0）に回っている間だけ、回転を妨げる向きに働く。
@@ -466,5 +485,34 @@ mod tests {
         m.speed_rad_s = 10.0;
         m.step(DT);
         assert_near(no_load - m.speed_rad_s(), 0.04, 1e-5);
+    }
+    /// UT-PMSM-08 定数を変えても、その瞬間の電流・速度・角度と、極対数は変わらない
+    ///
+    /// - **目的**: 動作中にモータの定数を変えたときに、実際にはない電流や角度の飛びが波形に出ないことを確認する。
+    /// - **技法**: 状態の変化の前後の比較
+    /// - **手順**:
+    ///   1. q 軸に 5 V を 100 周期かけて回す
+    ///   2. 巻線抵抗を 2 Ω、極対数を 3 にした定数を渡す
+    /// - **期待値**:
+    ///   - 三相の電流・速度・機械角は、変える前と同じ。巻線抵抗は 2 Ω、極対数は 2 のまま
+    /// - **Verifies**: SPEC-PARAM-010
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn config_change_keeps_state_and_pole_pairs() {
+        let mut m = SimPmsm::new(pmsm_cfg());
+        for _ in 0..100 {
+            apply_dq_voltage(&mut m, 0.0, 5.0);
+            m.step(DT);
+        }
+        let before = (m.currents(), m.speed_rad_s(), m.angle_rad());
+        assert_ne!(m.angle_rad(), 0.0);
+        m.set_config(PmsmConfig {
+            r_ohm: 2.0,
+            pole_pairs: 3.0,
+            ..pmsm_cfg()
+        });
+        assert_eq!((m.currents(), m.speed_rad_s(), m.angle_rad()), before);
+        assert_eq!(m.config().r_ohm, 2.0);
+        assert_eq!(m.config().pole_pairs, 2.0);
     }
 }
