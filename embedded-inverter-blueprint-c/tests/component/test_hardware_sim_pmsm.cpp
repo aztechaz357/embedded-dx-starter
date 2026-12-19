@@ -1,6 +1,6 @@
 /**
  * @file test_hardware_sim_pmsm.cpp
- * @brief Hardware 層（仮想 PMSM）のコンポーネントテスト（UT-PMSM-01〜07）
+ * @brief Hardware 層（仮想 PMSM）のコンポーネントテスト（UT-PMSM-01〜08）
  *
  * @par テスト対象
  * sim_pmsm.h の仮想 PMSM（dq 軸の電圧方程式と運動方程式）。HAL の実装は test_hal_sim.cpp で確かめる。
@@ -324,6 +324,45 @@ TEST_F(SimPmsmTest, LoadActsOnlyWhileForward)
     m_.speed_rad_s = 10.0f;
     sim_pmsm_step(&m_, kDt);
     EXPECT_NEAR(no_load - m_.speed_rad_s, 0.04, 1e-5);
+}
+
+/**
+ * @test UT-PMSM-08 定数を変えても、その瞬間の電流・速度・角度と、極対数は変わらない
+ * @par 目的
+ * 動作中にモータの定数を変えたときに、実際にはない電流や角度の飛びが波形に出ないことを確認する。
+ * @verifies SPEC-PARAM-010
+ * @par 技法
+ * 状態の変化の前後の比較
+ * @par 手順
+ * -# q 軸に 5 V を 100 周期かけて回す
+ * -# 巻線抵抗を 2 Ω、極対数を 3 にした定数を渡す
+ * @par 期待値
+ * - 三相の電流と機械角は、変える前と同じ。巻線抵抗は 2 Ω、極対数は 2 のまま
+ */
+TEST_F(SimPmsmTest, ConfigChangeKeepsStateAndPolePairs)
+{
+    for (int i = 0; i < 100; ++i) {
+        ApplyDqVoltage(0.0, 5.0);
+        sim_pmsm_step(&m_, kDt);
+    }
+    float before[3];
+    float after[3];
+    sim_pmsm_get_currents(&m_, &before[0], &before[1], &before[2]);
+    const float angle = sim_pmsm_get_angle_rad(&m_);
+    ASSERT_NE(angle, 0.0f);
+
+    SimPmsmConfig cfg = DefaultPmsmConfig();
+    cfg.r_ohm = 2.0f;
+    cfg.pole_pairs = 3.0f;
+    sim_pmsm_set_config(&m_, &cfg);
+
+    sim_pmsm_get_currents(&m_, &after[0], &after[1], &after[2]);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(after[i], before[i]);
+    }
+    EXPECT_EQ(sim_pmsm_get_angle_rad(&m_), angle);
+    EXPECT_EQ(m_.cfg.r_ohm, 2.0f);
+    EXPECT_EQ(m_.cfg.pole_pairs, 2.0f);
 }
 
 }  // namespace

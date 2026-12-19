@@ -18,6 +18,7 @@ typedef struct {
     SimInverter *motor;   /**< RL 一次遅れの模擬モータ（SIM_CONTROL_VF のとき） */
     VecAppContext *vapp;  /**< ベクトル制御のソフト（SIM_CONTROL_VECTOR のとき） */
     SimVecInverter *pmsm; /**< 仮想 PMSM（SIM_CONTROL_VECTOR のとき） */
+    const SimVecInverterConfig *pmsm_base; /**< 仮想 PMSM の標準の定数（変えてよい範囲の基準） */
 } SimTarget;
 
 #endif /* SIM_TARGET_H */

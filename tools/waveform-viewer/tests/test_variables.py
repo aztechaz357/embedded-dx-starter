@@ -1,4 +1,4 @@
-"""変数の一覧と波形（variables）のコンポーネントテスト（UT-VAR-01〜04）."""
+"""変数の一覧と波形（variables）のコンポーネントテスト（UT-VAR-01〜05）."""
 
 from __future__ import annotations
 
@@ -127,3 +127,37 @@ def test_rows_are_not_counted_as_samples():
     assert acq.stats() == AcquisitionStats(received=3, accepted=2, rejected=1, dropped=0)
     assert len(acq.variables.traces(0.0, 1.0).time_s) == 1
     acq.request_variables()  # 送れない取得元では何もしない
+
+
+# UT-VAR-05 選べる間隔と、1 ms ごとの行
+#
+# - **目的**: 接続先が選べる間隔を返したときだけ選べ、1 ms ごとの時刻が保存した CSV でも区別できることを確認する。
+# - **技法**: 状態遷移テスト（一覧 → 成功 → 拒否）、同値分割（間隔を返さない接続先・壊れた行）
+# - **手順**:
+#   1. 間隔 10 と 1 を含む一覧、1 を受け付けた返事、断った返事の順に読ませる
+#   2. 0.010〜0.012 s の 3 行を読ませて保存する
+#   3. 間隔のない一覧を読ませ直す。間隔が数でない行も読ませる
+# - **期待値**:
+#   - 手順 1: 選べる間隔は (10, 1)、今の間隔は 10 → 1 のまま。断った理由が残る
+#   - 手順 2: 時刻は小数点以下 3 桁
+#   - 手順 3: 選べる間隔は空になる。数でない行は False
+#   - 指令は "period 1"
+# - **Verifies**: SPEC-TOOL-020 SPEC-TOOL-021
+def test_periods_and_millisecond_rows(tmp_path):
+    store = VariableStore()
+    for line in ("# var iq_a A", "# period 10", "# period 1", "# end vars"):
+        assert store.feed(line)
+    assert store.periods == (10, 1) and store.period_ms == 10
+    assert store.feed("# ok period 1") and store.period_ms == 1
+    assert store.feed("# error period 理由") and store.error == "理由" and store.period_ms == 1
+    store.feed("# ok watch iq_a")
+    for ms in (10, 11, 12):
+        store.feed(f"@0.0{ms},{ms}")
+    path = tmp_path / "v.csv"
+    assert save_traces(store.traces(0.0, 1.0), path) == 3
+    assert path.read_bytes() == b"time_s,iq_a\n0.010,10.0000\n0.011,11.0000\n0.012,12.0000\n"
+    store.feed("# var a A")
+    store.feed("# end vars")
+    assert store.periods == ()
+    assert not store.feed("# period fast") and not store.feed("# ok period fast")
+    assert commands.period(1) == "period 1"

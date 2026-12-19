@@ -64,6 +64,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="シミュレータを標準シナリオなしで起動し、操作パネルの指令だけで動かす（--sim のとき）",
     )
     p.add_argument(
+        "--control",
+        choices=("vf", "vector"),
+        default="vf",
+        help="シミュレータの制御方式（vf: V/f 制御、vector: ベクトル制御。--sim のとき）",
+    )
+    p.add_argument(
         "--speed",
         type=_speed,
         default=DEFAULT_REPLAY_SPEED,
@@ -101,7 +107,7 @@ def _speed(text: str) -> float:
     return value
 
 
-# @trace SPEC-TOOL-006 SPEC-TOOL-011
+# @trace SPEC-TOOL-006 SPEC-TOOL-011 SPEC-TOOL-021
 def make_source(args: argparse.Namespace) -> Source:
     """起動オプションから取得元を作る.
 
@@ -114,6 +120,8 @@ def make_source(args: argparse.Namespace) -> Source:
     """
     if args.sim:
         command = [args.sim, "--realtime", "--duration", str(args.duration)]
+        if args.control != "vf":
+            command += ["--control", args.control]
         if args.manual:
             command.append("--manual")
         return ProcessSource(command)

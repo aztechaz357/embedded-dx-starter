@@ -61,6 +61,8 @@ typedef struct VecAppContext {
     bool run_cmd;       /**< 運転指令 */
     float speed_hz;     /**< 直近に計測した回転速度（電気角の周波数）[Hz] */
     VecDq current_dq;   /**< 直近に計測した dq 軸の電流 [A] */
+    VecDq ref_dq;       /**< 直近の dq 軸の電流の目標 [A]（RUN 以外は 0） */
+    VecDq voltage_dq;   /**< 直近の dq 軸の電圧指令 [V]（RUN 以外は 0） */
     float current_a;    /**< 直近に計測した電流ベクトルの大きさ [A] */
     float voltage_v;    /**< 直近に出力した電圧ベクトルの大きさ [V] */
 } VecAppContext;
@@ -148,6 +150,66 @@ float vec_app_get_current_a(const VecAppContext *app);
  * @trace SPEC-VEC-017
  */
 VecDq vec_app_get_current_dq(const VecAppContext *app);
+
+/**
+ * @brief 直近の dq 軸の電流の目標を取得する @param app コンテキスト @return 電流の目標 [A]（RUN 以外は 0）
+ * @trace SPEC-PARAM-009
+ */
+VecDq vec_app_get_current_ref_dq(const VecAppContext *app);
+
+/**
+ * @brief 直近の dq 軸の電圧指令を取得する @param app コンテキスト @return 電圧指令 [V]（RUN 以外は 0）
+ * @trace SPEC-PARAM-009
+ */
+VecDq vec_app_get_voltage_dq(const VecAppContext *app);
+
+/**
+ * @brief 運転指令があるかを取得する @param app コンテキスト @return true: 運転指令がある
+ * @trace SPEC-PARAM-009
+ */
+bool vec_app_get_run_cmd(const VecAppContext *app);
+
+/**
+ * @brief 過電流の判定が続いた回数を取得する @param app コンテキスト @return 回数
+ * @trace SPEC-PARAM-009
+ */
+unsigned int vec_app_get_oc_count(const VecAppContext *app);
+
+/**
+ * @brief ベクトル制御器を読み取り専用で返す（積分項・電圧の制限の計測と、ゲインの読み出しに使う）
+ * @param app コンテキスト
+ * @return ベクトル制御器（vec_get_param・vec_get_param_range に渡せる）
+ * @trace SPEC-PARAM-008 SPEC-PARAM-009
+ */
+const VecController *vec_app_get_controller(const VecAppContext *app);
+
+/**
+ * @brief 速度の目標のランプと過電流の判定の値を、読み取り専用で返す
+ * @param app コンテキスト
+ * @return ランプの制御器（vf_get_param・vf_get_param_range に渡せる）
+ * @trace SPEC-PARAM-008 SPEC-PARAM-009
+ */
+const VfController *vec_app_get_ramp(const VecAppContext *app);
+
+/**
+ * @brief ゲインと上限の値を 1 つ変える（STOP のときだけの値は、RUN と FAULT の間は断る）
+ * @param app   コンテキスト
+ * @param id    パラメータ
+ * @param value 新しい値
+ * @return 受け付けたら PARAM_OK、だめなら理由
+ * @trace SPEC-PARAM-008
+ */
+ParamResult vec_app_set_param(VecAppContext *app, VecParam id, float value);
+
+/**
+ * @brief 速度の目標のランプと過電流の判定の値を 1 つ変える（V/f 制御と同じ検査をする）
+ * @param app   コンテキスト
+ * @param id    パラメータ（VF_PARAM_ACCEL_RATE・VF_PARAM_OC_THRESHOLD・VF_PARAM_OC_TRIP_COUNT）
+ * @param value 新しい値
+ * @return 受け付けたら PARAM_OK、だめなら理由
+ * @trace SPEC-PARAM-003 SPEC-PARAM-008
+ */
+ParamResult vec_app_set_ramp_param(VecAppContext *app, VfParam id, float value);
 
 #ifdef __cplusplus
 }

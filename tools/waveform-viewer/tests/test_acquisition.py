@@ -123,9 +123,9 @@ def test_source_error_is_kept():
 # - **目的**: シミュレータ・UART・UDP を起動オプションで切り替えられることを確認する。
 # - **技法**: 同値分割（3 種類の接続先）
 # - **手順**:
-#   1. "--sim sim_inv --duration 3"、"--serial COM3 --baud 9600"、"--udp"、"--udp 6000" を解析して取得元を作る
+#   1. "--sim sim_inv --duration 3"、"--sim sim_inv --control vector --manual"、"--serial COM3 --baud 9600"、"--udp"、"--udp 6000" を解析して取得元を作る
 # - **期待値**:
-#   - それぞれ ProcessSource（sim_inv --realtime --duration 3.0）、SerialSource（9600 bps）、
+#   - それぞれ ProcessSource（sim_inv --realtime --duration 3.0）、同（--control vector --manual が付く）、SerialSource（9600 bps）、
 #     UdpSource（ポート 50000）、UdpSource（ポート 6000）
 # - **Verifies**: SPEC-TOOL-006
 def test_options_select_source():
@@ -133,6 +133,8 @@ def test_options_select_source():
     sim = make_source(p.parse_args(["--sim", "sim_inv", "--duration", "3"]))
     assert isinstance(sim, ProcessSource)
     assert sim.describe() == "process: sim_inv --realtime --duration 3.0"
+    vec = make_source(p.parse_args(["--sim", "sim_inv", "--control", "vector", "--manual"]))
+    assert vec.describe().endswith("--duration 0.0 --control vector --manual")
     ser = make_source(p.parse_args(["--serial", "COM3", "--baud", "9600"]))
     assert isinstance(ser, SerialSource)
     assert "9600" in ser.describe()

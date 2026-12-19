@@ -41,6 +41,13 @@ void sim_pmsm_init(SimPmsm *m, const SimPmsmConfig *cfg)
     m->gate_on = false;
 }
 
+void sim_pmsm_set_config(SimPmsm *m, const SimPmsmConfig *cfg)
+{
+    const float pole_pairs = m->cfg.pole_pairs;
+    m->cfg = *cfg;
+    m->cfg.pole_pairs = pole_pairs;
+}
+
 void sim_pmsm_set_load_torque(SimPmsm *m, float load_nm)
 {
     m->load_nm = load_nm;

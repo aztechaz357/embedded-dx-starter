@@ -28,6 +28,7 @@ extern "C" {
 
 #define SIM_MIN_INDUCTANCE_H 0.05 /**< 模擬モータのインダクタンスの最小 [H] */
 #define SIM_MAX_INDUCTANCE_H 5.0  /**< 模擬モータのインダクタンスの最大 [H] */
+#define SIM_PMSM_RANGE       4.0f /**< 仮想 PMSM の定数は、標準の値の 1/4〜4 倍まで変えられる */
 
 /**
  * @brief 設定値の指令を 1 つ実行し、返事を書く

@@ -53,6 +53,14 @@ typedef struct SimPmsm {
 void sim_pmsm_init(SimPmsm *m, const SimPmsmConfig *cfg);
 
 /**
+ * @brief 動作中にモータの定数を変える（変えた瞬間の電流・速度・角度は変えない）
+ * @param m   仮想 PMSM
+ * @param cfg 新しい定数（極対数は使わず、始めの値のままにする。途中で変えると電気角が飛ぶため）
+ * @trace SPEC-PARAM-010
+ */
+void sim_pmsm_set_config(SimPmsm *m, const SimPmsmConfig *cfg);
+
+/**
  * @brief 負荷トルクを変える
  * @param m       仮想 PMSM
  * @param load_nm 負荷トルク [N·m]。正の向き（機械角速度 > 0）に回っている間だけ、回転を妨げる向きに働く

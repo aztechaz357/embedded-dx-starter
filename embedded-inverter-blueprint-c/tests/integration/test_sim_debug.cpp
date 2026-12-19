@@ -1,17 +1,18 @@
 /**
  * @file test_sim_debug.cpp
- * @brief 設定値の指令（sim_debug）と制御ソフト・模擬モータのコンポーネント統合テスト（IT-SDBG-01〜04）
+ * @brief 設定値の指令（sim_debug）と制御ソフト・模擬モータのコンポーネント統合テスト（IT-SDBG-01〜05）
  *
  * @par テスト対象
  * app_main/sim_debug.h の sim_debug_execute から、Application 層と HAL 層の模擬インバータまで。
  *
  * @par 共通の前提条件
- * 本物の Application 層に模擬モータ（20 Ω、0.5 H）を DI でつなぐ（sim_inv と同じ構成）。返事は一時ファイルに書かせて読む。
+ * 本物の Application 層に模擬モータ（20 Ω、0.5 H）と仮想 PMSM を DI でつなぐ（sim_inv と同じ構成）。返事は一時ファイルに書かせて読む。
  *
  * @see docs/design/test-design.md
  */
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -19,6 +20,11 @@
 #include "sim_debug.h"
 
 namespace {
+
+/** @brief ベクトル制御のパラメータ（製品と同じ値） */
+constexpr VecConfig kVec = {6.0f, 600.0f, 0.8f, 5.0f, 10.0f, 200.0f, 0.005f, 0.2f, 2.0f};
+/** @brief 仮想 PMSM の定数（製品と同じ値） */
+constexpr SimVecInverterConfig kPmsm = {0.5f, 0.005f, 0.2f, 0.005f, 0.001f, 2.0f};
 
 /** @brief sim_inv と同じ構成の制御ソフトと模擬モータ */
 class SimDebugTest : public ::testing::Test {
@@ -31,7 +37,11 @@ protected:
         hal_ = sim_inverter_as_hal(&motor_);
         inverter_io_init(&io_, &hal_);
         app_init(&app_, &io_, &cfg);
-        target_ = {SIM_CONTROL_VF, &app_, &motor_, &vapp_, &pmsm_};
+        sim_vec_inverter_init(&pmsm_, &kPmsm);
+        vhal_ = sim_vec_inverter_as_hal(&pmsm_);
+        vec_inverter_io_init(&vio_, &vhal_);
+        vec_app_init(&vapp_, &vio_, &cfg, &kVec);
+        target_ = {SIM_CONTROL_VF, &app_, &motor_, &vapp_, &pmsm_, &kPmsm};
     }
 
     /**
@@ -60,8 +70,10 @@ protected:
     HalInverter hal_{};      ///< motor_ を使う HAL
     InverterIo io_{};        ///< hal_ を使う入出力
     AppContext app_{};       ///< V/f 制御のソフト
-    VecAppContext vapp_{};   ///< 使わない（ベクトル制御の置き場所）
-    SimVecInverter pmsm_{};  ///< 使わない（ベクトル制御の置き場所）
+    SimVecInverter pmsm_{};  ///< 仮想 PMSM
+    HalVectorInverter vhal_{};  ///< pmsm_ を使う HAL
+    VecInverterIo vio_{};    ///< vhal_ を使う入出力
+    VecAppContext vapp_{};   ///< ベクトル制御のソフト
     SimTarget target_{};     ///< 指令を反映する先
 };
 
@@ -162,23 +174,129 @@ TEST_F(SimDebugTest, RejectsWithReason)
 }
 
 /**
- * @test IT-SDBG-04 ベクトル制御では、まだ設定値の一覧が空になる
+ * @test IT-SDBG-04 ベクトル制御の設定値を一覧で返し、制御ソフトと仮想 PMSM に届ける
  * @par 目的
- * ベクトル制御で、使っていない V/f 制御の設定値を変えてしまわないことを確認する。
- * @verifies SPEC-PARAM-002
+ * 制御方式ごとに正しい一覧が出て、設定値の置き場所（ゲイン・ランプと保護・モータの定数・負荷）に値が反映されることを確認する。
+ * @verifies SPEC-PARAM-001 SPEC-PARAM-008 SPEC-PARAM-010
  * @par 技法
- * 同値分割（制御方式）
+ * 期待する文字列との一致、同値分割（置き場所ごとに 1 つ以上。モータの定数はすべて）
  * @par 手順
- * -# 制御方式をベクトル制御にして、params と set v_per_hz 5 を実行する
+ * -# 制御方式をベクトル制御にして、params を実行する
+ * -# 置き場所ごとに値を変え、仮想 PMSM と制御ソフトの値を読む
+ * -# V/f 制御だけの設定値・範囲の外の値を指定する
+ * -# 運転を始めてから、過電流しきい値を指定する
  * @par 期待値
- * - params は "# end params" だけ、set は「この名前の設定値はありません」
+ * - 手順 1: 15 の設定値と "# end params"。モータの定数の範囲は、標準の値の 1/4〜4 倍
+ * - 手順 2: 指定した値になる。極対数は 2 のまま
+ * - 手順 3・4: 理由を返して断る
  */
-TEST_F(SimDebugTest, VectorControlHasNoParametersYet)
+TEST_F(SimDebugTest, VectorControlParameters)
 {
     target_.control = SIM_CONTROL_VECTOR;
-    EXPECT_EQ(Execute("params"), "# end params\n");
+    EXPECT_EQ(Execute("params"),
+              "# param current_kp 6 0.5 20 V/A any\n"
+              "# param current_ki 600 0 3000 V/(A·s) any\n"
+              "# param speed_kp 0.8 0 5 A/Hz any\n"
+              "# param speed_ki 5 0 50 A/(Hz·s) any\n"
+              "# param accel_rate_hz_s 50 1 200 Hz/s any\n"
+              "# param iq_max_a 10 0.5 10 A stop\n"
+              "# param max_voltage_v 200 10 200 V stop\n"
+              "# param oc_threshold_a 15 1 15 A stop\n"
+              "# param oc_trip_count 3 1 3 回 stop\n"
+              "# param load_nm 0 0 10 N·m any\n"
+              "# param motor_r_ohm 0.5 0.125 2 Ω any\n"
+              "# param motor_l_h 0.005 0.00125 0.02 H any\n"
+              "# param motor_flux_wb 0.2 0.05 0.8 Wb any\n"
+              "# param motor_inertia_kgm2 0.005 0.00125 0.02 kg·m² any\n"
+              "# param motor_friction_nms 0.001 0.00025 0.004 N·m·s/rad any\n"
+              "# end params\n");
+
+    for (const char *line :
+         {"current_kp 8", "accel_rate_hz_s 80", "oc_trip_count 2", "load_nm 3", "motor_r_ohm 1",
+          "motor_l_h 0.01", "motor_flux_wb 0.3", "motor_inertia_kgm2 0.02",
+          "motor_friction_nms 0.002"}) {
+        EXPECT_EQ(Execute(std::string("set ") + line), std::string("# ok set ") + line + " 1.23\n");
+    }
+    EXPECT_EQ(vec_get_param(vec_app_get_controller(&vapp_), VEC_PARAM_CURRENT_KP), 8.0f);
+    EXPECT_EQ(vf_get_param(vec_app_get_ramp(&vapp_), VF_PARAM_ACCEL_RATE), 80.0f);
+    EXPECT_EQ(vf_get_param(vec_app_get_ramp(&vapp_), VF_PARAM_OC_TRIP_COUNT), 2.0f);
+    EXPECT_EQ(sim_vec_inverter_get_load_torque(&pmsm_), 3.0f);
+    const SimVecInverterConfig cfg = sim_vec_inverter_get_config(&pmsm_);
+    EXPECT_EQ(cfg.r_ohm, 1.0f);
+    EXPECT_EQ(cfg.l_h, 0.01f);
+    EXPECT_EQ(cfg.flux_wb, 0.3f);
+    EXPECT_EQ(cfg.inertia_kgm2, 0.02f);
+    EXPECT_EQ(cfg.friction_nms, 0.002f);
+    EXPECT_EQ(cfg.pole_pairs, 2.0f);
+
+    const std::string before = Execute("params");
     EXPECT_NE(Execute("set v_per_hz 5").find("この名前の設定値はありません"), std::string::npos);
+    EXPECT_NE(Execute("set motor_r_ohm 2.1").find("範囲は 0.125〜2 Ω です"), std::string::npos);
+    EXPECT_NE(Execute("set load_nm 10.1").find("範囲は 0〜10 N·m です"), std::string::npos);
+    EXPECT_NE(Execute("set speed_ki 51").find("範囲は 0〜50 A/(Hz·s) です"), std::string::npos);
+    vec_app_start(&vapp_, 10.0f);
+    vec_app_tick(&vapp_, 1e-4f);
+    EXPECT_EQ(Execute("set oc_threshold_a 10"),
+              "# error set oc_threshold_a STOP のときだけ変えられます（今は RUN）\n");
+    EXPECT_EQ(Execute("params"), before);
     EXPECT_FLOAT_EQ(app_get_param(&app_, VF_PARAM_V_PER_HZ), 4.0f);
+}
+
+/**
+ * @test IT-SDBG-05 ベクトル制御の設定値が範囲の端のどの組み合わせでも、計算が発散しない
+ * @par 目的
+ * 受け付けた値の組み合わせで、電流が無限大や数でない値（NaN）にならないことを確認する。
+ * @verifies SPEC-PARAM-010
+ * @par 技法
+ * 境界値の総当たり（ゲイン 4 つとモータの定数 5 つの最小・最大、512 通り）
+ * @par 手順
+ * -# 9 つの設定値を範囲の端にし、加減速レート 200 Hz/s で 100 Hz まで 0.3 s 運転する
+ * -# 途中の 0.15 s で負荷トルク 10 N·m をかける
+ * @par 期待値
+ * - 設定はすべて受け付けられる
+ * - 電流の大きさは、いつも有限で 30 A 以下（過電流は 15 A で見つけて止めるので、超えるのは判定の 3 回の間だけ）
+ */
+TEST_F(SimDebugTest, VectorControlStaysFiniteAtRangeCorners)
+{
+    const struct {
+        const char *name;
+        const char *min;
+        const char *max;
+    } params[] = {
+        {"current_kp", "0.5", "20"},
+        {"current_ki", "0", "3000"},
+        {"speed_kp", "0", "5"},
+        {"speed_ki", "0", "50"},
+        {"motor_r_ohm", "0.125", "2"},
+        {"motor_l_h", "0.00125", "0.02"},
+        {"motor_flux_wb", "0.05", "0.8"},
+        {"motor_inertia_kgm2", "0.00125", "0.02"},
+        {"motor_friction_nms", "0.00025", "0.004"},
+    };
+    for (unsigned int bits = 0U; bits < 512U; ++bits) {
+        SetUp();
+        target_.control = SIM_CONTROL_VECTOR;
+        ASSERT_EQ(Execute("set accel_rate_hz_s 200").rfind("# ok", 0), 0U);
+        for (unsigned int k = 0U; k < 9U; ++k) {
+            const bool high = ((bits >> k) & 1U) != 0U;
+            const std::string line =
+                std::string("set ") + params[k].name + " " + (high ? params[k].max : params[k].min);
+            ASSERT_EQ(Execute(line).rfind("# ok", 0), 0U) << line;
+        }
+        vec_app_start(&vapp_, 100.0f);
+        float peak = 0.0f;
+        for (int i = 0; i < 3000; ++i) {
+            if (i == 1500) {
+                sim_vec_inverter_set_load_torque(&pmsm_, 10.0f);
+            }
+            vec_app_tick(&vapp_, 1e-4f);
+            sim_vec_inverter_step(&pmsm_, 1e-4f);
+            const float current = vec_app_get_current_a(&vapp_);
+            ASSERT_TRUE(std::isfinite(current)) << "bits=" << bits << " i=" << i;
+            peak = std::fmax(peak, current);
+        }
+        EXPECT_LE(peak, 30.0f) << "bits=" << bits;
+    }
 }
 
 }  // namespace

@@ -1,6 +1,6 @@
 /**
  * @file test_hal_sim.cpp
- * @brief HAL 層の模擬インバータ（sim_inverter・sim_vec_inverter）のコンポーネント統合テスト（IT-HSIM-01〜05）
+ * @brief HAL 層の模擬インバータ（sim_inverter・sim_vec_inverter）のコンポーネント統合テスト（IT-HSIM-01〜06）
  *
  * @par テスト対象
  * Hardware 層の模擬モータ・仮想 PMSM を、HalInverter・HalVectorInverter として使えるようにする実装。
@@ -185,6 +185,45 @@ TEST(SimInverterTest, MotorConstantsAndLimits)
     EXPECT_EQ(sim_inverter_get_inductance_h(&inv), 1.0f);
     EXPECT_NEAR(sim_inverter_get_max_load_ohm(&inv, 0.01f), 100.0f, 1e-4);
     EXPECT_NEAR(sim_inverter_get_min_inductance_h(&inv, 0.01f), 0.8f, 1e-4);
+}
+
+/**
+ * @test IT-HSIM-06 仮想 PMSM の定数・負荷トルク・ゲートの状態を読み書きできる
+ * @par 目的
+ * main が Hardware 層を直接使わずに、モータの条件を変え、今の値を波形に出せることを確認する。
+ * @verifies SPEC-PARAM-009 SPEC-PARAM-010
+ * @par 技法
+ * 書いた値と読んだ値の一致、状態の変化（ゲート遮断 → 有効 → 遮断）
+ * @par 手順
+ * -# 標準の定数で作って読む
+ * -# 負荷トルクを 2 N·m、鎖交磁束を 0.4 Wb に変えて読む
+ * -# HAL から電圧を出し、続けて遮断する
+ * @par 期待値
+ * - 手順 1: 標準の定数、0 N·m、ゲート遮断
+ * - 手順 2: 2 N·m、0.4 Wb。ほかの定数は変わらない
+ * - 手順 3: ゲートは有効、遮断の順
+ */
+TEST(SimVecInverterTest, MotorConstantsLoadAndGate)
+{
+    SimVecInverter inv;
+    sim_vec_inverter_init(&inv, &kPmsm);
+    const HalVectorInverter hal = sim_vec_inverter_as_hal(&inv);
+    SimVecInverterConfig cfg = sim_vec_inverter_get_config(&inv);
+    EXPECT_EQ(cfg.flux_wb, kPmsm.flux_wb);
+    EXPECT_EQ(sim_vec_inverter_get_load_torque(&inv), 0.0f);
+    EXPECT_FALSE(sim_vec_inverter_is_gate_on(&inv));
+
+    sim_vec_inverter_set_load_torque(&inv, 2.0f);
+    cfg.flux_wb = 0.4f;
+    sim_vec_inverter_set_config(&inv, &cfg);
+    EXPECT_EQ(sim_vec_inverter_get_load_torque(&inv), 2.0f);
+    EXPECT_EQ(sim_vec_inverter_get_config(&inv).flux_wb, 0.4f);
+    EXPECT_EQ(sim_vec_inverter_get_config(&inv).r_ohm, kPmsm.r_ohm);
+
+    hal.set_phase_voltages(hal.ctx, 1.0f, -0.5f, -0.5f);
+    EXPECT_TRUE(sim_vec_inverter_is_gate_on(&inv));
+    hal.gate_shutdown(hal.ctx);
+    EXPECT_FALSE(sim_vec_inverter_is_gate_on(&inv));
 }
 
 }  // namespace

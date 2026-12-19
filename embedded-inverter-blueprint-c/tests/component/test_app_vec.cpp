@@ -1,6 +1,6 @@
 /**
  * @file test_app_vec.cpp
- * @brief Application 層（app_vec）のコンポーネントテスト（UT-AVEC-01〜08）
+ * @brief Application 層（app_vec）のコンポーネントテスト（UT-AVEC-01〜10）
  *
  * @par テスト対象
  * app_vec.h のベクトル制御のインバータ（状態遷移・保護・制御周期処理 vec_app_tick）。
@@ -454,6 +454,104 @@ TEST_F(VecAppTest, VoltageStaysInsideCircle)
                                   (static_cast<double>(fake_.vv) * fake_.vv) +
                                   (static_cast<double>(fake_.vw) * fake_.vw)));
     EXPECT_LE(amp, 200.0 + 1e-3);
+}
+
+/**
+ * @test UT-AVEC-09 制御の内部の値を読める。RUN でなければ、電流の目標と電圧指令は 0
+ * @par 目的
+ * 波形に出す値が、実際に HAL へ出した電圧と合っていて、止まった後に古い値が残らないことを確認する。
+ * @verifies SPEC-PARAM-009
+ * @par 技法
+ * 計算式との一致、状態遷移（STOP → RUN → FAULT、RUN → STOP）
+ * @par 手順
+ * -# 初期化の直後に読む
+ * -# 10 Hz の運転指令を与え、1 周期進めて読む
+ * -# しきい値を超える電流（20 A）を 1 周期、続けて FAULT になるまで与えて読む
+ * -# 初期化し直し、運転を始めてから、停止指令を与えて STOP になるまで進めて読む
+ * @par 期待値
+ * - 手順 1: 目標・運転指令・回数・電圧指令はすべて 0
+ * - 手順 2: 目標 10 Hz、運転指令あり、q 軸電流の目標 0.004 A、q 軸の電圧 = 出力電圧 = 0.024 V
+ * - 手順 3: 1 周期目の回数は 1。FAULT では電流の目標と電圧指令が 0
+ * - 手順 4: 電流の目標と電圧指令は 0、運転指令なし
+ */
+TEST_F(VecAppTest, ExposesInternalValues)
+{
+    const auto expect_no_output = [this]() {
+        EXPECT_EQ(vec_app_get_current_ref_dq(&app_).d, 0.0f);
+        EXPECT_EQ(vec_app_get_current_ref_dq(&app_).q, 0.0f);
+        EXPECT_EQ(vec_app_get_voltage_dq(&app_).d, 0.0f);
+        EXPECT_EQ(vec_app_get_voltage_dq(&app_).q, 0.0f);
+    };
+    expect_no_output();
+    EXPECT_FALSE(vec_app_get_run_cmd(&app_));
+    EXPECT_EQ(vec_app_get_oc_count(&app_), 0U);
+    EXPECT_EQ(vf_get_target_hz(vec_app_get_ramp(&app_)), 0.0f);
+
+    vec_app_start(&app_, 10.0f);
+    Tick(1);
+    EXPECT_TRUE(vec_app_get_run_cmd(&app_));
+    EXPECT_EQ(vf_get_target_hz(vec_app_get_ramp(&app_)), 10.0f);
+    EXPECT_NEAR(vec_app_get_current_ref_dq(&app_).q, 0.004, 1e-7);
+    EXPECT_NEAR(vec_app_get_voltage_dq(&app_).q, 0.024, 1e-7);
+    EXPECT_FLOAT_EQ(vec_app_get_voltage_v(&app_), vec_app_get_voltage_dq(&app_).q);
+    EXPECT_GT(vec_app_get_controller(&app_)->speed_integral_a, 0.0f);
+
+    SetDqCurrent(0.0, 20.0, 0.0);
+    Tick(1);
+    EXPECT_EQ(vec_app_get_oc_count(&app_), 1U);
+    Tick(OC_TRIP_COUNT);
+    ASSERT_EQ(vec_app_get_state(&app_), INV_STATE_FAULT);
+    expect_no_output();
+
+    SetUp();
+    SetDqCurrent(0.0, 0.0, 0.0);
+    vec_app_start(&app_, 10.0f);
+    Tick(10);
+    ASSERT_EQ(vec_app_get_state(&app_), INV_STATE_RUN);
+    vec_app_stop(&app_);
+    Tick(20);
+    ASSERT_EQ(vec_app_get_state(&app_), INV_STATE_STOP);
+    expect_no_output();
+    EXPECT_FALSE(vec_app_get_run_cmd(&app_));
+}
+
+/**
+ * @test UT-AVEC-10 保護と上限の値は STOP のときだけ変えられ、変えた後の値で FAULT になる
+ * @par 目的
+ * RUN と FAULT の間は保護の値を変えられず、STOP で下げたしきい値が実際の保護に使われることを確認する。
+ * @verifies SPEC-PARAM-003 SPEC-PARAM-008
+ * @par 技法
+ * 状態遷移（STOP・RUN・FAULT）× 設定値の種類
+ * @par 手順
+ * -# STOP で過電流しきい値を 5 A、q 軸電流の上限を 4 A にする。16 A も指定する
+ * -# 運転を始め、保護と上限の値、ゲインと加減速レートを変えようとする
+ * -# 6 A を流して FAULT にし、しきい値を 15 A に戻そうとする
+ * @par 期待値
+ * - 手順 1: 5 A と 4 A は受け付け、16 A は範囲の外
+ * - 手順 2: 保護と上限の値は断り、ゲインと加減速レートは受け付ける
+ * - 手順 3: 3 回目の判定で FAULT になり、しきい値の変更は断る
+ */
+TEST_F(VecAppTest, ProtectionParamsOnlyWhileStopped)
+{
+    EXPECT_EQ(vec_app_set_ramp_param(&app_, VF_PARAM_OC_THRESHOLD, 5.0f), PARAM_OK);
+    EXPECT_EQ(vec_app_set_ramp_param(&app_, VF_PARAM_OC_THRESHOLD, 16.0f), PARAM_OUT_OF_RANGE);
+    EXPECT_EQ(vec_app_set_param(&app_, VEC_PARAM_IQ_MAX, 4.0f), PARAM_OK);
+
+    vec_app_start(&app_, 10.0f);
+    Tick(1);
+    ASSERT_EQ(vec_app_get_state(&app_), INV_STATE_RUN);
+    EXPECT_EQ(vec_app_set_ramp_param(&app_, VF_PARAM_OC_THRESHOLD, 4.0f), PARAM_NOT_STOPPED);
+    EXPECT_EQ(vec_app_set_param(&app_, VEC_PARAM_IQ_MAX, 3.0f), PARAM_NOT_STOPPED);
+    EXPECT_EQ(vec_app_set_param(&app_, VEC_PARAM_CURRENT_KP, 8.0f), PARAM_OK);
+    EXPECT_EQ(vec_app_set_ramp_param(&app_, VF_PARAM_ACCEL_RATE, 80.0f), PARAM_OK);
+    EXPECT_EQ(vec_get_param(vec_app_get_controller(&app_), VEC_PARAM_CURRENT_KP), 8.0f);
+
+    SetDqCurrent(0.0, 6.0, 0.0);
+    Tick(OC_TRIP_COUNT - 1);
+    EXPECT_EQ(vec_app_get_state(&app_), INV_STATE_RUN);
+    Tick(1);
+    EXPECT_EQ(vec_app_get_state(&app_), INV_STATE_FAULT);
+    EXPECT_EQ(vec_app_set_ramp_param(&app_, VF_PARAM_OC_THRESHOLD, 15.0f), PARAM_NOT_STOPPED);
 }
 
 }  // namespace

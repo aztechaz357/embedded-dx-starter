@@ -5,9 +5,12 @@
 | 行 | 意味 |
 |---|---|
 | ``# var <名前> <単位>`` | 変数 1 つ |
+| ``# period <ms>`` | 選べる間隔 1 つ（返さない接続先では 10 ms だけ） |
 | ``# end vars`` | 一覧の終わり |
 | ``# ok watch <名前>,…`` | 選んだ変数（``off`` なら、なし） |
 | ``# error watch <理由>`` | 選べなかった |
+| ``# ok period <ms>`` | 変数を出す間隔 |
+| ``# error period <理由>`` | 間隔を変えられなかった |
 | ``@<時刻 s>,<値>,…`` | 選んだ変数の値（選んだ順） |
 """
 
@@ -15,7 +18,6 @@ from __future__ import annotations
 
 import math
 import threading
-from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,9 +33,22 @@ LABELS = {
     "oc_count": "過電流の判定が続いた回数",
     "gate_on": "モータ: ゲート",
     "motor_r_ohm": "モータ: 抵抗（負荷）",
+    "speed_hz": "回転速度",
+    "id_a": "d 軸電流",
+    "iq_a": "q 軸電流",
+    "iq_ref_a": "q 軸電流の目標",
+    "vd_v": "d 軸の電圧指令",
+    "vq_v": "q 軸の電圧指令",
+    "id_integral_v": "d 軸の電流制御の積分項",
+    "iq_integral_v": "q 軸の電流制御の積分項",
+    "speed_integral_a": "速度制御の積分項",
+    "voltage_limited": "電圧を上限に収めたか",
+    "load_nm": "負荷トルク",
 }
 #: 同時に選べる変数の数（接続先の上限と同じ）
 MAX_SELECTED = 8
+#: 変数を出す間隔の標準 [ms]
+DEFAULT_PERIOD_MS = 10
 
 
 # @trace SPEC-TOOL-018
@@ -68,7 +83,7 @@ class Traces:
         return self.values[:, self.names.index(name)]
 
 
-# @trace SPEC-TOOL-018 SPEC-TOOL-019
+# @trace SPEC-TOOL-018 SPEC-TOOL-019 SPEC-TOOL-021
 class VariableStore:
     """接続先の行から、変数の一覧と、選んだ変数の波形を作る."""
 
@@ -83,7 +98,12 @@ class VariableStore:
         self._pending: list[Variable] = []
         self._variables: tuple[Variable, ...] = ()
         self._selected: tuple[str, ...] = ()
-        self._rows: deque[tuple[float, ...]] = deque(maxlen=capacity)
+        self._pending_periods: list[int] = []
+        self._periods: tuple[int, ...] = ()
+        self._period_ms = DEFAULT_PERIOD_MS
+        # 時刻と値（列 0 が時刻）。1 ms の計測では行が多いので、輪の形に使い回す
+        self._rows = np.full((capacity, MAX_SELECTED + 1), np.nan)
+        self._count = 0  # 今までに書いた行の数（輪の中の位置は、行の最大数で割った余り）
         self._error = ""
 
     @property
@@ -97,6 +117,18 @@ class VariableStore:
         """接続先が受け付けた選択."""
         with self._lock:
             return self._selected
+
+    @property
+    def periods(self) -> tuple[int, ...]:
+        """選べる間隔 [ms]（接続先が返さなければ空）."""
+        with self._lock:
+            return self._periods
+
+    @property
+    def period_ms(self) -> int:
+        """接続先が受け付けた、変数を出す間隔 [ms]."""
+        with self._lock:
+            return self._period_ms
 
     @property
     def error(self) -> str:
@@ -123,12 +155,18 @@ class VariableStore:
             match words[1:]:
                 case ["var", name, unit]:
                     self._pending.append(Variable(name, "" if unit == "-" else unit))
+                case ["period", ms] if ms.isdecimal():
+                    self._pending_periods.append(int(ms))
                 case ["end", "vars"]:
                     self._variables = tuple(self._pending)
-                    self._pending = []
+                    self._periods = tuple(self._pending_periods)
+                    self._pending, self._pending_periods = [], []
                 case ["ok", "watch", names]:
                     self._select(() if names == "off" else tuple(names.split(",")))
-                case ["error", "watch", *reason]:
+                case ["ok", "period", ms] if ms.isdecimal():
+                    self._error = ""
+                    self._period_ms = int(ms)
+                case ["error", "watch" | "period", *reason]:
                     self._error = " ".join(reason)
                 case _:
                     return False
@@ -139,13 +177,14 @@ class VariableStore:
         self._error = ""
         if names == self._selected:
             return
-        old = self._selected
-        source = [old.index(n) + 1 if n in old else None for n in names]
-        if any(i is not None for i in source):
-            kept = [(r[0], *(math.nan if i is None else r[i] for i in source)) for r in self._rows]
-        else:
-            kept = []
-        self._rows = deque(kept, maxlen=self._rows.maxlen)
+        old = self._rows.copy()
+        kept = {n: i + 1 for i, n in enumerate(self._selected) if n in names}
+        self._rows[:, 1:] = np.nan
+        for i, n in enumerate(names):
+            if n in kept:
+                self._rows[:, i + 1] = old[:, kept[n]]
+        if not kept:
+            self._count = 0
         self._selected = names
 
     def _feed_row(self, text: str) -> bool:
@@ -157,7 +196,8 @@ class VariableStore:
         with self._lock:
             if len(row) != len(self._selected) + 1 or len(row) == 1:
                 return False
-            self._rows.append(row)
+            self._rows[self._count % len(self._rows), : len(row)] = row
+            self._count += 1
         return True
 
     def traces(self, start_s: float, end_s: float) -> Traces:
@@ -171,21 +211,24 @@ class VariableStore:
             選んだ変数の波形（選ぶ前の時刻の値は NaN）
 
         """
-        rows: list[tuple[float, ...]] = []
         with self._lock:
             names = self._selected
-            for row in reversed(self._rows):  # 流れる表示で読むのは新しい側だけなので、後ろから探す
-                if row[0] < start_s - 1e-9:
-                    break
-                if row[0] <= end_s + 1e-9:
-                    rows.append(row)
-        data = np.array(rows[::-1], dtype=float).reshape(len(rows), len(names) + 1)
+            size = len(self._rows)
+            if self._count <= size:
+                data = self._rows[: self._count]
+            else:
+                data = np.roll(self._rows, -(self._count % size), axis=0)
+            time_s = data[:, 0]
+            inside = (time_s >= start_s - 1e-9) & (time_s <= end_s + 1e-9)
+            data = data[inside, : len(names) + 1]  # 条件で取り出すと写しになる
         return Traces(names, data[:, 0], data[:, 1:])
 
 
 # @trace SPEC-TOOL-020
 def save_traces(traces: Traces, path: str | Path) -> int:
     """選んだ変数の波形を CSV で保存する（1 行目は ``time_s`` と変数の名前。値のない所は空）.
+
+    時刻は小数点以下 2 桁。1 ms ごとの行があれば、すべて 3 桁にする。
 
     Args:
         traces: 波形
@@ -199,8 +242,10 @@ def save_traces(traces: Traces, path: str | Path) -> int:
     def cells(values: Sequence[float]) -> str:
         return ",".join("" if math.isnan(v) else f"{v:.4f}" for v in values)
 
+    centi = traces.time_s * 100
+    digits = 2 if np.allclose(centi, np.round(centi), rtol=0, atol=0.01) else 3
     with Path(path).open("w", encoding="utf-8", newline="\n") as f:
         f.write(",".join(("time_s", *traces.names)) + "\n")
         for t, values in zip(traces.time_s, traces.values, strict=True):
-            f.write(f"{t:.2f},{cells(values)}\n")
+            f.write(f"{t:.{digits}f},{cells(values)}\n")
     return len(traces.time_s)

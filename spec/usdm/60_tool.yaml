@@ -147,6 +147,11 @@ requirements:
       - id: SPEC-TOOL-020
         text: 選んだ変数の、表示中の範囲を、SPEC-TOOL-011 の CSV とは別の CSV ファイルに保存できる
         targets: [tool]
+      - id: SPEC-TOOL-021
+        text: >-
+          起動オプション --control vector で、ベクトル制御のシミュレータにつなげる。CSV（SPEC-VEC-017）は始めの 5 列を 3 段のグラフに出す。
+          接続先が計測の間隔（SPEC-PARAM-011）を返したときは、画面で選べる
+        targets: [tool]
 
   - id: REQ-TOOL-04
     text: 観測した波形を残し、後から見直せること
