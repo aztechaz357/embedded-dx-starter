@@ -1,4 +1,4 @@
-"""取得スレッド（acquisition）と起動オプション（__main__）のコンポーネントテスト（UT-ACQ-01〜03、UT-CLI-01）."""
+"""取得スレッド（acquisition）と起動オプション（__main__）のコンポーネントテスト（UT-ACQ-01〜04、UT-CLI-01〜02）."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import threading
 import time
 from collections.abc import Iterator
 
-from waveform_viewer.__main__ import build_parser, make_source
+from waveform_viewer.__main__ import build_parser, make_motor, make_source
 from waveform_viewer.acquisition import Acquisition, AcquisitionStats
 from waveform_viewer.buffer import SampleBuffer
 from waveform_viewer.samples import CSV_HEADER
@@ -142,3 +142,58 @@ def test_options_select_source():
     assert isinstance(udp, UdpSource)
     assert udp.port == 50_000
     assert make_source(p.parse_args(["--udp", "6000"])).port == 6000
+
+
+# UT-CLI-02 仮想評価ボードでは、UART と仮想モータの 2 つにつなぐ
+#
+# - **目的**: 実機につないだときに、仮想モータの操作が出ないことも確認する。
+# - **技法**: 同値分割（仮想評価ボード・場所の指定あり・ほかの接続先）
+# - **手順**:
+#   1. "--virtual-board"、"--virtual-board 192.0.2.1"、"--serial COM3"、"--udp" を解析して、2 つの接続を作る
+# - **期待値**:
+#   - 仮想評価ボードでは、UART が 3456 番、仮想モータが 3457 番。場所を省くと localhost
+#   - ほかの接続先では、仮想モータは None
+# - **Verifies**: SPEC-TOOL-025 SPEC-TOOL-026
+def test_virtual_board_connects_motor():
+    p = build_parser()
+    for options, host in (([], "localhost"), (["192.0.2.1"], "192.0.2.1")):
+        args = p.parse_args(["--virtual-board", *options])
+        assert f"socket://{host}:3456 " in make_source(args).describe()
+        motor = make_motor(args)
+        assert f"socket://{host}:3457 " in motor.source.describe()
+        assert motor.source.simulation
+    assert make_motor(p.parse_args(["--serial", "COM3"])) is None
+    assert make_motor(p.parse_args(["--udp"])) is None
+
+
+class RefusedSource(ListSource):
+    """つながらない取得元."""
+
+    def start(self) -> None:
+        """つながらない."""
+        raise OSError("refused")
+
+
+# UT-ACQ-04 仮想モータにつながらなくても、波形は受け取る
+#
+# - **目的**: 負荷を変える操作の故障で、波形が見られなくならないことを確認する。
+# - **技法**: 異常系（つながらない・途中で切れる）、正常系
+# - **手順**:
+#   1. つながらない仮想モータと一緒に、2 行を返す取得元を始めて、終わるまで待つ
+#   2. 返事の途中で切れる仮想モータで、同じことをする
+# - **期待値**:
+#   - どちらも波形は 2 行届き、理由は仮想モータの側だけに残る
+#   - 手順 2: 切れる前に届いた負荷トルクは読める
+# - **Verifies**: SPEC-TOOL-026
+def test_waveform_continues_without_motor():
+    reply = ["# param load_nm 5 0 30 N·m any", "# end params", "# x"]
+    for source in (RefusedSource([]), ListSource(reply, fail_after=2)):
+        motor = Acquisition(source, SampleBuffer())
+        acq = Acquisition(ListSource([row(0), row(1)]), SampleBuffer(), motor)
+        acq.start()
+        acq.join(5.0)
+        motor.join(5.0)
+        assert acq.error is None and acq.stats().accepted == 2
+        assert isinstance(motor.error, OSError) and not motor.running
+        acq.stop()
+    assert motor.parameters.get("load_nm").value == 5.0

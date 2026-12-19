@@ -25,6 +25,9 @@ from waveform_viewer.samples import LineSplitter
 
 #: 実機と UART でつなぐときの既定の通信速度 [bps]（tool_uart_baud）
 DEFAULT_BAUD = 115_200
+#: 仮想評価ボード（tools/virtual-board の just run）の、UART と仮想モータの窓口のポート番号
+BOARD_UART_PORT = 3456
+BOARD_MOTOR_PORT = 3457
 #: UDP で受信するときの既定のポート番号（tool_udp_port）
 DEFAULT_UDP_PORT = 50_000
 #: 受信を待つ時間の上限 [s]. 停止の指示をこの間隔で確かめる
@@ -263,6 +266,13 @@ class SerialSource(Source):
     def describe(self) -> str:
         """ポートと通信速度."""
         return f"uart: {self._port} @ {self._baud} bps"
+
+
+# @trace SPEC-TOOL-025
+class MotorSource(SerialSource):
+    """仮想評価ボードの仮想モータの窓口（TCP）. 波形の行はなく、条件の読み出しと変更だけに答える."""
+
+    simulation = True  # ファームウェアの起動を待たずに、つないですぐ頼める
 
 
 # @trace SPEC-TOOL-006

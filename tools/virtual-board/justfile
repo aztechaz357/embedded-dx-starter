@@ -83,7 +83,7 @@ _test_integration elf select="firmware" board="nucleo_g474re":
     cd ../waveform-viewer && SIT_REQUIRED=board SIT_BOARD={{board}} SIT_RENODE="{{renode}}/renode" SIT_FIRMWARE="$(realpath "{{elf}}")" \
         uv run --frozen pytest tests/test_system_integration.py -k {{select}}
 
-# C 版を実時間で動かす（UART は TCP のポート 3456。波形表示ツールは --serial socket://localhost:3456 でつなぐ）
+# C 版を実時間で動かす（UART は TCP のポート 3456、仮想モータの負荷の窓口は 3457。波形表示ツールは --virtual-board でつなぐ）
 run: (_run firmware)
 
 # 調整用のファームウェアを実時間で動かす（波形表示ツールで、変数を選び、設定値を変えられる）
@@ -100,4 +100,4 @@ run-rs-tune: (_run firmware_rs_tune)
 
 _run elf board="nucleo_g474re":
     {{renode}}/renode --console --disable-gui \
-        -e '$bin=@{{elf}}; include @{{board}}.resc; emulation CreateServerSocketTerminal 3456 "uart" false; connector Connect lpuart1 uart; start'
+        -e '$bin=@{{elf}}; include @{{board}}.resc; emulation CreateServerSocketTerminal 3456 "uart" false; connector Connect lpuart1 uart; emulation CreateServerSocketTerminal 3457 "motor" false; connector Connect sysbus.tim1.motor motor; start'

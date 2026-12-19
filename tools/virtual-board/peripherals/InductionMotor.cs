@@ -2,25 +2,30 @@
 //
 // 静止座標系（αβ）の T 形等価回路を、PWM のキャリア 1 周期ごとの平均電圧で解く。
 // 定数は 200 V 級・0.75 kW 程度を想定した値で、特定の製品のものではない。
+// 負荷トルクは、動かしながら窓口（MotorConsole.cs）からも変えられる。窓口は、Renode からは UART に見える。
 // 基板の過電流検出回路（比較器）も持ち、相電流が TripLevel を超えている間、遮断信号を Low にする。
 //   無負荷 約 1500 rpm、負荷 5 N·m で 約 1420 rpm・5 A、20 N·m では回れずに止まり 20 A を超える
 using System;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals;
+using Antmicro.Renode.Peripherals.UART;
 
 namespace Antmicro.Renode.Peripherals.VirtualBoard
 {
-    public class InductionMotor : IPeripheral
+    public class InductionMotor : IUART
     {
         public InductionMotor(double dcBusVoltage = 320)
         {
             DcBusVoltage = dcBusVoltage;
+            console = new MotorConsole(b => CharReceived?.Invoke(b), () => Now - resetAt);
+            console.Add("load_nm", "N·m", 0, MaxLoadTorque, () => LoadTorque, v => LoadTorque = v);
             Reset();
         }
 
         public void Reset()
         {
+            resetAt = Now; // ファームウェアの時刻も、リセットで 0 に戻る
             LoadTorque = 0;
             Locked = false;
             SensorOffsetU = 0;
@@ -90,6 +95,26 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
             overcurrentSeconds = -1;
             GateOn = false;
             GateOnCount = 0;
+        }
+
+        // ---- 条件を外から変える窓口 ----
+        public event Action<byte> CharReceived;
+        public uint BaudRate => 115200;
+        public Bits StopBits => Bits.One;
+        public Parity ParityBit => Parity.None;
+
+        public void WriteChar(byte value)
+        {
+            console.Receive(value);
+        }
+
+        private double Now
+        {
+            get
+            {
+                IMachine machine;
+                return this.TryGetMachine(out machine) ? machine.ElapsedVirtualTime.TimeElapsed.TotalSeconds : 0;
+            }
         }
 
         // ---- 試験から変える条件 ----
@@ -199,6 +224,10 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
         private double speed;          // 回転速度（機械角）[rad/s]
         private double shortCurrent;   // U-V 間の短絡電流 [A]
         private double overcurrentSeconds;
+        private double resetAt;        // 最後にリセットした時刻 [s]
+        private readonly MotorConsole console;
+
+        private const double MaxLoadTorque = 30; // 窓口から変えられる負荷トルクの上限 [N·m]
 
         private const int SubSteps = 20;
         private const double ShortResistance = 0.1;    // 短絡した経路の抵抗 [Ω]

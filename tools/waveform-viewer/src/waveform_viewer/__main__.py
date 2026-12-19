@@ -23,8 +23,11 @@ from waveform_viewer.buffer import SampleBuffer
 from waveform_viewer.display import DEFAULT_WINDOW_S, DisplayController
 from waveform_viewer.recording import DEFAULT_REPLAY_SPEED, FileSource
 from waveform_viewer.sources import (
+    BOARD_MOTOR_PORT,
+    BOARD_UART_PORT,
     DEFAULT_BAUD,
     DEFAULT_UDP_PORT,
+    MotorSource,
     ProcessSource,
     SerialSource,
     Source,
@@ -36,7 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     """起動オプションの定義を作る.
 
     Returns:
-        引数パーサ（接続先は ``--sim`` / ``--serial`` / ``--udp`` / ``--file`` のどれか 1 つ）
+        引数パーサ（接続先は ``--sim`` / ``--serial`` / ``--virtual-board`` / ``--udp`` / ``--file`` のどれか 1 つ）
 
     """
     p = argparse.ArgumentParser(
@@ -45,6 +48,13 @@ def build_parser() -> argparse.ArgumentParser:
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--sim", metavar="SIM_INV", help="シミュレータを --realtime で起動して読む")
     g.add_argument("--serial", metavar="PORT", help="UART のポート（COM3、/dev/ttyACM0 など）")
+    g.add_argument(
+        "--virtual-board",
+        metavar="HOST",
+        nargs="?",
+        const="localhost",
+        help="仮想評価ボードにつなぐ（UART と、負荷トルクを変える窓口）",
+    )
     g.add_argument(
         "--udp", metavar="PORT", type=int, nargs="?", const=DEFAULT_UDP_PORT, help="UDP で受ける"
     )
@@ -127,9 +137,28 @@ def make_source(args: argparse.Namespace) -> Source:
         return ProcessSource(command)
     if args.serial:
         return SerialSource(args.serial, args.baud)
+    if args.virtual_board:
+        return SerialSource(f"socket://{args.virtual_board}:{BOARD_UART_PORT}")
     if args.file:
         return FileSource(args.file, args.speed)
     return UdpSource(args.udp)
+
+
+# @trace SPEC-TOOL-025 SPEC-TOOL-026
+def make_motor(args: argparse.Namespace) -> Acquisition | None:
+    """仮想モータとの接続を作る.
+
+    Args:
+        args: :func:`build_parser` で解析した起動オプション
+
+    Returns:
+        接続（まだ開いていない）。仮想評価ボードでなければ None
+
+    """
+    if not args.virtual_board:
+        return None
+    source = MotorSource(f"socket://{args.virtual_board}:{BOARD_MOTOR_PORT}")
+    return Acquisition(source, SampleBuffer(capacity=1))
 
 
 def _tolerate_console_encoding() -> None:
@@ -159,7 +188,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.file and not os.path.isfile(args.file):
         parser.error(f"記録のファイルがありません: {args.file}")
-    acq = Acquisition(make_source(args), SampleBuffer())
+    acq = Acquisition(make_source(args), SampleBuffer(), make_motor(args))
     if not args.headless:
         from waveform_viewer.gui import run_gui  # Qt は画面を開くときだけ読み込む
 

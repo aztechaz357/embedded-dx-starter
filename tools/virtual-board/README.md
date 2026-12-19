@@ -14,24 +14,24 @@ just install   # Renode 1.17.1 を ~/.local/opt に入れる（約 70 MB。RENOD
 just test      # C 版の自動テスト 16 件（約 50 秒）。結果は build/report.html、UART の記録は build/VB-*.csv
 just test-tune # 設定値を動作中に変えられる、調整用のファームウェアの自動テスト（20 件。結果は build-tune/ と build-tune-control/）
 just test-rs-tune # Rust 版の、調整用のファームウェアの自動テスト（同じ 20 件）
-just test-integration-rs-tune # 波形表示ツールから、その設定値を変えるテスト（1 件）
+just test-integration-rs-tune # 波形表示ツールから、その設定値を変えるテスト（2 件）
 just test-rs   # Rust 版の自動テスト（同じ 16 件）。結果は build-rs/ に出る
-just test-integration      # 波形表示ツールと C 版のファームウェアをつなぐシステム統合テスト（2 件）
-just test-integration-tune # 波形表示ツールから、調整用のファームウェアの設定値を変えるテスト（1 件）
+just test-integration      # 波形表示ツールと C 版のファームウェアをつなぐシステム統合テスト（3 件）
+just test-integration-tune # 波形表示ツールから、調整用のファームウェアの設定値と、負荷トルクを変えるテスト（2 件）
 just test-integration-rs   # 同じテストを Rust 版のファームウェアで行う
 just test-asp3 # リアルタイム OS（ASP3）を使う C 版の自動テスト。同じ 16 件とタスクの 10 件（先に C 版のフォルダで just asp3。結果は build-asp3/ と build-asp3-tasks/）
 just test-asp3-tune # ASP3 を使う、調整用のファームウェアの自動テスト（24 件。先に C 版のフォルダで just asp3-tune）
-just test-integration-asp3-tune # 波形表示ツールから、その設定値を変えるテストと、1 ms ごとの記録を受け取るテスト（2 件）
+just test-integration-asp3-tune # 波形表示ツールから、その設定値と負荷トルクを変えるテストと、1 ms ごとの記録を受け取るテスト（3 件）
 just run       # C 版を実時間で動かす（Rust 版は just run-rs）
 ```
 
 ### 波形を見ながら動かす
 
-`just run` の間、ボードの UART は TCP のポート 3456 につながります。別の端末（Windows 側でもよい）で波形表示ツールを起動し、画面の操作パネルから運転・停止・リセットします。
+`just run` の間、ボードの UART は TCP のポート 3456 に、仮想モータの負荷トルクを変える窓口は 3457 につながります。別の端末（Windows 側でもよい）で波形表示ツールを起動し、画面の操作パネルから運転・停止・リセットします。
 
 ```sh
 cd tools/waveform-viewer
-uv run waveform-viewer --serial socket://localhost:3456
+uv run waveform-viewer --virtual-board
 ```
 
 ### 波形を見ながら設定値を変える
@@ -45,7 +45,9 @@ uv run waveform-viewer --serial socket://localhost:3456
 
 ### モータの条件を変える
 
-モータの条件は、`just run`・`just run-tune` の画面（Renode のモニタ）で変えます。`quit` で終わります。
+負荷トルクは、波形表示ツールの設定値の表から変えられます（0〜30 N·m。運転中も変えられる）。どのファームウェアでも使えます。
+
+ほかの条件は、`just run`・`just run-tune` の画面（Renode のモニタ）で変えます。`quit` で終わります。
 
 | 入力 | 意味 |
 |---|---|
@@ -68,6 +70,7 @@ uv run waveform-viewer --serial socket://localhost:3456
 | `peripherals/Stm32G4Tim1.cs` | TIM1。デューティ比・MOE・ピンの設定からモータの電圧を決め、ADC の変換と更新割り込みを起こす。ブレーキ入力（PB12）でその場で遮断する |
 | `peripherals/Stm32G4Adc.cs` | ADC1 の注入変換。起動の順序を守らないと応答しない |
 | `peripherals/Stm32G4Rcc.cs` | クロック。設定から 170 MHz を計算し、供給していない周辺回路は動かさない |
+| `peripherals/MotorConsole.cs` | 仮想モータの条件（負荷トルク）を外から変える窓口。`params` と `set load_nm <値>` だけを受け付ける |
 | `peripherals/InductionMotor.cs` | インバータの主回路・電流センサ・過電流検出回路（25 A）と、誘導電動機（T 形等価回路、4 極、0.75 kW 程度を想定） |
 | `tests/` | Robot Framework のテスト。内容は [C 版のテスト設計書](../../embedded-inverter-blueprint-c/docs/design/test-design.md) 5.3.3 節（システムテスト） |
 

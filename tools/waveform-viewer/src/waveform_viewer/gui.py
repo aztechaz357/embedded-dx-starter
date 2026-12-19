@@ -187,8 +187,10 @@ class ControlPanel(QtWidgets.QWidget):
             self.acquisition is not None and self.acquisition.parameters.get("load_nm") is not None
         )
         sim = can and self.simulation and not vector
+        board = self.acquisition is not None and self.acquisition.motor is not None
         for w in (self.load_label, self.load_spin, self.load_button):
             w.setEnabled(sim)
+            w.setVisible(not board)  # 仮想評価ボードの負荷は、設定値の表の負荷トルクで変える
         if self.acquisition is not None and not self.acquisition.source.simulation:
             self.load_button.setToolTip(
                 "実機につないでいるときは、シミュレーションの条件は変えられません"
@@ -216,16 +218,20 @@ class ControlPanel(QtWidgets.QWidget):
 class ParameterRow:
     """設定値の表の 1 行分の部品."""
 
-    def __init__(self, panel: ParameterPanel, row: int, param: Parameter) -> None:
+    def __init__(
+        self, panel: ParameterPanel, row: int, param: Parameter, owner: Acquisition
+    ) -> None:
         """部品を作り、表の row 行目に置く.
 
         Args:
             panel: 置く先
             row: 行の番号
             param: 設定値
+            owner: 設定値を持つ接続先（ファームウェアか仮想モータ）
 
         """
         self.name = param.name
+        self.owner = owner
         self.value = QtWidgets.QLabel()
         self.edit = QtWidgets.QLineEdit(f"{param.value:g}")
         self.edit.setFixedWidth(72)
@@ -251,7 +257,10 @@ class ParameterRow:
 
 # @trace SPEC-TOOL-015 SPEC-TOOL-017
 class ParameterPanel(QtWidgets.QScrollArea):
-    """設定値の表: 今の値と範囲を出し、新しい値を接続先に送る. 対応していない接続先では隠れる."""
+    """設定値の表: 今の値と範囲を出し、新しい値を接続先に送る. 対応していない接続先では隠れる.
+
+    仮想評価ボードにつないだときは、仮想モータの条件（負荷トルク）を、区切りの下に並べる。
+    """
 
     def __init__(self, acquisition: Acquisition | None) -> None:
         """空の表を作る（行は、一覧が届いてから作る）.
@@ -263,7 +272,9 @@ class ParameterPanel(QtWidgets.QScrollArea):
         super().__init__()
         self.acquisition = acquisition
         self.rows: dict[str, ParameterRow] = {}
-        self._polled_at: float | None = None  # 一覧を最後に頼んだ時刻
+        self._polled_at: dict[
+            str, float
+        ] = {}  # 一覧を最後に頼んだ時刻（ファームウェア・仮想モータ）
         self.setWidgetResizable(True)
         self.setMinimumWidth(400)
         body = QtWidgets.QWidget()
@@ -271,6 +282,10 @@ class ParameterPanel(QtWidgets.QScrollArea):
         outer.addWidget(QtWidgets.QLabel("<b>設定値</b>（変えた値は保存されません）"))
         self.grid = QtWidgets.QGridLayout()
         outer.addLayout(self.grid)
+        self.motor_message = QtWidgets.QLabel()  #: 仮想モータとつながっていない理由
+        self.motor_message.setWordWrap(True)
+        self.motor_message.setStyleSheet("color: #e53935")
+        outer.addWidget(self.motor_message)
         outer.addStretch(1)
         self.setWidget(body)
         self.setVisible(False)
@@ -283,7 +298,7 @@ class ParameterPanel(QtWidgets.QScrollArea):
 
         """
         self.acquisition = acquisition
-        self._polled_at = None
+        self._polled_at = {}
         self._clear()
 
     def _clear(self) -> None:
@@ -308,38 +323,63 @@ class ParameterPanel(QtWidgets.QScrollArea):
             name: 設定値の名前
 
         """
-        assert self.acquisition is not None
-        value = self.acquisition.parameters.default(name)
+        value = self.rows[name].owner.parameters.default(name)
         if value is not None:
             self.rows[name].edit.setText(f"{value:g}")
             self._send(name, f"{value:g}")
 
     def _send(self, name: str, text: str) -> None:
         """値を調べて送り、断られたら理由を残す."""
-        assert self.acquisition is not None
-        store = self.acquisition.parameters
+        owner = self.rows[name].owner
+        store = owner.parameters
         param = store.get(name)
         if param is None:
             return
         try:
-            self.acquisition.send(commands.set_param(name, param.parse(text)))
-            self.acquisition.request_parameters()  # ほかの設定値の範囲も変わることがある
+            owner.send(commands.set_param(name, param.parse(text)))
+            owner.request_parameters()  # ほかの設定値の範囲も変わることがある
         except (commands.CommandError, ConnectionError) as e:
             store.reject(name, str(e))
         self.update_rows(None)
 
-    def _poll(self, supported: bool) -> None:
+    def _poll(self, key: str, owner: Acquisition) -> None:
         """設定値の一覧を頼む. 返事のない接続先（対応していない sim_inv）には、つないだときの 1 回だけ頼む.
 
         Args:
-            supported: 一覧を受け取ったことがあるか
+            key: 頼んだ時刻を覚えておく名前
+            owner: 頼む相手
 
         """
+        if not owner.can_query:
+            return
+        now, last = time.monotonic(), self._polled_at.get(key)
+        if last is None or (owner.parameters.parameters and now - last >= PARAM_POLL_S):
+            self._polled_at[key] = now
+            owner.request_parameters()
+
+    def _build(self, board: tuple[Parameter, ...], motor: tuple[Parameter, ...]) -> None:
+        """行を作り直す（仮想モータの行は、区切りの下に置く）."""
         assert self.acquisition is not None
-        now = time.monotonic()
-        if self._polled_at is None or (supported and now - self._polled_at >= PARAM_POLL_S):
-            self._polled_at = now
-            self.acquisition.request_parameters()
+        self._clear()
+        for i, p in enumerate(board):
+            self.rows[p.name] = ParameterRow(self, i, p, self.acquisition)
+        if motor:
+            assert self.acquisition.motor is not None
+            title = QtWidgets.QLabel("<b>仮想モータ</b>")
+            self.grid.addWidget(title, 2 * len(board), 0, 1, 5)
+            for i, p in enumerate(motor, start=len(board) + 1):
+                self.rows[p.name] = ParameterRow(self, i, p, self.acquisition.motor)
+
+    # @trace SPEC-TOOL-026
+    def _show_motor_state(self, motor: Acquisition | None) -> None:
+        """仮想モータとつながっていなければ、理由を出す."""
+        text = ""
+        if motor is not None and not motor.running:
+            text = "仮想モータにつながっていないので、負荷トルクを変えられません"
+            if motor.error is not None:
+                text += f"（{motor.error}）"
+        self.motor_message.setText(text)
+        self.motor_message.setVisible(bool(text))
 
     def update_rows(self, state: str | None) -> None:
         """今の値・範囲・結果を出し直す（再描画のたびに呼ぶ）.
@@ -350,21 +390,25 @@ class ParameterPanel(QtWidgets.QScrollArea):
         """
         if self.acquisition is None:
             return
-        params = self.acquisition.parameters.parameters
-        can = self.acquisition.source.can_send
-        if self.acquisition.can_query:
-            self._poll(bool(params))
+        motor = self.acquisition.motor
+        self._poll("board", self.acquisition)
+        on_board = self.acquisition.parameters.parameters
+        on_motor: tuple[Parameter, ...] = ()
+        if motor is not None:
+            self._poll("motor", motor)
+            on_motor = motor.parameters.parameters
+        params = (*on_board, *on_motor)
         if [p.name for p in params] != list(self.rows):
-            self._clear()
-            for i, p in enumerate(params):
-                self.rows[p.name] = ParameterRow(self, i, p)
-        self.setVisible(bool(params))
+            self._build(on_board, on_motor)
+        self._show_motor_state(motor)
+        self.setVisible(bool(params) or motor is not None)
         for p in params:
             row = self.rows[p.name]
+            can = row.owner.source.can_send and (row.owner is not motor or row.owner.running)
             row.value.setText(f"{p.value:g} {p.unit}")
             note = "・STOP のときだけ" if p.stop_only else ""
             row.range.setText(f"<small>{p.minimum:g}〜{p.maximum:g}{note}</small>")
-            result = self.acquisition.parameters.result(p.name)
+            result = row.owner.parameters.result(p.name)
             if result is not None:
                 row.result.setText(result.text)
                 row.result.setStyleSheet("" if result.ok else "color: #e53935")
@@ -882,7 +926,9 @@ class WaveformWindow(QtWidgets.QMainWindow):
         latest = self.controller.buffer.snapshot(1)
         self.parameter_panel.update_rows(latest[0].state if latest else "STOP")
         store = self.acquisition.parameters
-        self.change_marks.show(store.changes)
+        motor = self.acquisition.motor
+        changes = store.changes if motor is None else (*store.changes, *motor.parameters.changes)
+        self.change_marks.show(changes)
         threshold = store.get("oc_threshold_a")
         self._show_oc_threshold(OC_THRESHOLD_A if threshold is None else threshold.value)
 

@@ -32,14 +32,18 @@ class AcquisitionStats:
 class Acquisition:
     """取得元から読み続け、サンプルをバッファに入れるスレッド."""
 
-    def __init__(self, source: Source, buffer: SampleBuffer) -> None:
+    def __init__(
+        self, source: Source, buffer: SampleBuffer, motor: Acquisition | None = None
+    ) -> None:
         """取得元と書き込み先を決める（まだ始めない）.
 
         Args:
             source: データの取得元
             buffer: サンプルの書き込み先
+            motor: 仮想評価ボードの仮想モータとの接続（ほかの接続先では None）
 
         """
+        self.motor = motor  #: 仮想モータとの接続. 負荷トルクは、この接続の設定値として扱う
         self.source = source
         self.buffer = buffer
         self.parameters = ParameterStore()  #: 接続先の設定値と、変更の結果
@@ -80,9 +84,17 @@ class Acquisition:
         self.source.send(line)
 
     def start(self) -> None:
-        """取得元を開き、取得スレッドを始める."""
+        """取得元を開き、取得スレッドを始める.
+
+        仮想モータにつながらなくても、波形は見られるように、理由を ``motor.error`` に残して続ける。
+        """
         self.source.start()
         self._thread.start()
+        if self.motor is not None:
+            try:
+                self.motor.start()
+            except OSError as exc:
+                self.motor.error = exc
 
     # @trace SPEC-TOOL-022
     @property
@@ -121,6 +133,8 @@ class Acquisition:
             timeout: 待つ時間の上限 [s]
 
         """
+        if self.motor is not None:
+            self.motor.stop(timeout)
         self.source.stop()
         self.join(timeout)
 

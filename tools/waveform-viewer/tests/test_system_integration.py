@@ -1,4 +1,4 @@
-"""システム統合テスト（SIT-TOOL-01〜10）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
+"""システム統合テスト（SIT-TOOL-01〜11）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
 
 テスト対象はツールと相手の間のインタフェース（標準入出力・CSV ファイル・UART）で、相手は本物を動かす。
 
@@ -26,9 +26,10 @@ from test_recording import replay
 from waveform_viewer import commands
 from waveform_viewer.acquisition import Acquisition, AcquisitionStats
 from waveform_viewer.buffer import SampleBuffer
+from waveform_viewer.parameters import ParameterStore
 from waveform_viewer.recording import save_csv
 from waveform_viewer.samples import Sample
-from waveform_viewer.sources import ProcessSource, SerialSource
+from waveform_viewer.sources import MotorSource, ProcessSource, SerialSource
 
 
 def wait_until(
@@ -259,14 +260,18 @@ class VirtualBoard:
 
     def __init__(self, renode: Path, firmware: Path) -> None:
         """空いているポートに UART をつなぎ、ボードの電源を入れる."""
-        with socket.create_server(("127.0.0.1", 0)) as s:
-            self.port = s.getsockname()[1]
+        with (
+            socket.create_server(("127.0.0.1", 0)) as s,
+            socket.create_server(("127.0.0.1", 0)) as m,
+        ):
+            self.port, self.motor_port = s.getsockname()[1], m.getsockname()[1]
         board = os.environ.get("SIT_BOARD", "nucleo_g474re")  # ASP3 を使う版は nucleo_g474re_asp3
         resc = REPO_ROOT / "tools" / "virtual-board" / f"{board}.resc"
         script = (
             f"$bin=@{firmware}; include @{resc}; "
             f'emulation CreateServerSocketTerminal {self.port} "uart" false; '
-            "connector Connect lpuart1 uart; start"
+            f'emulation CreateServerSocketTerminal {self.motor_port} "motor" false; '
+            "connector Connect lpuart1 uart; connector Connect sysbus.tim1.motor motor; start"
         )
         self._proc = subprocess.Popen(
             [str(renode), "--console", "--disable-gui", "-e", script],
@@ -286,7 +291,12 @@ class VirtualBoard:
         """UART の準備ができるのを待ち、実機と同じ取得元でつなぐ."""
         deadline = time.monotonic() + 60.0
         while True:
-            acq = Acquisition(SerialSource(f"socket://127.0.0.1:{self.port}"), SampleBuffer())
+            motor = Acquisition(
+                MotorSource(f"socket://127.0.0.1:{self.motor_port}"), SampleBuffer()
+            )
+            acq = Acquisition(
+                SerialSource(f"socket://127.0.0.1:{self.port}"), SampleBuffer(), motor
+            )
             try:
                 acq.start()
                 return acq
@@ -482,3 +492,79 @@ def test_receives_capture_on_board(board):
     common = [(a, current[k]) for k, a in zip(ms, capture.current_a, strict=True) if k in current]
     assert len(common) == 50 and all(a == pytest.approx(b, abs=0.0056) for a, b in common)
     assert acq.stats().rejected <= 1  # 止めた瞬間に切れた行だけ
+
+
+# SIT-TOOL-11 仮想モータの負荷トルクを変え、波形で確かめる
+#
+# - **目的**: 波形を見ながら負荷を変えられ、誤った値では変わらず、保護が今までどおり働くことを確認する。
+# - **技法**: システム統合テスト（仮想評価ボードの UART と、仮想モータの窓口を TCP でつなぐ）、境界値分析
+# - **前提**: 仮想評価ボードが実時間で動いている（どのファームウェアでもよい）
+# - **手順**:
+#   1. 負荷トルクの値を頼む。run 50 で 50 Hz になるまで待つ
+#   2. 負荷トルクを 5 N·m にする
+#   3. 範囲の外（-0.1・30.1）、数でない値（NaN・5x）、知らない名前、知らない指令、長すぎる行を送る
+#   4. 30 N·m にして、FAULT になるまで待つ
+#   5. 評価ボードをリセットし、負荷トルクの値を頼む
+# - **期待値**:
+#   - 手順 1: 0 N·m、範囲は 0〜30 N·m
+#   - 手順 2: 受け付けた時刻は波形の時刻と 0.1 s 以内で合い、電流の最大が 1 A より大きく増える。RUN のまま
+#   - 手順 3: すべて断り、5 N·m のまま
+#   - 手順 4: 過電流の保護が働いて FAULT になる
+#   - 手順 5: 0 N·m に戻る
+# - **Verifies**: SPEC-TOOL-025 SPEC-TOOL-026
+def test_changes_load_with_firmware_on_board(board):
+    acq = board.connect()
+    motor = acq.motor
+    params = motor.parameters
+
+    def load(value: float) -> bool:
+        """負荷トルクを頼み直し、決めた値かを返す."""
+        motor.request_parameters()
+        time.sleep(0.1)
+        param = params.get("load_nm")
+        return param is not None and param.value == value
+
+    def peak_after(time_s: float) -> float:
+        """指定した時刻の後の電流の最大."""
+        return max(abs(s.current_a) for s in acq.buffer.snapshot() if s.time_s >= time_s)
+
+    try:
+        assert motor.error is None
+        wait_until(acq, "負荷トルク", lambda _: load(0.0), 30.0)
+        param = params.get("load_nm")
+        assert (param.minimum, param.maximum, param.unit) == (0.0, 30.0, "N·m")
+        acq.send(commands.run(50))
+        wait_until(acq, "50 Hz", lambda s: s.freq_hz == 50.0, 30.0)
+        settled = acq.buffer.snapshot(1)[0].time_s + 0.3
+        wait_until(acq, "安定", lambda s: s.time_s > settled + 0.3, 30.0)
+        before = peak_after(settled)
+
+        motor.send(commands.set_param("load_nm", 5.0))
+        wait_until(acq, "負荷の返事", lambda _: len(params.changes) == 1, 30.0)
+        changed = params.changes[0].time_s
+        assert abs(acq.buffer.snapshot(1)[0].time_s - changed) < 0.1
+        wait_until(acq, "負荷の反映", lambda s: s.time_s > changed + 1.0, 30.0)
+        assert acq.buffer.snapshot(1)[0].state == "RUN"
+        assert peak_after(changed + 0.5) > before + 1.0
+
+        for text in ("-0.1", "30.1", "NaN", "5x"):
+            motor.send(f"set load_nm {text}")
+            wait_until(acq, text, lambda _, t=text: text_of(params).endswith(t), 30.0)
+            assert not params.result("load_nm").ok
+        for line in ("set speed 1", "quit", "set load_nm " + "1" * 100):
+            motor.send(line)
+        wait_until(acq, "変わらない", lambda _: load(5.0), 30.0)
+        assert len(params.changes) == 1
+
+        motor.send(commands.set_param("load_nm", 30.0))
+        wait_state(acq, "FAULT", 30.0)
+        board.monitor("machine Reset")
+        wait_until(acq, "リセット", lambda _: load(0.0), 30.0)
+    finally:
+        acq.stop()
+
+
+def text_of(params: ParameterStore) -> str:
+    """負荷トルクの、最後の結果の文."""
+    result = params.result("load_nm")
+    return "" if result is None else result.text
