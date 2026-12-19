@@ -1,0 +1,43 @@
+# 制御ソフトの動作を説明するアニメーション（Manim）。依存は uv で管理する（uv.lock）
+[project]
+name = "inverter-animations"
+version = "0.1.0"
+description = "Manim animations that explain what the inverter control software does"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "manim>=0.19",
+    "numpy>=1.26",
+]
+
+[project.scripts]
+render-animations = "inverter_animations.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/inverter_animations"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "D"]
+# E501: コードの長さは ruff format が 100 桁に保つ。日本語のコメント・docstring は折り返さない
+ignore = ["D203", "D213", "D415", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D103"]

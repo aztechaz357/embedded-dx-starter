@@ -1,6 +1,7 @@
 # 設計書・カバレッジ・シミュレーション波形を GitHub Pages に公開する
 #   /     C 言語版（Doxygen / gcovr）
 #   /rs/  Rust 版（cargo doc / cargo-llvm-cov）
+#   /animations/ 動作の説明アニメーション（tools/animations）
 #   /spec/ 要求仕様書（USDM）・仕様書・トレーサビリティマトリクス（spec/tools/trace.py）
 # 初回のみ: Settings → Pages → Build and deployment → Source を「GitHub Actions」に設定
 name: Publish docs & coverage to GitHub Pages
@@ -101,6 +102,18 @@ jobs:
           cp spec/site/index.html "$site/index.html"
           cp spec/generated/*.md "$site/"
           ls "$site"
+
+      # ---- 動作の説明アニメーション（tools/animations）→ _site/animations/ ----
+      - name: Render animations
+        working-directory: tools/animations
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libcairo2-dev libpango1.0-dev fonts-noto-cjk
+          uv run --frozen render-animations --quality medium --out "$RUNNER_TEMP/animations"
+          site=../../embedded-inverter-blueprint-c/_site/animations
+          mkdir -p "$site"
+          cp "$RUNNER_TEMP"/animations/*.mp4 "$RUNNER_TEMP"/animations/index.html "$site/"
+          ls -l "$site"
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
