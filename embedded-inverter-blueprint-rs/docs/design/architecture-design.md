@@ -73,7 +73,7 @@
 | REQ-PARAM-01 | 動作中に、制御の設定値を変えられること | SPEC-PARAM-001, SPEC-PARAM-002 | ✅ 実装済 0.9.0 |
 | REQ-PARAM-02 | 設定値を変えても、保護が弱くならないこと | SPEC-PARAM-003, SPEC-PARAM-008 | ✅ 実装済 0.9.0 |
 | REQ-PARAM-03 | モータの条件を変えても、意味のある計算結果が得られること | SPEC-PARAM-004, SPEC-PARAM-005, SPEC-PARAM-010 | ✅ 実装済 0.9.0 |
-| REQ-PARAM-04 | 制御の内部の変数を選んで、動作中に計測できること | SPEC-PARAM-006, SPEC-PARAM-007, SPEC-PARAM-009, SPEC-PARAM-011 | ✅ 実装済 0.9.0 |
+| REQ-PARAM-04 | 制御の内部の変数を選んで、動作中に計測できること | SPEC-PARAM-006, SPEC-PARAM-007, SPEC-PARAM-009, SPEC-PARAM-011, SPEC-PARAM-012 | ✅ 実装済 0.9.0 |
 | REQ-FW-01 | 評価ボードで、運転・停止・保護の動作を確かめられること | SPEC-FW-001, SPEC-FW-002, SPEC-FW-003, SPEC-FW-004, SPEC-FW-007 | ✅ 実装済 0.8.0 |
 | REQ-FW-02 | 実機とモータがなくても、ファームウェアの動作を確かめられること | SPEC-FW-005, SPEC-FW-006 | ✅ 実装済 0.8.0 |
 | REQ-FW-03 | リアルタイム OS を使うファームウェアで、過電流を 10 ms より早く見つけて止められること | SPEC-FW-008, SPEC-FW-009, SPEC-FW-010, SPEC-FW-011 | ✅ 実装済 0.9.0 |
@@ -881,7 +881,7 @@ embedded-inverter-blueprint-rs/
 │   ├── library/        inv_library     src/lib.rs（数学関数と定数）
 │   ├── command/        inv_command     src/lib.rs（指令の解析。PC と実機で共用）
 │   ├── firmware/       inv_firmware    src/main.rs（bin: nucleo_g474re）, memory.x
-│   └── app_main/       sim_inv         src/main.rs, tests/static_architecture.rs（依存の検査）ほか
+│   └── app_main/       sim_inv         src/main.rs, target.rs（制御ソフトとモータの組み立て）, command.rs, debug.rs（設定値）, watch.rs（変数）, tests/static_architecture.rs（依存の検査）ほか
 ├── docs/mermaid-header.html    # cargo doc に Mermaid を埋め込むためのヘッダ
 └── justfile
 ```
@@ -898,15 +898,15 @@ embedded-inverter-blueprint-rs/
 
 | 名前 | 値 | 単位 | 定義場所 |
 |---|---|---|---|
-| `v_per_hz` | 4.0 | V/Hz | `main.rs`（`ControlConfig`） |
+| `v_per_hz` | 4.0 | V/Hz | `app_main/src/target.rs`（`ControlConfig`） |
 | `max_voltage_v` | 200.0 | V | 同上 |
 | `accel_rate_hz_s` | 50.0 | Hz/s | 同上 |
 | `oc_threshold_a` | 15.0 | A | 同上 |
 | `OC_TRIP_COUNT`（`oc_trip_count`） | 3 | 周期 | `inv_middleware`（`lib.rs`） |
-| 制御周期 `SIM_DT_S` | 0.01 | s | `main.rs` |
-| 模擬モータ R / L | 20 → 5 / 0.5 | Ω / H | `main.rs` |
+| 制御周期 `SIM_DT_S` | 0.01 | s | `options.rs` |
+| 模擬モータ R / L | 20 → 5 / 0.5 | Ω / H | `target.rs` |
 | ベクトル制御の制御周期 `SIM_VEC_DT_S` | 1e-4（CSV の 1 行に 100 回） | s | `options.rs` |
-| 電流制御 `current_kp` / `current_ki` | 6.0 / 600 | V/A / V/(A·s) | `main.rs`（`VecConfig`） |
+| 電流制御 `current_kp` / `current_ki` | 6.0 / 600 | V/A / V/(A·s) | `target.rs`（`VecConfig`） |
 | 速度制御 `speed_kp` / `speed_ki` | 0.8 / 5.0 | A/Hz / A/(Hz·s) | 同上 |
 | q 軸電流の上限 `iq_max_a` | 10.0 | A | 同上 |
 | 電圧の上限（円制限） | 200.0 | V | 同上 |

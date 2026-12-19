@@ -1,0 +1,30 @@
+# 設定値と変数の指令の返事を一通り出す例（V/f 制御でも --control vector でも使える）
+# C 版と Rust 版の返事が同じことを、Rust 版の just parity で確かめるためにも使う
+0.00 params
+0.00 vars
+# 断られる指令
+0.00 params all
+0.00 vars all
+0.00 set
+0.00 set no_such_name 1
+0.00 set accel_rate_hz_s fast
+0.00 set accel_rate_hz_s 201
+0.00 set accel_rate_hz_s nan
+0.00 set oc_threshold_a 15.5
+0.00 set oc_trip_count 1.5
+0.00 set motor_r_ohm 51
+0.00 watch
+0.00 watch no_such_name
+0.00 watch freq_hz,freq_hz
+0.00 period 5
+# STOP のときだけ変えられる値
+0.00 set oc_threshold_a 12
+0.00 set oc_trip_count 2
+0.00 set max_voltage_v 100
+0.00 period 1
+0.00 watch freq_hz,voltage_v,target_hz,run_cmd,oc_count,gate_on
+0.10 run 50
+0.20 set oc_threshold_a 15
+0.30 set accel_rate_hz_s 100
+0.40 params
+0.50 watch off

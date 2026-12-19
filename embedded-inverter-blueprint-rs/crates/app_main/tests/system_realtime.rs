@@ -1,4 +1,4 @@
-//! `sim_inv` の実時間モードと指令のシステムテスト（ST-RT-01〜06、C 言語版 `tests/system/test_sim_realtime.cpp` と同じケース）
+//! `sim_inv` の実時間モードと指令のシステムテスト（ST-RT-01〜09、C 言語版 `tests/system/test_sim_realtime.cpp` と同じケース）
 //!
 //! ビルドした `sim_inv` を別プロセスとして起動し、標準出力を 1 行ずつ読む（波形表示ツールと同じつなぎ方）。
 //! 行が届いた時刻はこのテストのプロセスで測り、遅れの許容は波形表示ツールの表示遅れの上限（0.1 s）に合わせる。
@@ -226,4 +226,143 @@ fn overload_recovery_commands_file() {
     assert!(lines[201].starts_with("2.00,STOP,"), "{}", lines[201]);
     assert!(lines[211].starts_with("2.10,RUN,"), "{}", lines[211]);
     assert!(lines.last().unwrap().starts_with("3.99,"));
+}
+
+/// C 言語版の指令ファイルの例のパスを返す
+fn scenario(name: &str) -> String {
+    format!(
+        "{}/../../../embedded-inverter-blueprint-c/scenarios/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    )
+}
+
+/// CSV の `n` 番目（0 から）の値を返す
+fn field(line: &str, n: usize) -> &str {
+    line.split(',').nth(n).unwrap_or("")
+}
+
+/// 文字列を数にする
+fn number(text: &str) -> f64 {
+    text.parse().unwrap_or(f64::NAN)
+}
+
+/// ST-RT-07 運転中に加減速レートを変えると、加速の傾きが変わる
+///
+/// - **目的**: 設定値の変更が、止めずに次の制御周期から効くことと、返事が CSV の行の間に出ることを確認する。
+/// - **技法**: システムテスト（変更の前後の傾きの比較）
+/// - **手順**:
+///   1. `sim_inv --commands scenarios/tune-accel.txt --duration 0.5` を起動する
+///      （0.10 s に run 50、0.20 s にしきい値 10 A、0.30 s に加減速 100 Hz/s）
+/// - **期待値**:
+///   - 0.29 s の周波数は 10 Hz（50 Hz/s × 0.2 s）、0.39 s は 20 Hz（さらに 100 Hz/s × 0.1 s）
+///   - 0.20 s の行の前に `# error set oc_threshold_a`、0.30 s の行の前に `# ok set accel_rate_hz_s 100 0.30`
+/// - **Verifies**: SPEC-PARAM-001, SPEC-PARAM-003
+#[test]
+fn accel_rate_changes_while_running() {
+    let rows = run_sim(&[
+        "--commands",
+        &scenario("tune-accel.txt"),
+        "--duration",
+        "0.5",
+    ]);
+    let at = |time: &str| {
+        let i = rows.iter().position(|(l, _)| field(l, 0) == time);
+        i.expect("行がない")
+    };
+    assert_eq!(field(&rows[at("0.29")].0, 2), "10.00");
+    assert_eq!(field(&rows[at("0.39")].0, 2), "20.00");
+    let refused = &rows[at("0.20") - 1].0;
+    assert!(
+        refused.starts_with("# error set oc_threshold_a "),
+        "{refused}"
+    );
+    assert_eq!(rows[at("0.30") - 1].0, "# ok set accel_rate_hz_s 100 0.30");
+}
+
+/// ST-RT-08 選んだ変数を、CSV の行の次に出す
+///
+/// - **目的**: 変数の行が CSV の行と同じ時刻・同じ値になることと、止めれば出なくなることを確認する。
+/// - **技法**: システムテスト（CSV の値との比較）
+/// - **手順**:
+///   1. `sim_inv --commands scenarios/watch-vars.txt --duration 0.5` を起動する
+///      （0.05 s に watch `freq_hz,target_hz,run_cmd`、0.10 s に run 50、0.40 s に watch off）
+/// - **期待値**:
+///   - "@" の行は 0.05〜0.39 s の 35 行だけで、どれも同じ時刻の CSV の行の次にある
+///   - 出力周波数は CSV と同じ（小数点以下 2 桁まで）。目標周波数と運転指令は 0.10 s から 50 と 1
+/// - **Verifies**: SPEC-PARAM-007
+#[test]
+fn watched_variables_follow_csv_rows() {
+    let rows = run_sim(&[
+        "--commands",
+        &scenario("watch-vars.txt"),
+        "--duration",
+        "0.5",
+    ]);
+    let mut count = 0;
+    for pair in rows.windows(2) {
+        let (prev, line) = (&pair[0].0, &pair[1].0);
+        let Some(values) = line.strip_prefix('@') else {
+            continue;
+        };
+        count += 1;
+        assert_eq!(field(values, 0), field(prev, 0));
+        assert!((number(field(values, 1)) - number(field(prev, 2))).abs() < 0.0051);
+        let running = number(field(values, 0)) > 0.095;
+        let expected = if running {
+            ("50.0000", "1.0000")
+        } else {
+            ("0.0000", "0.0000")
+        };
+        assert_eq!((field(values, 2), field(values, 3)), expected, "{line}");
+    }
+    assert_eq!(count, 35);
+}
+
+/// ST-RT-09 ベクトル制御で、変数を 1 ms ごとに出す
+///
+/// - **目的**: 1 ms の計測で行が抜けたり重なったりせず、負荷をかけた直後の動きが波形に出ることを確認する。
+/// - **技法**: システムテスト（CSV の値との比較、行の間隔）
+/// - **手順**:
+///   1. `sim_inv --control vector --commands scenarios/watch-vector.txt --duration 0.5` を起動する
+///      （0.05 s に period 1 と watch `iq_a,speed_hz,load_nm`、0.10 s に run 30、0.30 s に set `load_nm` 2、0.40 s に period 10）
+/// - **期待値**:
+///   - "@" の行は、0.050〜0.399 s は 1 ms ごとに 350 行、0.40〜0.50 s は 10 ms ごとに 11 行
+///   - CSV の行の次の "@" の行は、同じ時刻の q 軸電流・回転速度と一致する
+///   - 負荷トルクは 0.300 s から 2 N·m
+/// - **Verifies**: SPEC-PARAM-009, SPEC-PARAM-011
+#[test]
+fn vector_variables_every_millisecond() {
+    let path = scenario("watch-vector.txt");
+    let rows = run_sim(&[
+        "--control",
+        "vector",
+        "--commands",
+        &path,
+        "--duration",
+        "0.5",
+    ]);
+    let mut times = Vec::new();
+    for pair in rows.windows(2) {
+        let (prev, line) = (&pair[0].0, &pair[1].0);
+        let Some(values) = line.strip_prefix('@') else {
+            continue;
+        };
+        let time = number(field(values, 0));
+        times.push(time);
+        let load = if time > 0.2995 { "2.0000" } else { "0.0000" };
+        assert_eq!(field(values, 3), load, "{line}");
+        if !prev.starts_with(['@', '#']) {
+            assert!((time - number(field(prev, 0))).abs() < 1e-6);
+            assert!((number(field(values, 1)) - number(field(prev, 7))).abs() < 0.00056);
+            assert!((number(field(values, 2)) - number(field(prev, 5))).abs() < 0.0051);
+        }
+    }
+    let expected: Vec<f64> = (50..400)
+        .chain((400..=500).step_by(10))
+        .map(|ms| f64::from(ms) / 1000.0)
+        .collect();
+    assert_eq!(times.len(), expected.len());
+    for (a, b) in times.iter().zip(&expected) {
+        assert!((a - b).abs() < 1e-6, "{a} {b}");
+    }
 }

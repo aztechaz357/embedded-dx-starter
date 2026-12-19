@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from conftest import REPO_ROOT, built_sim_inv, missing_peer
+from conftest import REPO_ROOT, missing_peer
 from test_recording import replay
 
 from waveform_viewer import commands
@@ -111,9 +111,8 @@ def test_controls_built_sim_inv(sim_inv):
 
 # SIT-TOOL-06 ビルド済みの sim_inv の設定値を、運転中に変える
 #
-# - **目的**: ツールが読む返事の形式と、C 版の sim_inv が実際に出す返事が合っていることを確認する。
+# - **目的**: ツールが読む返事の形式と、C 版と Rust 版の sim_inv が実際に出す返事が合っていることを確認する。
 # - **技法**: システム統合テスト（実物の sim_inv の標準入出力、標準シナリオなし）
-# - **前提**: C 版だけ（Rust 版はまだ対応していない）
 # - **手順**:
 #   1. 取得を始めて params を送り、一覧が届くまで待つ
 #   2. run 50 で RUN になるまで待ち、V/f 比を 3 に、過電流しきい値を 10 に変える指令を送る
@@ -123,12 +122,9 @@ def test_controls_built_sim_inv(sim_inv):
 #   - 手順 2: V/f 比は成功、過電流しきい値は STOP のときだけという理由で断られる
 #   - 手順 3: 電圧は 150 V（3 V/Hz × 50 Hz）。捨てた行はない
 # - **Verifies**: SPEC-TOOL-015 SPEC-TOOL-016 SPEC-TOOL-017
-def test_changes_parameters_of_built_sim_inv():
-    path = built_sim_inv("c")
-    if path is None:
-        missing_peer("c", "sim_inv がビルドされていない（C 版の just build）")
+def test_changes_parameters_of_built_sim_inv(sim_inv):
     acq = Acquisition(
-        ProcessSource([str(path), "--realtime", "--manual", "--duration", "0"]), SampleBuffer()
+        ProcessSource([str(sim_inv), "--realtime", "--manual", "--duration", "0"]), SampleBuffer()
     )
     store = acq.parameters
     acq.start()
@@ -155,9 +151,8 @@ def test_changes_parameters_of_built_sim_inv():
 
 # SIT-TOOL-07 ビルド済みの sim_inv の変数を選んで受け取る
 #
-# - **目的**: ツールが読む変数の形式と、C 版の sim_inv が実際に出す行が合っていることを確認する。
+# - **目的**: ツールが読む変数の形式と、C 版と Rust 版の sim_inv が実際に出す行が合っていることを確認する。
 # - **技法**: システム統合テスト（実物の sim_inv の標準入出力、標準シナリオなし）
-# - **前提**: C 版だけ（Rust 版はまだ対応していない）
 # - **手順**:
 #   1. 取得を始めて vars を送り、一覧が届くまで待つ
 #   2. 一覧の 8 つすべてを選び、run 50 で 20 Hz を超えるまで待つ
@@ -165,12 +160,9 @@ def test_changes_parameters_of_built_sim_inv():
 #   - 手順 1: 8 つの変数が届く
 #   - 手順 2: 同じ時刻の出力周波数・電圧・電流は、波形の行の値と一致する。目標周波数は 50 Hz になる。捨てた行はない
 # - **Verifies**: SPEC-TOOL-018 SPEC-TOOL-019
-def test_watches_variables_of_built_sim_inv():
-    path = built_sim_inv("c")
-    if path is None:
-        missing_peer("c", "sim_inv がビルドされていない（C 版の just build）")
+def test_watches_variables_of_built_sim_inv(sim_inv):
     acq = Acquisition(
-        ProcessSource([str(path), "--realtime", "--manual", "--duration", "0"]), SampleBuffer()
+        ProcessSource([str(sim_inv), "--realtime", "--manual", "--duration", "0"]), SampleBuffer()
     )
     store = acq.variables
     acq.start()
@@ -201,7 +193,6 @@ def test_watches_variables_of_built_sim_inv():
 #
 # - **目的**: ベクトル制御でも、変数を選び、設定値を変え、その結果を波形で確かめられることを確認する。
 # - **技法**: システム統合テスト（実物の sim_inv の標準入出力、標準シナリオなし）
-# - **前提**: C 版だけ（Rust 版はまだ対応していない）
 # - **手順**:
 #   1. --control vector で取得を始め、変数と設定値の一覧が届くまで待つ
 #   2. 間隔を 1 ms にして iq_a・iq_ref_a・load_nm を選び、run 20 で 20 Hz になるまで待つ
@@ -211,12 +202,9 @@ def test_watches_variables_of_built_sim_inv():
 #   - 手順 2: 値の行は 1 ms ごとに抜けなく届く
 #   - 手順 3: q 軸電流が、2 N·m に必要な 3.3 A（2 ÷ (1.5 × 極対数 2 × 0.2 Wb)）以上に増える。捨てた行はない
 # - **Verifies**: SPEC-TOOL-018 SPEC-TOOL-021
-def test_tunes_vector_control_of_built_sim_inv():
-    path = built_sim_inv("c")
-    if path is None:
-        missing_peer("c", "sim_inv がビルドされていない（C 版の just build）")
+def test_tunes_vector_control_of_built_sim_inv(sim_inv):
     args = ["--realtime", "--control", "vector", "--manual", "--duration", "0"]
-    acq = Acquisition(ProcessSource([str(path), *args]), SampleBuffer())
+    acq = Acquisition(ProcessSource([str(sim_inv), *args]), SampleBuffer())
     store = acq.variables
     acq.start()
     try:

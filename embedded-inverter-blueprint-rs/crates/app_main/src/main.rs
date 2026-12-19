@@ -21,9 +21,13 @@
 //! - `--control vf|vector`: 制御方式（既定は vf。vf の出力は今までと同じ）
 //!
 //! 実時間モードでは、標準入力から指令（[`command`]）を受け付け、次の制御周期の始めに反映する。
+//! 指令のうち、設定値を見る・変えるもの（[`debug`]）と変数を選ぶもの（[`watch`]）は、返事を標準出力に書く。
 
 mod command;
+mod debug;
 mod options;
+mod target;
+mod watch;
 
 use std::io::{self, BufRead, BufWriter, Write};
 use std::process::ExitCode;
@@ -31,140 +35,22 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use command::{Command, Script};
-use inv_app::vector::{VecConfig, VectorApp};
-use inv_app::{ControlConfig, InverterApp};
-use inv_hal_sim::{SimInverter, SimVecInverter, SimVecInverterConfig};
-use inv_middleware::inverter_io::{InverterIo, VecInverterIo};
-use options::{Control, Parsed, SimOptions, SIM_DT_S, SIM_VEC_DT_S, SIM_VEC_SUBSTEPS, USAGE};
+use command::{Command, Input, Script};
+use options::{Control, Parsed, SimOptions, SIM_DT_S, USAGE};
+use target::Target;
+use watch::Watch;
 
 /// 標準シナリオ（0.1 s で 50 Hz 運転、1.5 s で負荷抵抗を 5 Ω に急減）
-const SCENARIO: [(u64, Command); 2] = [(10, Command::Run(50.0)), (150, Command::Load(5.0))];
+const SCENARIO: [(u64, Input); 2] = [
+    (10, Input::Command(Command::Run(50.0))),
+    (150, Input::Command(Command::Load(5.0))),
+];
 
 /// ベクトル制御の標準シナリオ（0.1 s で 50 Hz 運転、1.5 s で負荷トルクを 1 N·m に）
-const VEC_SCENARIO: [(u64, Command); 2] = [(10, Command::Run(50.0)), (150, Command::Torque(1.0))];
-
-/// 制御周期の処理と負荷の変更（ランプ・過電流保護は共通）
-const CONTROL: ControlConfig = ControlConfig {
-    v_per_hz: 4.0,
-    max_voltage_v: 200.0,
-    accel_rate_hz_s: 50.0,
-    oc_threshold_a: 15.0,
-};
-
-/// 選んだ制御方式のソフトとモータ
-enum Target {
-    /// V/f 制御と RL 一次遅れの模擬モータ
-    Vf(InverterApp<InverterIo<SimInverter>>),
-    /// ベクトル制御と仮想 PMSM
-    Vector(VectorApp<VecInverterIo<SimVecInverter>>),
-}
-
-impl Target {
-    /// 制御方式に合わせて組み立てる（DI: HAL の実装（模擬インバータ）→ Middleware 層の入出力 → App の順につなぐ）
-    fn new(control: Control) -> Self {
-        match control {
-            Control::Vf => Self::Vf(InverterApp::new(
-                InverterIo::new(SimInverter::new(20.0, 0.5)),
-                CONTROL,
-            )),
-            Control::Vector => {
-                let vec_cfg = VecConfig {
-                    current_kp: 6.0,
-                    current_ki: 600.0,
-                    speed_kp: 0.8,
-                    speed_ki: 5.0,
-                    iq_max_a: 10.0,
-                    max_voltage_v: 200.0,
-                    l_h: 0.005,
-                    flux_wb: 0.2,
-                    pole_pairs: 2.0,
-                };
-                let pmsm_cfg = SimVecInverterConfig {
-                    r_ohm: 0.5,
-                    l_h: 0.005,
-                    flux_wb: 0.2,
-                    inertia_kgm2: 0.005,
-                    friction_nms: 0.001,
-                    pole_pairs: 2.0,
-                };
-                Self::Vector(VectorApp::new(
-                    VecInverterIo::new(SimVecInverter::new(pmsm_cfg)),
-                    CONTROL,
-                    vec_cfg,
-                ))
-            }
-        }
-    }
-
-    /// 指令 1 つを、選んだ制御方式のソフトとモータに反映する
-    ///
-    /// Trace: SPEC-SIM-007, SPEC-VEC-023, SPEC-PARAM-005
-    fn apply(&mut self, cmd: Command) {
-        match self {
-            Self::Vf(app) => {
-                if let (false, Command::Load(ohm)) = (command::apply(cmd, app), cmd) {
-                    eprintln!("sim_inv: 指令を無視しました（load の抵抗が大きすぎて、模擬モータの計算が発散します: {ohm}）");
-                }
-            }
-            Self::Vector(app) => command::apply_vec(cmd, app),
-        }
-    }
-
-    /// CSV のヘッダ
-    const fn header(&self) -> &'static str {
-        match self {
-            Self::Vf(_) => "time_s,state,freq_hz,voltage_v,current_a",
-            Self::Vector(_) => "time_s,state,freq_hz,voltage_v,current_a,speed_hz,id_a,iq_a",
-        }
-    }
-
-    /// 1 行分（10 ms）を計算し、CSV の 1 行を書く
-    ///
-    /// ベクトル制御では 100 µs の制御周期を [`SIM_VEC_SUBSTEPS`] 回くり返し、最初の制御周期の後に行を書く。
-    /// 単精度の値は、C 言語版の `printf` と同じく倍精度にしてから書式化する。
-    ///
-    /// Trace: SPEC-SIM-003, SPEC-VEC-010, SPEC-VEC-017, SPEC-VEC-018
-    fn run_row(&mut self, t: f64, out: &mut impl Write) -> io::Result<()> {
-        match self {
-            Self::Vf(app) => {
-                app.tick(SIM_DT_S);
-                writeln!(
-                    out,
-                    "{:.2},{},{:.2},{:.2},{:.3}",
-                    t,
-                    app.state().as_str(),
-                    app.freq_hz(),
-                    app.voltage_v(),
-                    app.current_a()
-                )?;
-                app.io_mut().hal_mut().step(SIM_DT_S);
-            }
-            Self::Vector(app) => {
-                for j in 0..SIM_VEC_SUBSTEPS {
-                    app.tick(SIM_VEC_DT_S);
-                    if j == 0 {
-                        let i = app.current_dq();
-                        writeln!(
-                            out,
-                            "{:.2},{},{:.2},{:.2},{:.3},{:.2},{:.3},{:.3}",
-                            t,
-                            app.state().as_str(),
-                            f64::from(app.freq_hz()),
-                            f64::from(app.voltage_v()),
-                            f64::from(app.current_a()),
-                            f64::from(app.speed_hz()),
-                            f64::from(i.d),
-                            f64::from(i.q)
-                        )?;
-                    }
-                    app.io_mut().hal_mut().step(SIM_VEC_DT_S);
-                }
-            }
-        }
-        Ok(())
-    }
-}
+const VEC_SCENARIO: [(u64, Input); 2] = [
+    (10, Input::Command(Command::Run(50.0))),
+    (150, Input::Command(Command::Torque(1.0))),
+];
 
 /// 起動オプションを解析してシナリオを実行する（0: 正常終了 / 2: 不正なオプション・読めない指令ファイル）
 fn main() -> ExitCode {
@@ -244,29 +130,43 @@ fn spawn_stdin_reader() -> Receiver<String> {
 
 /// この周期に反映する指令（シナリオ、続けて標準入力）をすべて反映する。`false` は quit を受け取った
 ///
-/// Trace: SPEC-SIM-007
+/// 設定値と変数の指令への返事は `out` に書く。
+///
+/// Trace: SPEC-SIM-007, SPEC-PARAM-001, SPEC-PARAM-006
 fn apply_commands(
     script: &mut Script,
     step: u64,
     input: Option<&Receiver<String>>,
     target: &mut Target,
-) -> bool {
+    watch: &mut Watch,
+    out: &mut impl Write,
+) -> io::Result<bool> {
+    const QUIT: Input = Input::Command(Command::Quit);
+    let t = time_s(step);
     while let Some(cmd) = script.next(step) {
-        if cmd == Command::Quit {
-            return false;
+        if cmd == QUIT {
+            return Ok(false);
         }
-        target.apply(cmd);
+        target.apply(&cmd, t, watch, out)?;
     }
-    let Some(rx) = input else { return true };
+    let Some(rx) = input else { return Ok(true) };
     while let Ok(line) = rx.try_recv() {
-        match command::parse_command(&line) {
-            Ok(Some(Command::Quit)) => return false,
-            Ok(Some(cmd)) => target.apply(cmd),
+        match command::parse_line(&line) {
+            Ok(Some(QUIT)) => return Ok(false),
+            Ok(Some(cmd)) => target.apply(&cmd, t, watch, out)?,
             Ok(None) => {}
             Err(e) => eprintln!("sim_inv: 指令を無視しました（{e}）"),
         }
     }
-    true
+    Ok(true)
+}
+
+/// 制御周期の番号を時刻 \[s\] にする
+const fn time_s(step: u64) -> f64 {
+    // step は f64 の仮数部（2^53）に収まる範囲でしか使わない
+    #[allow(clippy::cast_precision_loss)]
+    let k = step as f64;
+    k * SIM_DT_S
 }
 
 /// シナリオを実行し、CSV を標準出力に出す
@@ -279,6 +179,7 @@ fn run(opt: &SimOptions, mut script: Script) -> io::Result<()> {
 
     // --- DI: HAL の実装（模擬インバータ）→ Middleware 層の入出力 → App の順につなぐ（ジェネリクスによる静的ディスパッチ）---
     let mut target = Target::new(opt.control);
+    let mut watch = Watch::default();
 
     let input = opt.realtime.then(spawn_stdin_reader);
     let t0 = Instant::now();
@@ -286,9 +187,7 @@ fn run(opt: &SimOptions, mut script: Script) -> io::Result<()> {
     writeln!(out, "{}", target.header())?;
     let mut k: u64 = 0;
     while last_step.is_none_or(|last| k <= last) {
-        // k は f64 の仮数部（2^53）に収まる範囲でしか使わない
-        #[allow(clippy::cast_precision_loss)]
-        let t = k as f64 * SIM_DT_S;
+        let t = time_s(k);
 
         if opt.realtime {
             let deadline = t0 + Duration::from_secs_f64(t);
@@ -296,11 +195,18 @@ fn run(opt: &SimOptions, mut script: Script) -> io::Result<()> {
                 thread::sleep(wait);
             }
         }
-        if !apply_commands(&mut script, k, input.as_ref(), &mut target) {
+        if !apply_commands(
+            &mut script,
+            k,
+            input.as_ref(),
+            &mut target,
+            &mut watch,
+            &mut out,
+        )? {
             break; // quit
         }
 
-        target.run_row(t, &mut out)?;
+        target.run_row(t, &watch, &mut out)?;
         if opt.realtime {
             out.flush()?;
         }
