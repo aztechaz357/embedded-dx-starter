@@ -54,7 +54,7 @@ uv run waveform-viewer --file waveform.csv --speed 0
 | `--speed 倍率` | 記録の再生の速さ（実時間の倍率、既定 1。0 は待たずに一度に読み込む）。`--file` と画面の「CSV 読込」で使う |
 | `--manual` | シミュレータを標準シナリオなしで起動し、操作パネルの指令だけで動かす（`--sim` のとき） |
 | `--control vf\|vector` | シミュレータの制御方式（既定 vf。`--sim` のとき） |
-| `--scenario ファイル` | テストシナリオを 1 回実行し、合否を返す（`--virtual-board` と `--headless` のとき） |
+| `--scenario ファイル` | テストシナリオを開く（`--virtual-board` のとき）。`--headless` と一緒なら、1 回実行して合否を返す |
 | `--headless` | 画面を開かず、受信した件数と最新のサンプルを 1 秒ごとに表示する（Ctrl+C で終了） |
 
 ### 画面の操作
@@ -156,7 +156,7 @@ uv run waveform-viewer --file result.csv --speed 0
 
 ### テストシナリオを実行する
 
-負荷の変動や外乱の順序と、正しい動きを、UML の状態遷移図（Mermaid の文字）で描き、仮想評価ボードで実行します。GitHub では、次のように図で見えます（[scenarios/overload.mmd](scenarios/overload.mmd)）。
+負荷の変動や外乱の順序と、正しい動きを、UML の状態遷移図（Mermaid の文字）で描き、仮想評価ボードで実行します。次の文字が、GitHub でも波形表示ツールでも図で見えます（[scenarios/overload.mmd](scenarios/overload.mmd)）。
 
 ```mermaid
 stateDiagram-v2
@@ -174,8 +174,18 @@ stateDiagram-v2
 ```
 
 ```sh
-uv run waveform-viewer --virtual-board --headless --scenario scenarios/overload.mmd
+uv run waveform-viewer --virtual-board --scenario scenarios/overload.mmd             # 画面で開く
+uv run waveform-viewer --virtual-board --headless --scenario scenarios/overload.mmd  # 画面なしで 1 回実行する
 ```
+
+![テストシナリオを実行した画面](docs/screenshot-scenario.png)
+
+*過負荷の例を実行した画面。右下の図で、緑が今の段階、青が通った段階。波形の黄色の縦線が、段階に入った時刻。*
+
+- `--virtual-board` でつなぐと、設定値の表の下に「シナリオを開く」「実行」「中止」「結果を保存」が出ます。
+- 赤い「✕ 不合格」は、その段階から不合格に移るきっかけです。不合格になると、その段階の箱が赤くなります。
+- エディタでファイルを書き直すと、画面が自動で読み直します（実行中を除く）。書き方の誤りは、行の番号と理由が出ます。
+- 「結果を保存」は、段階に入った時刻ときっかけを CSV に保存します。波形は、今までの「CSV 保存」で保存します。
 
 1 つの状態が 1 段階です。矢印には「きっかけ / すること」を書きます。矢印が複数あるときは、先に書いたものから調べます。
 
@@ -248,7 +258,8 @@ flowchart LR
 | `captures.py` | 1 ms ごとの記録（`^` で始まる行）。CSV の保存 | SPEC-TOOL-023、024 |
 | `commands.py` | 指令（run / stop / reset / load / params / set / vars / watch / capture / quit）の文字列を作り、範囲の外の値を送る前に止める | SPEC-TOOL-009、010 |
 | `scenario.py` | テストシナリオ（Mermaid の状態遷移図）を読み、検査する | SPEC-TOOL-029 |
-| `scenario_run.py` | シナリオを専用のスレッドで実行し、終わったら条件を元に戻す | SPEC-TOOL-030〜032 |
+| `scenario_run.py` | シナリオを専用のスレッドで実行し、終わったら条件を元に戻す。結果の保存 | SPEC-TOOL-030〜032、034 |
+| `scenario_view.py` | シナリオの操作 `ScenarioPanel` と、状態遷移図 `DiagramView` | SPEC-TOOL-033、034 |
 | `recording.py` | CSV の保存（`save_csv`）と、記録を時刻に合わせて再生する取得元 `FileSource` | SPEC-TOOL-011 |
 | `display.py` | 表示の判断（GUI に依存しない）: 表示範囲・状態の区間・一時停止・FAULT トリガ・全体表示。画面なしでテストできる | SPEC-TOOL-001、003〜005、011 |
 | `gui.py` | pyqtgraph（Qt）の画面。`display.py` が決めた内容を 50 ms ごとに描くだけ。操作パネル `ControlPanel`、記録の保存・読み込み | SPEC-TOOL-001〜005、009〜012 |
@@ -276,7 +287,7 @@ uv run ruff format .       # 整形（CI は --check で検査）
 <!-- usdm:test-levels:tool:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 95 | UT-ACQ 4、UT-BUF 5、UT-CLI 2、UT-CPT 3、UT-DSP 11、UT-GUI 10、UT-PNL 12、UT-PRM 5、UT-REC 5、UT-SCN 10、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 6 |
+| コンポーネントテスト | `UT-` | 100 | UT-ACQ 4、UT-BUF 5、UT-CLI 2、UT-CPT 3、UT-DSP 11、UT-GUI 10、UT-PNL 12、UT-PRM 5、UT-REC 5、UT-SCN 10、UT-SCV 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 6 |
 | コンポーネント統合テスト | `IT-` | 4 | IT-ACQ 2、IT-GUI 2 |
 | システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 3 | ST-CLI 3 |
 | システム統合テスト | `SIT-` | 13 | SIT-TOOL 13 |

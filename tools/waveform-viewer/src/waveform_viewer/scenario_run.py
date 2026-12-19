@@ -9,12 +9,14 @@
 from __future__ import annotations
 
 import contextlib
+import csv
 import math
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 
 import numpy as np
 
@@ -59,6 +61,11 @@ class Step:
     time_s: float  #: 入った時刻 [s]（波形の時刻）
     label: str  #: 入ったきっかけ（矢印に書いてある文字）
 
+    @property
+    def text(self) -> str:
+        """波形の縦線に添える文字."""
+        return self.stage
+
 
 @dataclass(frozen=True, slots=True)
 class Progress:
@@ -72,6 +79,27 @@ class Progress:
     def stage(self) -> str:
         """今の段階（始まっていなければ空）."""
         return self.steps[-1].stage if self.steps else ""
+
+
+# @trace SPEC-TOOL-034
+def save_steps(progress: Progress, path: str | Path) -> int:
+    """段階に入った時刻と結果を CSV で保存する.
+
+    Args:
+        progress: 進み具合
+        path: 保存先
+
+    Returns:
+        段階の数
+
+    """
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        out = csv.writer(f, lineterminator="\n")
+        out.writerow(("time_s", "stage", "trigger"))
+        out.writerows((f"{s.time_s:.3f}", s.stage, s.label) for s in progress.steps)
+        if progress.outcome not in (Outcome.PASSED, Outcome.FAILED) or progress.message:
+            out.writerow(("", progress.outcome.value, progress.message))
+    return len(progress.steps)
 
 
 class _Stop(Exception):
