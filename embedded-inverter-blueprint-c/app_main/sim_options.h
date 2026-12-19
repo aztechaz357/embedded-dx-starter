@@ -27,6 +27,9 @@ extern "C" {
 #define SIM_VEC_SUBSTEPS       100 /**< ベクトル制御で CSV の 1 行（10 ms）あたりに計算する回数 */
 #define SIM_VEC_DT_S           (SIM_DT_S / SIM_VEC_SUBSTEPS) /**< ベクトル制御の制御周期 [s]（100 µs） */
 
+/** @brief 計算で決まる範囲の端に足す余裕（端の値が、丸めの誤差で範囲の外にならないようにする） */
+#define SIM_PARAM_TOLERANCE 1.00001
+
 /** @brief 制御方式 */
 typedef enum {
     SIM_CONTROL_VF = 0, /**< V/f 制御（RL 一次遅れの模擬モータ） */

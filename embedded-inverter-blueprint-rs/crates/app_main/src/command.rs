@@ -12,21 +12,35 @@ pub use inv_command::{parse_command, Command};
 use inv_hal_sim::{SimInverter, SimVecInverter};
 use inv_middleware::inverter_io::{InverterIo, VecInverterIo};
 
+use crate::options::SIM_DT_S;
+
+/// 計算で決まる範囲の端に足す余裕（端の値が、丸めの誤差で範囲の外にならないようにする）
+const PARAM_TOLERANCE: f64 = 1.000_01;
+
 /// 指令ファイルの 1 行の最大の長さ \[byte\]（改行を含まない。C 言語版の読み込みバッファに合わせる）
 const MAX_SCRIPT_LINE: usize = 158;
 
 /// 指令を V/f 制御のソフトとシミュレーションに反映する（`Quit` と `Torque` は何もしない。`Quit` は呼び出し側で終える）
 ///
-/// Trace: SPEC-SIM-007
-pub fn apply(cmd: Command, app: &mut InverterApp<InverterIo<SimInverter>>) {
+/// `false` は、load の抵抗が大きすぎて模擬モータの計算が発散するので、反映しなかったことを表す。
+///
+/// Trace: SPEC-SIM-007, SPEC-PARAM-005
+pub fn apply(cmd: Command, app: &mut InverterApp<InverterIo<SimInverter>>) -> bool {
     match cmd {
         Command::Run(hz) => app.start(hz),
         Command::Stop => app.stop(),
         Command::Reset => app.reset_fault(),
-        Command::Load(ohm) => app.io_mut().hal_mut().set_load_ohm(ohm),
+        Command::Load(ohm) => {
+            let motor = app.io_mut().hal_mut();
+            if ohm > motor.max_load_ohm(SIM_DT_S) * PARAM_TOLERANCE {
+                return false;
+            }
+            motor.set_load_ohm(ohm);
+        }
         // V/f 制御の模擬モータに負荷トルクはない
         Command::Torque(_) | Command::Quit => {}
     }
+    true
 }
 
 /// 指令をベクトル制御のソフトと仮想 PMSM に反映する（`Quit` と `Load` は何もしない。`Quit` は呼び出し側で終える）
@@ -229,7 +243,7 @@ mod tests {
 #[cfg(test)]
 mod integration_tests {
     //! 指令と制御ソフト・模擬モータのコンポーネント統合テスト
-    //! （IT-SCMD-01〜02、C 言語版 `tests/integration/test_sim_command_apply.cpp` と同じケース）
+    //! （IT-SCMD-01〜03、C 言語版 `tests/integration/test_sim_command_apply.cpp` と同じケース）
 
     use super::*;
     use inv_app::{ControlConfig, InverterState};
@@ -297,6 +311,36 @@ mod integration_tests {
         let before = app.state();
         apply(Command::Quit, &mut app);
         assert_eq!(app.state(), before);
+    }
+
+    /// IT-SCMD-03 計算が発散する負荷抵抗は反映しない
+    ///
+    /// - **目的**: load の指令で、模擬モータの電流が実際にない大きさになることを防ぐ。
+    /// - **技法**: 境界値分析（R × 10 ms ÷ L = 1 になる 50 Ω と、その外の 50.1 Ω）
+    /// - **前提**: 本物の Application 層に模擬モータ（20 Ω、0.5 H）をつなぐ
+    /// - **手順**:
+    ///   1. load 1000、load 50.1 を反映する
+    ///   2. load 50 を反映する
+    /// - **期待値**:
+    ///   - 手順 1: どちらも `false` で、抵抗は 20 Ω のまま
+    ///   - 手順 2: `true` で、抵抗は 50 Ω
+    /// - **Verifies**: SPEC-PARAM-005
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn rejects_load_that_diverges() {
+        let cfg = ControlConfig {
+            v_per_hz: 4.0,
+            max_voltage_v: 200.0,
+            accel_rate_hz_s: 50.0,
+            oc_threshold_a: 15.0,
+        };
+        let mut app = InverterApp::new(InverterIo::new(SimInverter::new(20.0, 0.5)), cfg);
+        for bad in [1000.0, 50.1] {
+            assert!(!apply(Command::Load(bad), &mut app), "{bad}");
+            assert_eq!(app.io().hal().load_ohm(), 20.0);
+        }
+        assert!(apply(Command::Load(50.0), &mut app));
+        assert_eq!(app.io().hal().load_ohm(), 50.0);
     }
 
     /// IT-SCMD-02 ベクトル制御では指令を `VectorApp` と仮想 PMSM に反映し、load は無視する

@@ -37,6 +37,48 @@ void sim_inverter_init(SimInverter *inv, float r_ohm, float l_h);
 void sim_inverter_set_load_ohm(SimInverter *inv, float r_ohm);
 
 /**
+ * @brief 今の負荷抵抗を返す
+ * @param inv 模擬インバータ
+ * @return 負荷抵抗 [Ω]
+ * @trace SPEC-PARAM-001
+ */
+float sim_inverter_get_load_ohm(const SimInverter *inv);
+
+/**
+ * @brief 計算が振動も発散もしない、最大の負荷抵抗を返す（sim_motor_max_resistance を参照）
+ * @param inv  模擬インバータ
+ * @param dt_s 積分刻み [s]
+ * @return 最大の負荷抵抗 [Ω]
+ * @trace SPEC-PARAM-005
+ */
+float sim_inverter_get_max_load_ohm(const SimInverter *inv, float dt_s);
+
+/**
+ * @brief モータのインダクタンスを変える
+ * @param inv 模擬インバータ
+ * @param l_h 新しいインダクタンス [H]
+ * @trace SPEC-PARAM-004
+ */
+void sim_inverter_set_inductance_h(SimInverter *inv, float l_h);
+
+/**
+ * @brief 今のインダクタンスを返す
+ * @param inv 模擬インバータ
+ * @return インダクタンス [H]
+ * @trace SPEC-PARAM-001
+ */
+float sim_inverter_get_inductance_h(const SimInverter *inv);
+
+/**
+ * @brief 計算が振動も発散もしない、最小のインダクタンスを返す（sim_motor_min_inductance を参照）
+ * @param inv  模擬インバータ
+ * @param dt_s 積分刻み [s]
+ * @return 最小のインダクタンス [H]
+ * @trace SPEC-PARAM-005
+ */
+float sim_inverter_get_min_inductance_h(const SimInverter *inv, float dt_s);
+
+/**
  * @brief 模擬モータの時間を 1 ステップ進める
  * @param inv  模擬インバータ
  * @param dt_s 積分刻み [s]

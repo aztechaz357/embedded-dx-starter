@@ -79,6 +79,38 @@ void app_stop(AppContext *app);
 void app_reset_fault(AppContext *app);
 
 /**
+ * @brief 制御パラメータを 1 つ変える。受け付けないときは、何も変えない
+ *
+ * 次の制御周期から使う。状態・運転指令・過電流の判定が続いた回数は変えない。
+ * 別々のタスクや割り込みから使うときは、app_protect・app_control と排他する。
+ *
+ * @param app   アプリケーションコンテキスト
+ * @param id    制御パラメータ
+ * @param value 新しい値
+ * @return 受け付けたら PARAM_OK、だめなら理由
+ * @trace SPEC-PARAM-001 SPEC-PARAM-002 SPEC-PARAM-003
+ */
+ParamResult app_set_param(AppContext *app, VfParam id, float value);
+
+/**
+ * @brief 制御パラメータの今の値を返す
+ * @param app アプリケーションコンテキスト
+ * @param id  制御パラメータ
+ * @return 今の値（知らない番号なら 0）
+ * @trace SPEC-PARAM-001
+ */
+float app_get_param(const AppContext *app, VfParam id);
+
+/**
+ * @brief 制御パラメータを変えてよい範囲と条件を返す
+ * @param app アプリケーションコンテキスト
+ * @param id  制御パラメータ
+ * @return 範囲と条件
+ * @trace SPEC-PARAM-002 SPEC-PARAM-003
+ */
+ParamRange app_get_param_range(const AppContext *app, VfParam id);
+
+/**
  * @brief 電流を計測し、過電流（連続 N 回）とハードウェア遮断を判定する。異常なら FAULT にしてゲートを遮断する
  *
  * N は VfConfig::oc_trip_count。電圧は指令しない。app_control より短い間隔で呼んでよい。

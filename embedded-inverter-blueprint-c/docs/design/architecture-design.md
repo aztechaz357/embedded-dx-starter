@@ -70,6 +70,9 @@
 | REQ-HW-03 | 異常のときや準備ができていないときに、モータへ電圧を出さないこと | SPEC-HW-008, SPEC-HW-009, SPEC-HW-010, SPEC-HW-011, SPEC-HW-013, SPEC-HW-014, SPEC-HW-017, SPEC-HW-015, SPEC-HW-016 | ✅ 実装済 0.6.0 |
 | REQ-TASK-01 | 制御周期を一定の間隔で動かし、間隔のずれを確かめられること | SPEC-TASK-001, SPEC-TASK-002 | ✅ 実装済 0.7.0 |
 | REQ-TASK-02 | 割り込みとメイン処理が同時にデータを使っても、誤った値で制御しないこと | SPEC-TASK-003, SPEC-TASK-004, SPEC-TASK-005 | ✅ 実装済 0.7.0 |
+| REQ-PARAM-01 | 動作中に、制御の設定値を変えられること | SPEC-PARAM-001, SPEC-PARAM-002 | ✅ 実装済 0.9.0 |
+| REQ-PARAM-02 | 設定値を変えても、保護が弱くならないこと | SPEC-PARAM-003 | ✅ 実装済 0.9.0 |
+| REQ-PARAM-03 | モータの条件を変えても、意味のある計算結果が得られること | SPEC-PARAM-004, SPEC-PARAM-005 | ✅ 実装済 0.9.0 |
 | REQ-FW-01 | 評価ボードで、運転・停止・保護の動作を確かめられること | SPEC-FW-001, SPEC-FW-002, SPEC-FW-003, SPEC-FW-004, SPEC-FW-007 | ✅ 実装済 0.8.0 |
 | REQ-FW-02 | 実機とモータがなくても、ファームウェアの動作を確かめられること | SPEC-FW-005, SPEC-FW-006 | ✅ 実装済 0.8.0 |
 | REQ-FW-03 | リアルタイム OS を使うファームウェアで、過電流を 10 ms より早く見つけて止められること | SPEC-FW-008, SPEC-FW-009, SPEC-FW-010, SPEC-FW-011 | ✅ 実装済 0.9.0 |

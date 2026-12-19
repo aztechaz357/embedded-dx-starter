@@ -1,6 +1,6 @@
 /**
  * @file test_sim_command.cpp
- * @brief sim_inv への指令（sim_command）のコンポーネントテスト（UT-SCMD-01〜03・05〜07・09。UT-SCMD-08 は Rust 版だけ）
+ * @brief sim_inv への指令（sim_command）のコンポーネントテスト（UT-SCMD-01〜03・05〜07・09・11。UT-SCMD-08 は Rust 版だけ）
  *
  * @par テスト対象
  * app_main/sim_command.h の sim_command_parse / sim_script_load / sim_script_next。
@@ -279,6 +279,32 @@ TEST(SimCommandTest, ParsesTorqueWithinRange)
         EXPECT_EQ(Parse(line, &c, &why), SIM_CMD_PARSE_ERROR) << line;
         EXPECT_NE(why.find("torque には"), std::string::npos) << line;
     }
+}
+
+/**
+ * @test UT-SCMD-11 設定値の指令は、行をそのまま取り出す
+ * @par 目的
+ * 指令ファイルと標準入力のどちらからでも、設定値の指令を同じように渡せることを確認する。
+ * @verifies SPEC-PARAM-001
+ * @par 技法
+ * 同値分割（params・set・ほかの指令）
+ * @par 手順
+ * -# "params"、"set v_per_hz 5" を解析する
+ * -# "stop" を解析する
+ * @par 期待値
+ * - 手順 1: 種類は SIM_CMD_DEBUG で、text は元の行と同じ
+ * - 手順 2: text は空の文字列
+ */
+TEST(SimCommandTest, KeepsDebugCommandText)
+{
+    SimCommand c{};
+    for (const char *line : {"params", "set v_per_hz 5"}) {
+        ASSERT_EQ(Parse(line, &c), SIM_CMD_PARSE_OK) << line;
+        EXPECT_EQ(c.kind, SIM_CMD_DEBUG);
+        EXPECT_STREQ(c.text, line);
+    }
+    ASSERT_EQ(Parse("stop", &c), SIM_CMD_PARSE_OK);
+    EXPECT_STREQ(c.text, "");
 }
 
 }  // namespace

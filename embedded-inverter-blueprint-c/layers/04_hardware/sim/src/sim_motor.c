@@ -19,6 +19,21 @@ void sim_motor_set_resistance(SimMotor *m, float r_ohm)
     m->r_ohm = r_ohm;
 }
 
+void sim_motor_set_inductance(SimMotor *m, float l_h)
+{
+    m->l_h = l_h;
+}
+
+float sim_motor_max_resistance(const SimMotor *m, float dt_s)
+{
+    return m->l_h / dt_s;
+}
+
+float sim_motor_min_inductance(const SimMotor *m, float dt_s)
+{
+    return m->r_ohm * dt_s;
+}
+
 void sim_motor_step(SimMotor *m, float dt_s)
 {
     const float v = m->gate_on ? m->voltage_v : 0.0f;

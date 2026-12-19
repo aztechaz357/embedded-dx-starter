@@ -1,6 +1,6 @@
 /**
  * @file test_app_state.cpp
- * @brief Application 層（app_state）のコンポーネントテスト（UT-APP-01〜24）
+ * @brief Application 層（app_state）のコンポーネントテスト（UT-APP-01〜27）
  *
  * @par テスト対象
  * app_state.h の状態遷移（STOP / RUN / FAULT）と制御周期処理 app_tick。
@@ -877,6 +877,104 @@ TEST_F(AppStateTest, ControlNeverReenablesOutputInFault)
     EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
     EXPECT_EQ(fake_.pwm_calls, 10);
     EXPECT_FLOAT_EQ(app_get_voltage_v(&app_), 0.0f);
+}
+
+// ---- 設定値の変更 ----
+
+/**
+ * @test UT-APP-25 下げた過電流しきい値と判定回数で FAULT になる
+ * @par 目的
+ * 変えた保護の値が、実際の判定に使われることを確認する。
+ * @verifies SPEC-PARAM-001 SPEC-PARAM-003
+ * @par 技法
+ * 境界値分析（下げたしきい値 10 A に対する 10・11 A）
+ * @pre STOP、電流 0 A
+ * @par 手順
+ * -# STOP のまま、しきい値を 10 A、判定回数を 2 回にする
+ * -# 50 Hz で運転し、10 A を 5 周期流す
+ * -# 11 A を 1 周期流し、もう 1 周期流す
+ * @par 期待値
+ * - 手順 1: どちらも PARAM_OK で、読み出した値も同じ
+ * - 手順 2: RUN のまま
+ * - 手順 3: 1 周期目は RUN、2 周期目で FAULT になりゲートを遮断する
+ */
+TEST_F(AppStateTest, TripsWithTightenedProtection)
+{
+    EXPECT_EQ(app_set_param(&app_, VF_PARAM_OC_THRESHOLD, 10.0f), PARAM_OK);
+    EXPECT_EQ(app_set_param(&app_, VF_PARAM_OC_TRIP_COUNT, 2.0f), PARAM_OK);
+    EXPECT_FLOAT_EQ(app_get_param(&app_, VF_PARAM_OC_THRESHOLD), 10.0f);
+    app_start(&app_, 50.0f);
+    fake_.current_a = 10.0f;
+    Tick(5);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_RUN);
+    fake_.current_a = 11.0f;
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_RUN);
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+    EXPECT_EQ(fake_.shutdown_calls, 1);
+}
+
+/**
+ * @test UT-APP-26 RUN と FAULT の間は保護の値を変えられず、状態も変わらない
+ * @par 目的
+ * 設定値の操作で、運転中の保護の条件が変わったり、FAULT が解除されたりしないことを確認する。
+ * @verifies SPEC-PARAM-003
+ * @par 技法
+ * 状態遷移テスト（RUN・FAULT での無効な操作）
+ * @pre 50 Hz で運転中
+ * @par 手順
+ * -# しきい値 10 A を指定する
+ * -# 20 A を 3 周期流して FAULT にし、しきい値 10 A と、加減速 100 Hz/s を指定する
+ * @par 期待値
+ * - 手順 1: PARAM_NOT_STOPPED。範囲には「STOP のときだけ」の印が付いている
+ * - 手順 2: しきい値は PARAM_NOT_STOPPED、加減速は PARAM_OK。状態は FAULT のまま、PWM は出ない
+ */
+TEST_F(AppStateTest, ProtectionIsLockedWhileRunningAndFaulted)
+{
+    app_start(&app_, 50.0f);
+    Tick(1);
+    EXPECT_TRUE(app_get_param_range(&app_, VF_PARAM_OC_THRESHOLD).stop_only);
+    EXPECT_EQ(app_set_param(&app_, VF_PARAM_OC_THRESHOLD, 10.0f), PARAM_NOT_STOPPED);
+
+    fake_.current_a = 20.0f;
+    Tick(kN);
+    ASSERT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+    const int pwm = fake_.pwm_calls;
+    EXPECT_EQ(app_set_param(&app_, VF_PARAM_OC_THRESHOLD, 10.0f), PARAM_NOT_STOPPED);
+    EXPECT_EQ(app_set_param(&app_, VF_PARAM_ACCEL_RATE, 100.0f), PARAM_OK);
+    Tick(3);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+    EXPECT_EQ(fake_.pwm_calls, pwm);
+}
+
+/**
+ * @test UT-APP-27 設定値を変え続けても、過電流のトリップは遅れない
+ * @par 目的
+ * 判定が続いた回数が変更で 0 に戻らず、判定回数を途中で下げれば早く止まることを確認する。
+ * @verifies SPEC-PARAM-003 SPEC-PROT-011
+ * @par 技法
+ * 状態遷移テスト
+ * @pre STOP（STOP でも過電流の判定は行う）
+ * @par 手順
+ * -# 20 A を 2 周期流す間、周期ごとにしきい値 15 A を指定し直す
+ * -# 判定回数を 1 回に下げ、もう 1 周期流す
+ * @par 期待値
+ * - 手順 1: STOP のまま、判定が続いた回数は 2
+ * - 手順 2: FAULT
+ */
+TEST_F(AppStateTest, ChangingParametersDoesNotDelayTrip)
+{
+    fake_.current_a = 20.0f;
+    for (int i = 0; i < 2; ++i) {
+        Tick(1);
+        EXPECT_EQ(app_set_param(&app_, VF_PARAM_OC_THRESHOLD, 15.0f), PARAM_OK);
+    }
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_STOP);
+    EXPECT_EQ(oc_filter_get_count(&app_.oc_filter), 2U);
+    EXPECT_EQ(app_set_param(&app_, VF_PARAM_OC_TRIP_COUNT, 1.0f), PARAM_OK);
+    Tick(1);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
 }
 
 }  // namespace

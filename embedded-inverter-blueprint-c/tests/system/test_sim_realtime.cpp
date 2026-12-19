@@ -1,6 +1,6 @@
 /**
  * @file test_sim_realtime.cpp
- * @brief sim_inv の実時間モードと指令のシステムテスト（ST-RT-01〜06）
+ * @brief sim_inv の実時間モードと指令のシステムテスト（ST-RT-01〜07）
  *
  * @par テスト対象
  * ビルドした sim_inv を別プロセスとして起動し、標準出力を 1 行ずつ読む（波形表示ツールと同じつなぎ方）。
@@ -313,6 +313,45 @@ TEST(SimRealtimeTest, OverloadRecoveryCommandsFile)
     EXPECT_EQ(lines[201].rfind("2.00,STOP,", 0), 0U) << lines[201];
     EXPECT_EQ(lines[211].rfind("2.10,RUN,", 0), 0U) << lines[211];
     EXPECT_EQ(lines.back().rfind("3.99,", 0), 0U) << lines.back();
+}
+
+/**
+ * @test ST-RT-07 運転中に加減速レートを変えると、加速の傾きが変わる
+ * @par 目的
+ * 設定値の変更が、止めずに次の制御周期から効くことと、返事が CSV の行の間に出ることを確認する。
+ * @verifies SPEC-PARAM-001 SPEC-PARAM-003
+ * @par 技法
+ * システムテスト（変更の前後の傾きの比較）
+ * @par 手順
+ * -# sim_inv --commands scenarios/tune-accel.txt --duration 0.5 を起動する
+ *    （0.10 s に run 50、0.20 s にしきい値 10 A、0.30 s に加減速 100 Hz/s）
+ * @par 期待値
+ * - 0.29 s の周波数は 10 Hz（50 Hz/s × 0.2 s）、0.39 s は 20 Hz（さらに 100 Hz/s × 0.1 s）
+ * - 0.20 s の行の前に "# error set oc_threshold_a"、0.30 s の行の前に "# ok set accel_rate_hz_s 100 0.30"
+ */
+TEST(SimRealtimeTest, AccelRateChangesWhileRunning)
+{
+    const auto rows =
+        RunSim(std::string("--commands \"") + SIM_SCENARIO_DIR + "/tune-accel.txt\" --duration 0.5");
+    std::string prev;
+    int checked = 0;
+    for (const auto &r : rows) {
+        if (r.text.rfind("0.20,", 0) == 0) {
+            EXPECT_EQ(prev.rfind("# error set oc_threshold_a ", 0), 0U) << prev;
+            ++checked;
+        } else if (r.text.rfind("0.29,", 0) == 0) {
+            EXPECT_EQ(Field(r.text, 2), "10.00");
+            ++checked;
+        } else if (r.text.rfind("0.30,", 0) == 0) {
+            EXPECT_EQ(prev, "# ok set accel_rate_hz_s 100 0.30");
+            ++checked;
+        } else if (r.text.rfind("0.39,", 0) == 0) {
+            EXPECT_EQ(Field(r.text, 2), "20.00");
+            ++checked;
+        }
+        prev = r.text;
+    }
+    EXPECT_EQ(checked, 4);
 }
 
 }  // namespace

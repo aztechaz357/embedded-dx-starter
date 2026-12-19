@@ -41,6 +41,13 @@ impl SimInverter {
         self.motor.resistance_ohm()
     }
 
+    /// 計算が振動も発散もしない、最大の負荷抵抗 \[Ω\]（[`SimMotor::max_resistance_ohm`] を参照）
+    ///
+    /// Trace: SPEC-PARAM-005
+    pub fn max_load_ohm(&self, dt_s: f64) -> f64 {
+        self.motor.max_resistance_ohm(dt_s)
+    }
+
     /// 模擬モータの時間を 1 ステップ進める
     ///
     /// Trace: SPEC-SIM-001

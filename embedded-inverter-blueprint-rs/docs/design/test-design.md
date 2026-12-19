@@ -43,8 +43,8 @@ flowchart TB
 <!-- usdm:test-levels:rs:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 128 | UT-APP 22、UT-AVEC 8、UT-DRV 3、UT-IO 4、UT-LIB 5、UT-MW 19、UT-OPT 10、UT-PBT 6、UT-PMSM 7、UT-SCMD 8、UT-STM 13、UT-TASK 7、UT-VEC 16 |
-| コンポーネント統合テスト | `IT-` | 14 | IT-CTRL 5、IT-HSIM 4、IT-SCMD 2、IT-STM 3 |
+| コンポーネントテスト | `UT-` | 129 | UT-APP 22、UT-AVEC 8、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MW 19、UT-OPT 10、UT-PBT 6、UT-PMSM 7、UT-SCMD 8、UT-STM 13、UT-TASK 7、UT-VEC 16 |
+| コンポーネント統合テスト | `IT-` | 16 | IT-CTRL 5、IT-HSIM 5、IT-SCMD 3、IT-STM 3 |
 | システムテスト | `ST-`・`VB-`・`RT-` | 32 | ST 11、ST-RT 6、VB 15 |
 | システム統合テスト | `SIT-` | 5 | SIT-TOOL 5 |
 | 受け入れテスト | `AT-` | 6 | AT 6 |
@@ -394,6 +394,7 @@ PWM・ゲートの端子・ADC・遮断の記録を模擬に差し替え、書�
 | UT-DRV-01 | `current_converges_to_v_over_r`<br>一定電圧を加え続けると電流は V/R に収束する | 前提: R = 20 Ω、L = 0.5 H、`apply_voltage(200.0)`（ゲート ON）<br>1. `step(0.001)` を 1000 回呼ぶ（1 s = 時定数 L/R = 25 ms の 40 倍） | ・`current_a()` が 10.0 A に一致（誤差 1e-6 未満） | SPEC-SIM-001 |
 | UT-DRV-02 | `open_gate_removes_voltage`<br>ゲート遮断後は印加電圧 0 V で電流が減衰する | 前提: R = 5 Ω、L = 0.5 H、100 V で 1 ステップ通電（電流 > 0）<br>1. `open_gate()`<br>2. `step(0.01)` を 1 回呼ぶ | ・`gate_on()` = `false`<br>・電流が遮断前より小さい | SPEC-SIM-001 |
 | UT-DRV-03 | `set_resistance_changes_load`<br>負荷抵抗を変更できる | 前提: R = 20 Ω<br>1. `set_resistance(5.0)` | ・`resistance_ohm()` = 5.0 Ω | SPEC-SIM-002 |
+| UT-DRV-04 | `limit_keeps_integration_stable`<br>使える抵抗の端では、電流が振動も発散もしない | 前提: L = 0.5 H、刻み 10 ms<br>1. 最大の抵抗を求める<br>2. 50 Ω で 200 V を 100 ステップ掛ける<br>3. 110 Ω にして 100 ステップ進める | ・手順 1: 50 Ω（誤差 1e-9 未満）<br>・手順 2: どのステップでも 4 A（V ÷ R）を超えず、最後は 4 A<br>・手順 3: 1000 A を超える（発散する） | SPEC-PARAM-005 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-DRV:end -->
@@ -531,6 +532,7 @@ HAL のトレイトを通して模擬モータ・仮想 PMSM を動かし、つ�
 |---|---|---|---|---|
 | IT-SCMD-01 | `applies_commands_to_app_and_motor`<br>指令を制御ソフトとシミュレーションに反映する | 前提: 本物の Application 層に模擬モータ（20 Ω、0.5 H）を DI でつなぐ（`sim_inv` と同じ構成）<br>1. run 50 を反映して 1 周期進める<br>2. load 1 を反映し、過電流になるまで周期を進める<br>3. reset を反映する<br>4. run 30 を反映して 20 周期進め、stop を反映してさらに 20 周期進める<br>5. quit を反映する | ・手順 1: Run<br>・手順 2: Fault（負荷抵抗が下がって電流が増えた）<br>・手順 3: Stop<br>・手順 4: stop の後、周波数が下がっている（運転指令が取り消された）<br>・手順 5: 状態は変わらない（終了は呼び出し側で行う） | SPEC-SIM-007 |
 | IT-SCMD-02 | `applies_commands_to_vector_app_and_pmsm`<br>ベクトル制御では指令を `VectorApp` と仮想 PMSM に反映し、load は無視する | 前提: 本物の Application 層（`VectorApp`）に仮想 PMSM を DI でつなぐ（`sim_inv --control vector` と同じ構成）。比べるために、V/f 制御の Application 層と模擬モータ（20 Ω）も用意する<br>1. run 20、torque 1.5 をベクトル制御に反映して 1 周期進める<br>2. load 1 をベクトル制御に、torque 3 を V/f 制御に反映する<br>3. 仮想 PMSM に大きな電圧を直接加えて電流を 15 A より大きくし、1 周期進めてから reset を反映する<br>4. run 30、続けて stop、quit を反映する | ・手順 1: Run、仮想 PMSM の負荷トルク 1.5 N·m<br>・手順 2: 仮想 PMSM の負荷トルクは 1.5 N·m のまま、模擬モータの抵抗は 20 Ω のまま<br>・手順 3: Fault の後、Stop<br>・手順 4: 運転指令が取り消され、状態は Stop のまま | SPEC-SIM-007<br>SPEC-VEC-023 |
+| IT-SCMD-03 | `rejects_load_that_diverges`<br>計算が発散する負荷抵抗は反映しない | 前提: 本物の Application 層に模擬モータ（20 Ω、0.5 H）をつなぐ<br>1. load 1000、load 50.1 を反映する<br>2. load 50 を反映する | ・手順 1: どちらも `false` で、抵抗は 20 Ω のまま<br>・手順 2: `true` で、抵抗は 50 Ω | SPEC-PARAM-005 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:IT-SCMD:end -->
@@ -777,6 +779,7 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 | REQ-TASK-02 | SPEC-TASK-003 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | `ControlTask::lock`, `ControlTask::on_timer`, `ControlTask::reset_timing`, `ControlTask::timing`, `ControlTask::with` | UT-TASK-07 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-004 割り込み禁止区間を出るときは、入る前の状態に戻す。入る前から禁止されていれば、禁止のままにする | `ControlTask::lock` | UT-TASK-06 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-005 アプリケーションを登録するまでは、割り込みが起きても何もしない | `ControlTask::install`, `ControlTask::on_timer`, `ControlTask::with` | UT-TASK-02 | ✅ |
+| REQ-PARAM-03 | SPEC-PARAM-005 模擬モータの抵抗 × 制御周期 ÷ インダクタンスが 1 を超える組み合わせは、理由を出して断る。 負荷抵抗を変える指令（SPEC-SIM-007 の load）でも同じとする | `SimInverter::max_load_ohm`, `SimMotor::max_resistance_ohm`, `Target::apply`, `apply` | IT-HSIM-05, IT-SCMD-03, UT-DRV-04 | ✅ |
 | REQ-FW-01 | SPEC-FW-001 電源を入れると、マイコンを 170 MHz で動かし、キャリア周波数 10 kHz の PWM と 0.01 s の制御周期を始め、STOP で待つ | `Interrupts::start`, `InverterParts::build`, `SysTick`, `init`, `main`, `take` | テスト | ✅ |
 | REQ-FW-01 | SPEC-FW-002 UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | `LineBuffer::push`, `Uart::start`, `handle_line`, `main`, `parse_command`, `send_row` | UT-SCMD-08, テスト | ✅ |
 | REQ-FW-01 | SPEC-FW-003 UART の指令で、制御周期の間隔・ジッタ・処理時間（SPEC-TASK-002）を出力し、計測をやり直せる | `handle_line`, `send_timing` | テスト | ✅ |
