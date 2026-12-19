@@ -52,6 +52,21 @@ static void update_interval(ControlTask *task, unsigned int now)
     task->has_last = true;
 }
 
+/**
+ * @brief 処理時間の最大を更新する
+ * @param task    制御周期の処理
+ * @param entered 処理を始めた時刻 [カウント]
+ * @trace SPEC-TASK-002
+ */
+static void update_exec(ControlTask *task, unsigned int entered)
+{
+    const unsigned int exec = task->port.now() - entered;
+
+    if (exec > task->timing.exec_max) {
+        task->timing.exec_max = exec;
+    }
+}
+
 void control_task_init(ControlTask *task, const ControlPort *port, const InverterIo *io,
                        const VfConfig *cfg, float dt_s, unsigned int period_count)
 {
@@ -66,14 +81,29 @@ void control_task_on_timer(ControlTask *task)
 {
     const unsigned int entered = task->port.now();
     const unsigned int saved = task->port.lock();
-    unsigned int exec;
 
     update_interval(task, entered);
     app_tick(&task->app, task->dt_s);
-    exec = task->port.now() - entered;
-    if (exec > task->timing.exec_max) {
-        task->timing.exec_max = exec;
-    }
+    update_exec(task, entered);
+    task->port.unlock(saved);
+}
+
+void control_task_on_protect(ControlTask *task)
+{
+    const unsigned int saved = task->port.lock();
+
+    app_protect(&task->app);
+    task->port.unlock(saved);
+}
+
+void control_task_on_control(ControlTask *task)
+{
+    const unsigned int entered = task->port.now();
+    const unsigned int saved = task->port.lock();
+
+    update_interval(task, entered);
+    app_control(&task->app, task->dt_s);
+    update_exec(task, entered);
     task->port.unlock(saved);
 }
 

@@ -1,14 +1,14 @@
 /**
  * @file test_control_task.cpp
- * @brief 制御周期の割り込み処理と共有データの保護（control_task）のコンポーネントテスト（UT-TASK-01〜07）
+ * @brief 制御周期の割り込み処理と共有データの保護（control_task）のコンポーネントテスト（UT-TASK-01〜09）
  *
  * @par テスト対象
  * control_task.h の、制御周期の実行・ジッタの計測・割り込み禁止区間。
  *
  * @par テスト構成
- * - UT-TASK-01〜06: 割り込み禁止とカウンタを Fake に差し替え、時刻をテストから決める。
+ * - UT-TASK-01〜06・08: 割り込み禁止とカウンタを Fake に差し替え、時刻をテストから決める。
  *   HAL の Fake は、呼ばれたときに割り込みが禁止されていたかを記録する
- * - UT-TASK-07: タイマ割り込み・PWM の更新割り込み・メイン処理をスレッドで、割り込み禁止をミューテックスで代用する。
+ * - UT-TASK-07・09: タイマ割り込み・PWM の更新割り込み・メイン処理をスレッドで、割り込み禁止をミューテックスで代用する。
  *   `just tsan` では ThreadSanitizer を付けて実行し、排他されていない読み書きがあれば失敗にする
  *
  * 本物の割り込みは起きない。実機での割り込みとジッタは #43 で確認する。
@@ -336,6 +336,66 @@ TEST_F(ControlTaskTest, RestoresInterruptState)
     EXPECT_EQ(g_unprotected_calls, 0);
 }
 
+/**
+ * @test UT-TASK-08 保護の判定と出力の処理を、別々の周期で呼べる
+ * @par 目的
+ * 1 ms ごとの判定と 5 ms ごとの出力に分けても、それぞれの回数と周期で動き、割り込み禁止区間を使うことを確認する。
+ * @verifies SPEC-TASK-002 SPEC-TASK-003 SPEC-PROT-011
+ * @par 技法
+ * 境界値分析（oc_trip_count = 5 に対する 4・5 回）
+ * @pre oc_trip_count = 5、出力の周期 0.005 s = 1000 カウントで初期化する
+ * @par 手順
+ * -# 50 Hz の運転指令を出し、「判定 5 回 → 出力 1 回」を 2 回行う
+ * -# 電流を 20 A にして判定を 4 回行い、0 A に戻して 1 回行う
+ * -# 電流を 20 A にして判定を 5 回行い、出力を 1 回行う
+ * @par 期待値
+ * - 手順 1: RUN、0.5 Hz、PWM の指令 2 回、計測した間隔は 1000 カウント（判定は間隔に数えない）
+ * - 手順 2: RUN のまま
+ * - 手順 3: FAULT、0 V、PWM の指令は増えない
+ * - HAL はすべて割り込みを禁止した状態で呼ばれ、戻った後は許可に戻る
+ */
+TEST_F(ControlTaskTest, ProtectAndControlRunAtTheirOwnRates)
+{
+    VfConfig cfg = kVf;
+    cfg.oc_trip_count = 5U;
+    control_task_init(&task_, &port_, &io_, &cfg, 0.005f, kPeriod);
+    const auto protect = [this](int n) {
+        for (int i = 0; i < n; ++i) {
+            control_task_on_protect(&task_);
+            EXPECT_EQ(g_mask, kUnmasked);
+        }
+    };
+
+    control_task_start(&task_, 50.0f);
+    for (unsigned int i = 0U; i < 2U; ++i) {
+        g_now = i * kPeriod;
+        protect(5);
+        control_task_on_control(&task_);
+        EXPECT_EQ(g_mask, kUnmasked);
+    }
+    ControlTiming t;
+    EXPECT_EQ(control_task_get_status(&task_).state, INV_STATE_RUN);
+    EXPECT_FLOAT_EQ(control_task_get_status(&task_).freq_hz, 0.5f);
+    EXPECT_EQ(g_pwm_calls, 2);
+    ASSERT_TRUE(control_task_get_timing(&task_, &t));
+    EXPECT_EQ(t.interval_min, kPeriod);
+    EXPECT_EQ(t.interval_max, kPeriod);
+
+    g_current_a = 20.0f;
+    protect(4);
+    g_current_a = 0.0f;
+    protect(1);
+    EXPECT_EQ(control_task_get_status(&task_).state, INV_STATE_RUN);
+
+    g_current_a = 20.0f;
+    protect(5);
+    control_task_on_control(&task_);
+    EXPECT_EQ(control_task_get_status(&task_).state, INV_STATE_FAULT);
+    EXPECT_FLOAT_EQ(control_task_get_status(&task_).voltage_v, 0.0f);
+    EXPECT_EQ(g_pwm_calls, 2);
+    EXPECT_EQ(g_unprotected_calls, 0);
+}
+
 // ---- 並行実行 ----
 
 std::mutex g_mutex; ///< 割り込み禁止の代わり
@@ -432,6 +492,75 @@ TEST(ControlTaskConcurrencyTest, NoDataRace)
     pwm.join();
     EXPECT_EQ(torn_commands, 0);
     EXPECT_EQ(torn_status, 0);
+}
+
+/** @brief 遮断したゲートが有効に戻されないかを調べる HAL の状態 */
+struct GateRecord {
+    bool gate_on;  ///< ゲートが有効か
+    bool hw_trip;  ///< ハードウェア遮断の記録
+};
+
+/**
+ * @test UT-TASK-09 出力の処理の途中で異常が起きても、遮断したゲートが有効に戻らない
+ * @par 目的
+ * 判定と出力を別々のタスクで動かしても、出力の処理の続きがゲートを入れ直さないことを確認する。
+ * @verifies SPEC-TASK-003 SPEC-PROT-004
+ * @par 技法
+ * 並行実行（ThreadSanitizer は `just tsan` で付ける）
+ * @pre 割り込み禁止はミューテックス、タスクはスレッドで代用する
+ * @par 手順
+ * -# 出力の処理と運転の指令を、別のスレッドで続けて行う
+ * -# その間に「遮断の記録を付けて判定 → 状態とゲートを読む → リセット」を 5000 回繰り返す
+ * @par 期待値
+ * - FAULT の間に読んだゲートは、いつも遮断されている
+ * - ThreadSanitizer がデータ競合を報告しない
+ */
+TEST(ControlTaskConcurrencyTest, GateStaysOffAfterTrip)
+{
+    GateRecord gate = {false, false};
+    const HalInverter hal = {
+        [](void *ctx, float, float) { static_cast<GateRecord *>(ctx)->gate_on = true; },
+        [](void *) { return 1.0f; },
+        [](void *ctx) { static_cast<GateRecord *>(ctx)->gate_on = false; },
+        [](void *ctx) { return static_cast<GateRecord *>(ctx)->hw_trip; },
+        &gate,
+    };
+    const ControlPort port = {MutexLock, MutexUnlock, SteadyNowUs};
+    ControlTask task;
+    InverterIo io;
+    inverter_io_init(&io, &hal);
+    control_task_init(&task, &port, &io, &kVf, 0.005f, kPeriod);
+
+    std::atomic<bool> done{false};
+    std::thread control([&] {
+        while (!done) {
+            control_task_start(&task, 50.0f);
+            control_task_on_control(&task);
+        }
+    });
+    const auto set_trip = [&](bool tripped) {
+        const unsigned int saved = port.lock();
+        gate.hw_trip = tripped;
+        port.unlock(saved);
+    };
+    int reenabled = 0;
+    int not_fault = 0;
+    for (int i = 0; i < 5000; ++i) {
+        set_trip(true);
+        control_task_on_protect(&task);
+        std::this_thread::yield();
+        not_fault += (control_task_get_status(&task).state == INV_STATE_FAULT) ? 0 : 1;
+        const unsigned int saved = port.lock();
+        reenabled += gate.gate_on ? 1 : 0;
+        port.unlock(saved);
+        set_trip(false);
+        control_task_reset_fault(&task);
+        std::this_thread::yield();
+    }
+    done = true;
+    control.join();
+    EXPECT_EQ(not_fault, 0);
+    EXPECT_EQ(reenabled, 0);
 }
 
 } // namespace

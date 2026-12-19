@@ -49,7 +49,7 @@ flowchart TB
 <!-- usdm:test-levels:c:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 125 | UT-APP 24、UT-AVEC 8、UT-DRV 3、UT-IO 4、UT-LIB 5、UT-MW 20、UT-OPT 10、UT-PMSM 7、UT-SCMD 7、UT-STM 14、UT-TASK 7、UT-VEC 16 |
+| コンポーネントテスト | `UT-` | 127 | UT-APP 24、UT-AVEC 8、UT-DRV 3、UT-IO 4、UT-LIB 5、UT-MW 20、UT-OPT 10、UT-PMSM 7、UT-SCMD 7、UT-STM 14、UT-TASK 9、UT-VEC 16 |
 | コンポーネント統合テスト | `IT-` | 14 | IT-CTRL 5、IT-HSIM 4、IT-SCMD 2、IT-STM 3 |
 | システムテスト | `ST-`・`VB-` | 32 | ST 11、ST-RT 6、VB 15 |
 | システム統合テスト | `SIT-` | 5 | SIT-TOOL 5 |
@@ -378,6 +378,8 @@ HAL に、呼ばれた順番と引数を記録する Fake を注入し、HAL の
 | UT-TASK-05 | `TimingCanBeReset`<br>計測をやり直せる | 1. 間隔 5000 で割り込みを起こしてから、計測をやり直す<br>2. さらに 7000 カウント後と、その 1010 カウント後に割り込みを起こす | ・手順 1: 計測結果はまだない<br>・手順 2: 間隔は最小・最大とも 1010、ジッタ 10 | SPEC-TASK-002 |
 | UT-TASK-06 | `RestoresInterruptState`<br>どの関数も割り込み禁止区間を使い、元の状態に戻す | 1. 割り込みを許可した状態と禁止した状態のそれぞれで、初期化以外の関数を 1 回ずつ呼ぶ | ・どの関数も割り込みを 1 回だけ禁止し、戻った後は呼ぶ前の状態と同じ<br>・HAL はすべて割り込みを禁止した状態で呼ばれる | SPEC-TASK-003<br>SPEC-TASK-004 |
 | UT-TASK-07 | `NoDataRace`<br>割り込みとメイン処理が同時に動いてもデータが競合しない | 前提: 割り込み禁止はミューテックス、割り込みはスレッドで代用する<br>1. 制御周期の処理を 20000 回、別のスレッドで続けて行う<br>2. その間、PWM の更新割り込みの代わりのスレッドで、HAL に渡った電圧と周波数を読む<br>3. その間、メイン処理から運転・停止・リセット・状態と計測結果の読み出し・計測のやり直しを繰り返す | ・読んだ状態と HAL の指令は、いつも 電圧 = 周波数 × 4 V/Hz（上限 200 V）を満たす<br>・ThreadSanitizer がデータ競合を報告しない | SPEC-TASK-003 |
+| UT-TASK-08 | `ProtectAndControlRunAtTheirOwnRates`<br>保護の判定と出力の処理を、別々の周期で呼べる | 前提: oc_trip_count = 5、出力の周期 0.005 s = 1000 カウントで初期化する<br>1. 50 Hz の運転指令を出し、「判定 5 回 → 出力 1 回」を 2 回行う<br>2. 電流を 20 A にして判定を 4 回行い、0 A に戻して 1 回行う<br>3. 電流を 20 A にして判定を 5 回行い、出力を 1 回行う | ・手順 1: RUN、0.5 Hz、PWM の指令 2 回、計測した間隔は 1000 カウント（判定は間隔に数えない）<br>・手順 2: RUN のまま<br>・手順 3: FAULT、0 V、PWM の指令は増えない<br>・HAL はすべて割り込みを禁止した状態で呼ばれ、戻った後は許可に戻る | SPEC-TASK-002<br>SPEC-TASK-003<br>SPEC-PROT-011 |
+| UT-TASK-09 | `GateStaysOffAfterTrip`<br>出力の処理の途中で異常が起きても、遮断したゲートが有効に戻らない | 前提: 割り込み禁止はミューテックス、タスクはスレッドで代用する<br>1. 出力の処理と運転の指令を、別のスレッドで続けて行う<br>2. その間に「遮断の記録を付けて判定 → 状態とゲートを読む → リセット」を 5000 回繰り返す | ・FAULT の間に読んだゲートは、いつも遮断されている<br>・ThreadSanitizer がデータ競合を報告しない | SPEC-TASK-003<br>SPEC-PROT-004 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-TASK:end -->
@@ -672,7 +674,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | ctest 164 件（コンポーネント 125 ＋ コンポーネント統合 14 ＋ システム 15 ＋ 受け入れ 6 ＋ 静的な検査 4）がすべて成功 | ✅ 164/164 |
+| テスト結果 | ctest 166 件（コンポーネント 127 ＋ コンポーネント統合 14 ＋ システム 15 ＋ 受け入れ 6 ＋ 静的な検査 4）がすべて成功 | ✅ 166/166 |
 | カバレッジ（library ＋ app ＋ middleware ＋ HAL の実装、gcovr） | 行・関数・分岐すべて 100%（行か分岐が届かなければ `just cov` が失敗） | ✅ 行 723/723、関数 107/107、分岐 226/226 |
 | 仮想評価ボードのテスト | 15 件がすべて成功 | ✅ 15/15 |
 | システム統合テスト | C 言語版を相手に、5 件がすべて成功 | ✅ 5/5 |
@@ -733,14 +735,14 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-PROT-01 | SPEC-PROT-001 出力電流を制御周期ごとに（状態によらず）計測する | `app_protect`, `app_tick`, `vec_app_tick` | IT-CTRL-01, UT-APP-05, UT-APP-23, UT-AVEC-04 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-002 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | `vf_is_overcurrent` | ST-04, ST-05, UT-APP-09, UT-APP-17, UT-MW-12, UT-MW-13, UT-MW-14 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流でトリップする（SPEC-PROT-011）制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `app_protect`, `app_shutdown_output`, `app_tick`, `inverter_io_shutdown`, `vec_app_shutdown_output`, `vec_app_tick`, `vec_inverter_io_shutdown` | AT-02, IT-CTRL-02, ST-05, UT-APP-08, UT-APP-09, UT-APP-10, UT-APP-23, UT-AVEC-04, UT-IO-02, UT-IO-04 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流でトリップする制御周期には PWM 出力を指令しない | `app_tick`, `vec_app_tick` | UT-APP-08, UT-APP-24 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流でトリップする制御周期には PWM 出力を指令しない | `app_tick`, `vec_app_tick` | UT-APP-08, UT-APP-24, UT-TASK-09 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `app_protect`, `app_tick`, `vec_app_tick`, `vf_reset` | AT-02, ST-05, UT-APP-08, UT-MW-08 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-009 ハードウェアがゲートを遮断したかを制御周期ごとに確かめ、STOP・RUN のどちらでも、遮断していれば 電流の計測値によらず過電流と同じ処理で FAULT へ遷移する。原因が続いている間は、異常リセットをしても FAULT に戻る | `app_protect`, `app_tick`, `inverter_io_measure`, `vec_app_tick`, `vec_inverter_io_measure` | IT-STM-02, UT-APP-18, UT-APP-19, UT-APP-22, UT-AVEC-05, UT-IO-01, UT-IO-03 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-010 計測電流が数値でない（NaN）ときは、過電流と判定する | `lib_absf`, `vf_is_overcurrent` | UT-APP-20, UT-AVEC-04, UT-LIB-01, UT-MW-15 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `app_start`, `vec_app_start` | AT-02, UT-APP-11, UT-AVEC-07 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `app_control`, `app_tick`, `vec_app_tick` | AT-02, ST-06, UT-APP-11, UT-APP-24 | ✅ |
 | REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `app_reset_fault`, `vec_app_reset_fault` | AT-02, IT-CTRL-02, UT-APP-12, UT-APP-13, UT-APP-15, UT-APP-19, UT-APP-20, UT-AVEC-07 | ✅ |
-| REQ-PROT-03 | SPEC-PROT-011 過電流の判定（SPEC-PROT-002・SPEC-PROT-010）が oc_trip_count 周期連続したときにトリップする。連続が oc_trip_count − 1 周期まではトリップせず、過電流でないときと同じく運転を続ける | `OcFilter`, `app_protect`, `app_tick`, `oc_filter_get_count`, `oc_filter_update`, `vec_app_tick` | AT-02, AT-03, IT-CTRL-02, ST-04, ST-05, UT-APP-08, UT-APP-21, UT-APP-23, UT-AVEC-04, UT-MW-16, UT-MW-17, UT-MW-18, UT-MW-20 | ✅ |
+| REQ-PROT-03 | SPEC-PROT-011 過電流の判定（SPEC-PROT-002・SPEC-PROT-010）が oc_trip_count 周期連続したときにトリップする。連続が oc_trip_count − 1 周期まではトリップせず、過電流でないときと同じく運転を続ける | `OcFilter`, `app_protect`, `app_tick`, `oc_filter_get_count`, `oc_filter_update`, `vec_app_tick` | AT-02, AT-03, IT-CTRL-02, ST-04, ST-05, UT-APP-08, UT-APP-21, UT-APP-23, UT-AVEC-04, UT-MW-16, UT-MW-17, UT-MW-18, UT-MW-20, UT-TASK-08 | ✅ |
 | REQ-PROT-03 | SPEC-PROT-012 過電流でない周期があれば、連続の数を 0 に戻す。初期化のときと、FAULT へ遷移するとき（ハードウェアの遮断によるものを含む）にも 0 に戻す | `app_init`, `app_protect`, `app_tick`, `oc_filter_reset`, `oc_filter_update`, `vec_app_init`, `vec_app_tick` | AT-03, UT-APP-21, UT-APP-22, UT-MW-18, UT-MW-19 | ✅ |
 | REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る | `HalInverter`, `HalVectorInverter`, `inverter_io_measure`, `inverter_io_output`, `inverter_io_shutdown`, `sim_inverter_as_hal`, `sim_vec_inverter_as_hal`, `vec_inverter_io_measure`, `vec_inverter_io_output`, `vec_inverter_io_shutdown` | IT-CTRL-01, IT-CTRL-05, IT-HSIM-01, IT-HSIM-03, IT-HSIM-04, UT-IO-01, UT-IO-02, UT-IO-03, UT-IO-04, テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-002 層はすぐ下の層だけを使い（app → middleware → hal → hardware）、main は app・middleware・hal だけを、 library は app・middleware・hal だけから使う。これ以外の依存は、ビルドエラーか自動テストの失敗にする | `CMakeLists.txt` | check_layer_dependencies.cmake, テスト | ✅ |
@@ -768,8 +770,8 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-HW-03 | SPEC-HW-015 外部の遮断信号（過電流検出回路やゲートドライバの異常出力、Low で遮断）が約 50 ns 以上続いたら、 ソフトウェアを介さずに全相の上下アームをオフにする | `start_timer` | UT-STM-05 | ✅ |
 | REQ-HW-03 | SPEC-HW-016 遮断信号で遮断したら、信号が戻っても自動では復帰しない。遮断の記録を Application 層に伝え、 記録が残っている間は電圧の指令を受けてもゲートを有効にしない | `hal_poll_hw_trip`, `hal_set_pwm_voltage` | IT-STM-02, UT-STM-15 | ✅ |
 | REQ-TASK-01 | SPEC-TASK-001 タイマ割り込みの処理 1 回につき、制御周期の処理を 1 回行う | `control_task_init`, `control_task_on_timer` | IT-CTRL-05, UT-TASK-01, UT-TASK-02 | ✅ |
-| REQ-TASK-01 | SPEC-TASK-002 割り込みの間隔の最小・最大、設定した周期と間隔の差（絶対値）の最大（ジッタ）、割り込みの処理時間の最大を、 32 ビットのカウンタで計測する。カウンタが一周しても正しく計測し、計測は途中でやり直せる | `clear_timing`, `control_task_get_timing`, `control_task_on_timer`, `control_task_reset_timing`, `update_interval` | UT-TASK-03, UT-TASK-04, UT-TASK-05 | ✅ |
-| REQ-TASK-02 | SPEC-TASK-003 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | `control_task_get_status`, `control_task_get_timing`, `control_task_on_timer`, `control_task_reset_fault`, `control_task_reset_timing`, `control_task_start`, `control_task_stop` | UT-TASK-02, UT-TASK-06, UT-TASK-07 | ✅ |
+| REQ-TASK-01 | SPEC-TASK-002 割り込みの間隔の最小・最大、設定した周期と間隔の差（絶対値）の最大（ジッタ）、割り込みの処理時間の最大を、 32 ビットのカウンタで計測する。カウンタが一周しても正しく計測し、計測は途中でやり直せる | `clear_timing`, `control_task_get_timing`, `control_task_on_control`, `control_task_on_timer`, `control_task_reset_timing`, `update_exec`, `update_interval` | UT-TASK-03, UT-TASK-04, UT-TASK-05, UT-TASK-08 | ✅ |
+| REQ-TASK-02 | SPEC-TASK-003 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | `control_task_get_status`, `control_task_get_timing`, `control_task_on_control`, `control_task_on_protect`, `control_task_on_timer`, `control_task_reset_fault`, `control_task_reset_timing`, `control_task_start`, `control_task_stop` | UT-TASK-02, UT-TASK-06, UT-TASK-07, UT-TASK-08, UT-TASK-09 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-004 割り込み禁止区間を出るときは、入る前の状態に戻す。入る前から禁止されていれば、禁止のままにする | `ControlPort` | UT-TASK-06 | ✅ |
 | REQ-FW-01 | SPEC-FW-001 電源を入れると、マイコンを 170 MHz で動かし、キャリア周波数 10 kHz の PWM と 0.01 s の制御周期を始め、STOP で待つ | `SysTick_Handler`, `board_init`, `board_inverter_init`, `board_start_interrupts`, `inverter_app_init`, `inverter_app_on_control_period`, `main` | テスト | ✅ |
 | REQ-FW-01 | SPEC-FW-002 UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | `inverter_app_execute`, `inverter_app_report`, `main`, `send_row` | テスト | ✅ |
