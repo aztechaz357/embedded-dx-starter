@@ -1,4 +1,4 @@
-"""システム統合テスト（SIT-TOOL-01〜12）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
+"""システム統合テスト（SIT-TOOL-01〜13）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
 
 テスト対象はツールと相手の間のインタフェース（標準入出力・CSV ファイル・UART）で、相手は本物を動かす。
 
@@ -23,12 +23,14 @@ import pytest
 from conftest import REPO_ROOT, missing_peer
 from test_recording import replay
 
-from waveform_viewer import commands
+from waveform_viewer import commands, scenario_run
 from waveform_viewer.acquisition import Acquisition, AcquisitionStats
 from waveform_viewer.buffer import SampleBuffer
 from waveform_viewer.parameters import ParameterStore
 from waveform_viewer.recording import save_csv
 from waveform_viewer.samples import Sample
+from waveform_viewer.scenario import load, parse
+from waveform_viewer.scenario_run import Outcome, ScenarioRunner
 from waveform_viewer.sources import MotorSource, ProcessSource, SerialSource
 
 
@@ -657,5 +659,58 @@ def test_disturbs_motor_with_firmware_on_board(board):
             return params.get("dc_v").value == 320.0 and params.get("offset_a").value == 0.0
 
         wait_until(acq, "リセット", is_reset, 30.0)
+    finally:
+        acq.stop()
+
+
+# SIT-TOOL-13 例のシナリオを、仮想評価ボードで実行する
+#
+# - **目的**: 図に描いたとおりに負荷と外乱が起き、合否が正しく決まることを確認する。
+# - **技法**: システム統合テスト（仮想評価ボードの UART と、仮想モータの窓口を TCP でつなぐ）、状態遷移テスト
+# - **前提**: 仮想評価ボードが実時間で動いている（どのファームウェアでもよい）
+# - **手順**:
+#   1. 外乱の例（disturbance.mmd）を実行する
+#   2. 過負荷の例（overload.mmd）の、負荷 20 N·m を 6 N·m に書き換えて実行する
+#   3. 停止したら、過負荷の例をそのまま実行する
+# - **期待値**:
+#   - 手順 1: 合格。ノイズ・センサのずれ・電圧の低下が 1 回ずつ起き、元に戻る
+#   - 手順 2: 止まらないので不合格
+#   - 手順 3: 合格。負荷を変えた時刻と段階に入った時刻の差は 0.1 s 以内
+#   - どれも、終わった後の条件は起動したときの値に戻る
+# - **Verifies**: SPEC-TOOL-030 SPEC-TOOL-031
+def test_runs_scenarios_with_firmware_on_board(board):
+    folder = Path(__file__).resolve().parents[1] / "scenarios"
+    acq = board.connect()
+    params = acq.motor.parameters
+
+    def execute(scenario) -> scenario_run.Progress:
+        """停止してから実行し、条件が元に戻ったことを確かめる."""
+        wait_until(acq, "停止", lambda s: s.state == "STOP", 30.0)
+        progress = ScenarioRunner(scenario, acq).run()
+
+        def is_restored(_: Sample) -> bool:
+            acq.motor.request_parameters()
+            time.sleep(0.1)
+            return all(p.value == params.default(p.name) for p in params.parameters)
+
+        wait_until(acq, "条件の戻り", is_restored, 30.0)
+        return progress
+
+    try:
+        progress = execute(load(folder / "disturbance.mmd"))
+        assert progress.outcome is Outcome.PASSED, progress
+        for name, value in (("noise_a", 2.0), ("offset_a", 3.0), ("dc_v", 280.0)):
+            first = [c for c in params.changes if c.name == name][:2]
+            assert first[0].after == value and first[1].after == params.default(name)
+
+        text = (folder / "overload.mmd").read_text(encoding="utf-8")
+        progress = execute(parse(text.replace("load_nm = 20", "load_nm = 6")))
+        assert progress.outcome is Outcome.FAILED and progress.steps[-2].stage == "過負荷", progress
+
+        progress = execute(load(folder / "overload.mmd"))
+        assert progress.outcome is Outcome.PASSED, progress
+        changed = next(c.time_s for c in params.changes if c.after == 20.0)
+        entered = next(s.time_s for s in progress.steps if s.stage == "過負荷")
+        assert abs(changed - entered) < 0.1
     finally:
         acq.stop()

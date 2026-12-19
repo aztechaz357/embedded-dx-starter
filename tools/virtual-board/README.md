@@ -14,14 +14,14 @@ just install   # Renode 1.17.1 を ~/.local/opt に入れる（約 70 MB。RENOD
 just test      # C 版の自動テスト 16 件（約 50 秒）。結果は build/report.html、UART の記録は build/VB-*.csv
 just test-tune # 設定値を動作中に変えられる、調整用のファームウェアの自動テスト（20 件。結果は build-tune/ と build-tune-control/）
 just test-rs-tune # Rust 版の、調整用のファームウェアの自動テスト（同じ 20 件）
-just test-integration-rs-tune # 波形表示ツールから、その設定値を変えるテスト（3 件）
+just test-integration-rs-tune # 波形表示ツールから、その設定値を変えるテスト（4 件）
 just test-rs   # Rust 版の自動テスト（同じ 16 件）。結果は build-rs/ に出る
-just test-integration      # 波形表示ツールと C 版のファームウェアをつなぐシステム統合テスト（4 件）
-just test-integration-tune # 波形表示ツールから、調整用のファームウェアの設定値と、負荷トルク・外乱を変えるテスト（3 件）
+just test-integration      # 波形表示ツールと C 版のファームウェアをつなぐシステム統合テスト（5 件）
+just test-integration-tune # 波形表示ツールから、調整用のファームウェアの設定値と、負荷トルク・外乱を変えるテストと、シナリオの実行（4 件）
 just test-integration-rs   # 同じテストを Rust 版のファームウェアで行う
 just test-asp3 # リアルタイム OS（ASP3）を使う C 版の自動テスト。同じ 16 件とタスクの 10 件（先に C 版のフォルダで just asp3。結果は build-asp3/ と build-asp3-tasks/）
 just test-asp3-tune # ASP3 を使う、調整用のファームウェアの自動テスト（24 件。先に C 版のフォルダで just asp3-tune）
-just test-integration-asp3-tune # 波形表示ツールから、その設定値と負荷トルク・外乱を変えるテストと、1 ms ごとの記録を受け取るテスト（4 件）
+just test-integration-asp3-tune # 波形表示ツールから、その設定値と負荷トルク・外乱を変えるテストと、1 ms ごとの記録を受け取るテストと、シナリオの実行（5 件）
 just run       # C 版を実時間で動かす（Rust 版は just run-rs）
 ```
 
