@@ -37,14 +37,12 @@ void inverter_app_on_pwm_update(void)
     board_irq_unlock(saved);
 }
 
-/** @brief 制御周期 1 回分の処理 @trace SPEC-FW-001 */
 void inverter_app_on_control_period(void)
 {
     control_task_on_timer(&g_task);
     g_tick_count++;
 }
 
-/** @brief CPU の異常。PWM の出力を止めてから停止する @trace SPEC-FW-004 */
 void inverter_app_on_cpu_fault(void)
 {
     board_force_pwm_off();
@@ -122,10 +120,6 @@ static void show_state(uint32_t tick, InvState state)
                   ((state == INV_STATE_FAULT) && (((tick / FAULT_BLINK_N) % 2U) == 0U)));
 }
 
-/**
- * @brief 組み立てて、CSV の見出しを送る
- * @trace SPEC-FW-001 SPEC-FW-004
- */
 void inverter_app_init(void)
 {
     static const Stm32InverterConfig inverter_cfg = {
@@ -164,10 +158,6 @@ void inverter_app_init(void)
     board_uart_write("time_s,state,freq_hz,voltage_v,current_a\n");
 }
 
-/**
- * @brief 新しい制御周期が終わっていれば、記録を送る
- * @trace SPEC-FW-002
- */
 void inverter_app_report(void)
 {
     static uint32_t sent;                        /* 最後に送った周期の回数 */
@@ -183,10 +173,6 @@ void inverter_app_report(void)
     }
 }
 
-/**
- * @brief UART で受け取った 1 行を指令として実行する
- * @trace SPEC-FW-002 SPEC-FW-003
- */
 void inverter_app_execute(const char *line, InverterReply *reply)
 {
     SimCommand cmd;

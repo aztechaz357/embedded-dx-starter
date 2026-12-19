@@ -33,25 +33,29 @@ typedef struct InverterReply {
     char reason[INVERTER_REASON_LEN]; /**< 理由（INVERTER_REPLY_ERROR のときだけ使う） */
 } InverterReply;
 
-/** @brief 組み立てて CSV の見出しを送る（実機インバータの初期化に失敗したら、ゲートを遮断したまま戻らない） */
+/**
+ * @brief 組み立てて CSV の見出しを送る（実機インバータの初期化に失敗したら、ゲートを遮断したまま戻らない）
+ * @trace SPEC-FW-001 SPEC-FW-004
+ */
 void inverter_app_init(void);
 
 /** @brief PWM の更新割り込みの処理 */
 void inverter_app_on_pwm_update(void);
 
-/** @brief 制御周期 1 回分の処理 */
+/** @brief 制御周期 1 回分の処理 @trace SPEC-FW-001 */
 void inverter_app_on_control_period(void);
 
-/** @brief CPU の異常のときの処理（PWM の出力を止める。戻らない） */
+/** @brief CPU の異常のときの処理（PWM の出力を止める。戻らない） @trace SPEC-FW-004 */
 void inverter_app_on_cpu_fault(void);
 
-/** @brief 新しい制御周期が終わっていれば、CSV を 1 行送り、状態を LED に出す */
+/** @brief 新しい制御周期が終わっていれば、CSV を 1 行送り、状態を LED に出す @trace SPEC-FW-002 */
 void inverter_app_report(void);
 
 /**
  * @brief UART で受け取った 1 行を指令として実行する
  * @param line       1 行
  * @param[out] reply 返事（inverter_app_send_reply で送る）
+ * @trace SPEC-FW-002 SPEC-FW-003
  */
 void inverter_app_execute(const char *line, InverterReply *reply);
 
