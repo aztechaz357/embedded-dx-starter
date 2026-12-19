@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "sim_options.h"
+#include "sim_limits.h"
 
 #define SIM_CMD_TOKENS 3 /**< 1 行から読む語の数の上限（2 を超えたら形式違い） */
 

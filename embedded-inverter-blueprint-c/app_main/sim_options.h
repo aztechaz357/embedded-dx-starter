@@ -17,18 +17,16 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "sim_limits.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define SIM_DT_S               0.01 /**< 制御周期 [s] */
 #define SIM_DEFAULT_DURATION_S 2.5 /**< 既定の実行時間 [s]（標準シナリオの長さ） */
 #define SIM_UNLIMITED_STEPS    (-1L) /**< sim_options_last_step: 終わりなし */
 #define SIM_VEC_SUBSTEPS       100 /**< ベクトル制御で CSV の 1 行（10 ms）あたりに計算する回数 */
 #define SIM_VEC_DT_S           (SIM_DT_S / SIM_VEC_SUBSTEPS) /**< ベクトル制御の制御周期 [s]（100 µs） */
-
-/** @brief 計算で決まる範囲の端に足す余裕（端の値が、丸めの誤差で範囲の外にならないようにする） */
-#define SIM_PARAM_TOLERANCE 1.00001
 
 /** @brief 制御方式 */
 typedef enum {
