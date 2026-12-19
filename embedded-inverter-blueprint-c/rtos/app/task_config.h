@@ -1,6 +1,6 @@
 /**
  * @file task_config.h
- * @brief タスクと割り込みの優先度・周期・スタックの大きさ（periodic_tasks.cfg と periodic_tasks.c が読む）
+ * @brief タスクと割り込みの優先度・周期・スタックの大きさ（periodic_tasks.cfg だけが読む）
  */
 #ifndef TASK_CONFIG_H
 #define TASK_CONFIG_H

@@ -14,9 +14,6 @@
 #include "board.h"
 #include "inverter_app.h"
 #include "kernel_cfg.h"
-#ifdef INVERTER_CAPTURE
-#include "task_config.h"
-#endif
 
 #define OUTPUT_HZ          200U /**< 出力の処理の周波数 [Hz]（5 ms のタスク） */
 #define PROTECT_TRIP_COUNT 5U /**< 過電流でトリップするのに要る連続の回数（1 ms ごとの判定） */
@@ -136,13 +133,13 @@ static void work_1ms(void)
     inverter_app_on_protect();
 #ifdef INVERTER_CAPTURE
     {
+        const SYSTIM first_us = 1000000U / INVERTER_RECORD_HZ; /* 10 ms ごとの記録の、最初の時刻 */
         SYSTIM now = 0U;
 
-        /* 時刻は ASP3 から読むので、起動できなかった回があってもずれない。10 ms ごとの記録は、起動から 10 ms 後を 0 とする */
+        /* 時刻は ASP3 から読むので、起動できなかった回があってもずれない。最初の記録の時刻を 0 とする */
         (void)get_tim(&now);
-        if (now >= PERIOD_10MS_US) {
-            inverter_app_on_capture(
-                (uint32_t)((now - PERIOD_10MS_US) / 1000U)); /* us を ms にする */
+        if (now >= first_us) {
+            inverter_app_on_capture((uint32_t)((now - first_us) / 1000U)); /* us を ms にする */
         }
     }
 #endif
