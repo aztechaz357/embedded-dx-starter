@@ -153,7 +153,7 @@ impl<H: HalVectorInverter> VecInverterPort for VecInverterIo<H> {
 
 #[cfg(test)]
 mod tests {
-    //! 入出力の単体テスト（UT-IO-01〜04。C 版の `test_inverter_io.cpp` と同じケース）
+    //! 入出力のコンポーネントテスト（UT-IO-01〜04。C 版の `test_inverter_io.cpp` と同じケース）
     //!
     //! HAL に、呼ばれた順番と引数を記録する Fake を注入する。
 

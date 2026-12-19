@@ -1,4 +1,4 @@
-"""取得元（sources）の単体テスト（UT-SRC-01〜08）とシミュレータとの結合テスト（ST-TOOL-01）."""
+"""取得元（sources）のコンポーネントテスト（UT-SRC-01〜08）."""
 
 from __future__ import annotations
 
@@ -233,26 +233,3 @@ def test_udp_source_stops_without_traffic():
     src.stop()
     t.join(1.0)
     assert not t.is_alive()
-
-
-# ST-TOOL-01 ビルド済みの sim_inv を実時間モードで起動して読む
-#
-# - **目的**: 実際のシミュレータ（C 版または Rust 版）と、標準出力でつながることを確認する。
-# - **技法**: 結合テスト（sim_inv がビルドされていなければ飛ばす）
-# - **手順**:
-#   1. sim_inv --realtime --duration 0.2 を ProcessSource で起動し、lines() を最後まで回す
-# - **期待値**:
-#   - ヘッダ 1 行 ＋ 21 行（0.00〜0.20 s）
-#   - 最後の行は "0.20," で始まる
-#   - 読み終えるまでに 0.15 s 以上かかる（実時間で届いている）
-# - **Verifies**: SPEC-TOOL-006
-def test_reads_built_sim_inv_in_realtime(sim_inv):
-    src = ProcessSource([str(sim_inv), "--realtime", "--duration", "0.2"])
-    t0 = time.monotonic()
-    src.start()
-    lines = list(src.lines())
-    elapsed = time.monotonic() - t0
-    src.stop()
-    assert len(lines) == 22
-    assert lines[-1].startswith("0.20,")
-    assert elapsed >= 0.15

@@ -1,6 +1,6 @@
 /**
  * @file test_sim_scenario.cpp
- * @brief 標準シナリオのシミュレーションテスト（ST-01〜06）：sim_inv の CSV を期待値 CSV と比べる
+ * @brief 標準シナリオのシステムテスト（ST-01〜06）：sim_inv の CSV を期待値 CSV と比べる
  *
  * @par テスト対象
  * ビルドした sim_inv（4 層の結合 ＋ 模擬モータ）をオプションなしで起動したときの標準出力。

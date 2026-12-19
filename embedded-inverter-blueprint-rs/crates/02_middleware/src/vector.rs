@@ -283,7 +283,7 @@ impl VectorController {
 
 #[cfg(test)]
 mod tests {
-    //! ベクトル制御の単体テスト（UT-VEC-01〜16。C 版の `test_middleware_vec.cpp` と同じケース）
+    //! ベクトル制御のコンポーネントテスト（UT-VEC-01〜16。C 版の `test_middleware_vec.cpp` と同じケース）
     //!
     //! - 期待値は `std` の倍精度の関数（`f64::sin` など）で計算する
     //! - 座標変換の比較に許す誤差は [`TOL`]（単精度の計算と正弦・余弦の誤差を含めた幅）

@@ -1,6 +1,6 @@
 /**
  * @file test_sim_options.cpp
- * @brief sim_inv の起動オプション解析（sim_options）の単体テスト（UT-OPT-01〜09）
+ * @brief sim_inv の起動オプション解析（sim_options）のコンポーネントテスト（UT-OPT-01〜09）
  *
  * @par テスト対象
  * app_main/sim_options.h の sim_parse_options と sim_options_last_step。

@@ -1,4 +1,4 @@
-//! ベクトル制御のシミュレーションテスト（ST-07〜09、C 言語版 `tests/test_sim_vector.cpp` と同じケース）
+//! ベクトル制御のシステムテスト（ST-07〜09、C 言語版 `tests/system/test_sim_vector.cpp` と同じケース）
 //!
 //! `sim_inv --control vector` を起動し、標準出力の CSV をモータの式から求めた値（定常状態の速度・電流）と、
 //! 状態遷移・保護の振る舞いで確かめる。C 言語版と CSV がバイト単位で一致することは `just parity` で確かめる。

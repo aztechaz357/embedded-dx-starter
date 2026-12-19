@@ -203,7 +203,7 @@ fn parse_control(name: &str) -> Result<Control, String> {
 
 #[cfg(test)]
 mod tests {
-    //! `sim_inv` の起動オプション解析の単体テスト（UT-OPT-01〜10、C 言語版 `tests/test_sim_options.cpp` と同じケース）
+    //! `sim_inv` の起動オプション解析のコンポーネントテスト（UT-OPT-01〜10、C 言語版 `tests/component/test_sim_options.cpp` と同じケース）
 
     use super::*;
 

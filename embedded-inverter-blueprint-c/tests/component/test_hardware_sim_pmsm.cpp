@@ -1,6 +1,6 @@
 /**
  * @file test_hardware_sim_pmsm.cpp
- * @brief Hardware 層（仮想 PMSM）の単体テスト（UT-PMSM-01〜07）
+ * @brief Hardware 層（仮想 PMSM）のコンポーネントテスト（UT-PMSM-01〜07）
  *
  * @par テスト対象
  * sim_pmsm.h の仮想 PMSM（dq 軸の電圧方程式と運動方程式）。HAL の実装は test_hal_sim.cpp で確かめる。

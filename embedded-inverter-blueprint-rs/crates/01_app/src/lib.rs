@@ -284,7 +284,7 @@ impl<P: InverterPort> InverterApp<P> {
 
 #[cfg(test)]
 mod tests {
-    //! Application 層の単体テスト（UT-APP-01〜22）
+    //! Application 層のコンポーネントテスト（UT-APP-01〜22）
     //!
     //! - テスト構成: HAL の実装の代わりに [`FakeHal`] を注入し、HAL の呼び出し回数と最後の引数まで検証する
     //! - 共通の前提: 標準パラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s、開始時は `Stop`・電流 0 A、

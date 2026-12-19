@@ -2,7 +2,7 @@
 #
 # レイヤードアーキテクチャ。依存方向は各クレートの [dependencies] だけで決まり、
 # 宣言していないクレートは `use` できない（コンパイルエラー）= 依存ルールの機械的な強制。
-# [dependencies] 自体が図から外れていないかは crates/app_main/tests/architecture.rs で検査する。
+# [dependencies] 自体が図から外れていないかは crates/app_main/tests/static_architecture.rs で検査する。
 #
 #   main（app_main・firmware）──▶ 01_app ──▶ 02_middleware ──▶ 03_hal
 #   main ──▶ 02_middleware・03_hal_*

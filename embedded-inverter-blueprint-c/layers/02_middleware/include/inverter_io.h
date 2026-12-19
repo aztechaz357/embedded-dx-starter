@@ -8,7 +8,7 @@
  * HAL の構造体は前方宣言だけにする。hal_inverter.h を読み込まないので、Application 層から HAL の関数を
  * 呼ぶとコンパイルエラーになる。
  *
- * 単体テストは tests/test_inverter_io.cpp を参照。
+ * コンポーネントテストは tests/component/test_inverter_io.cpp を参照。
  */
 #ifndef INVERTER_IO_H
 #define INVERTER_IO_H

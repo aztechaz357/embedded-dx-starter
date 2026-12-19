@@ -194,8 +194,8 @@ impl Default for LineBuffer {
 
 #[cfg(test)]
 mod tests {
-    //! 指令の解析（UT-SCMD-01〜03・09、C 言語版 `tests/test_sim_command.cpp` と同じケース）と、
-    //! 行の組み立て（UT-SCMD-08）の単体テスト
+    //! 指令の解析（UT-SCMD-01〜03・09、C 言語版 `tests/component/test_sim_command.cpp` と同じケース）と、
+    //! 行の組み立て（UT-SCMD-08）のコンポーネントテスト
 
     use super::*;
 

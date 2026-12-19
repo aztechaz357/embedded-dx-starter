@@ -1,6 +1,6 @@
 /**
  * @file test_sim_vector.cpp
- * @brief ベクトル制御のシミュレーションテスト（ST-07〜09）：sim_inv --control vector の CSV を確かめる
+ * @brief ベクトル制御のシステムテスト（ST-07〜09）：sim_inv --control vector の CSV を確かめる
  *
  * @par テスト対象
  * ビルドした sim_inv（4 層の結合 ＋ 仮想 PMSM）を --control vector で起動したときの標準出力。

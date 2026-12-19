@@ -1,6 +1,6 @@
 /**
  * @file test_app_vec.cpp
- * @brief Application 層（app_vec）の単体テスト（UT-AVEC-01〜08）
+ * @brief Application 層（app_vec）のコンポーネントテスト（UT-AVEC-01〜08）
  *
  * @par テスト対象
  * app_vec.h のベクトル制御のインバータ（状態遷移・保護・制御周期処理 vec_app_tick）。

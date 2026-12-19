@@ -230,86 +230,62 @@ if(BUILD_TESTING)
     FetchContent_MakeAvailable(googletest)
     include(GoogleTest)
 
-    # 共通ライブラリのテストは library だけをリンク（どの層にも依存しないことも保証）
-    add_executable(test_library_math tests/test_library_math.cpp)
-    target_link_libraries(test_library_math PRIVATE layer_library GTest::gtest_main)
-    gtest_discover_tests(test_library_math DISCOVERY_MODE PRE_TEST)
+    # テストレベル（JSTQB FL シラバス V4.0 の 2.2.1 節）ごとにフォルダと ctest のラベルを分ける
+    #   component / integration / system / acceptance。システム統合テストは tools/waveform-viewer にある
+    #   1 つのレベルだけ動かす例: ctest --test-dir build -L component
+    # 使い方: add_level_test(<レベル> <名前> LIBS <リンクする層>... [DEFS <定義>...] [PROPS <ctest の属性>...])
+    function(add_level_test level name)
+        cmake_parse_arguments(ARG "" "" "LIBS;DEFS;PROPS" ${ARGN})
+        add_executable(${name} tests/${level}/${name}.cpp)
+        target_include_directories(${name} PRIVATE tests/support)
+        target_link_libraries(${name} PRIVATE ${ARG_LIBS} GTest::gtest_main)
+        target_compile_definitions(${name} PRIVATE ${ARG_DEFS})
+        gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST PROPERTIES LABELS ${level} ${ARG_PROPS})
+    endfunction()
 
-    # Middleware 層のテストは middleware だけをリンク（他層が見えないことも保証）
-    add_executable(test_middleware_vf tests/test_middleware_vf.cpp)
-    target_link_libraries(test_middleware_vf PRIVATE layer_middleware GTest::gtest_main)
-    gtest_discover_tests(test_middleware_vf DISCOVERY_MODE PRE_TEST)
-    add_executable(test_middleware_vec tests/test_middleware_vec.cpp)
-    target_link_libraries(test_middleware_vec PRIVATE layer_middleware GTest::gtest_main)
-    gtest_discover_tests(test_middleware_vec DISCOVERY_MODE PRE_TEST)
+    # ---- コンポーネントテスト ----
+    # テスト対象の層だけをリンクする（ほかの層が見えないことも保証）。HAL を使う部品には Fake HAL を注入する
+    add_level_test(component test_library_math LIBS layer_library)
+    add_level_test(component test_middleware_vf LIBS layer_middleware)
+    add_level_test(component test_middleware_vec LIBS layer_middleware)
+    add_level_test(component test_inverter_io LIBS layer_middleware layer_hal)
+    add_level_test(component test_hardware_sim_motor LIBS layer_hardware_sim)
+    add_level_test(component test_hardware_sim_pmsm LIBS layer_hardware_sim)
+    add_level_test(component test_app_state LIBS layer_app layer_hal)
+    add_level_test(component test_app_vec LIBS layer_app layer_hal)
+    # 割り込みをスレッドで代用するテストを含む（just tsan でも使う）
+    add_level_test(component test_control_task LIBS layer_app layer_hal)
+    add_level_test(component test_sim_options LIBS sim_options)
+    add_level_test(component test_sim_command LIBS sim_options)
+    # 実機の HAL。レジスタはメモリ上の構造体に差し替える
+    add_level_test(component test_stm32_inverter LIBS layer_hal_stm32)
 
-    # Middleware 層の入出力（HAL を呼ぶ部品）のテストは Fake HAL を注入
-    add_executable(test_inverter_io tests/test_inverter_io.cpp)
-    target_link_libraries(test_inverter_io PRIVATE layer_middleware layer_hal GTest::gtest_main)
-    gtest_discover_tests(test_inverter_io DISCOVERY_MODE PRE_TEST)
+    # ---- コンポーネント統合テスト ----
+    # 製品のコンポーネントを下の層から順につなぎ、その間のインタフェースを確かめる
+    add_level_test(integration test_hal_sim LIBS layer_hal_sim)
+    add_level_test(integration test_control_sim LIBS layer_app layer_hal_sim)
+    add_level_test(integration test_sim_command_apply LIBS sim_options)
+    add_level_test(integration test_app_stm32 LIBS layer_app layer_hal_stm32)
 
-    # Hardware 層（仮想 PMSM）のテストは hardware だけをリンク
-    add_executable(test_hardware_sim_pmsm tests/test_hardware_sim_pmsm.cpp)
-    target_link_libraries(test_hardware_sim_pmsm PRIVATE layer_hardware_sim GTest::gtest_main)
-    gtest_discover_tests(test_hardware_sim_pmsm DISCOVERY_MODE PRE_TEST)
+    # ---- システムテスト・受け入れテスト ----
+    # ビルドした sim_inv を別プロセスとして動かす
+    set(SIM_TEST_DEFS SIM_INV_PATH="$<TARGET_FILE:sim_inv>"
+        SIM_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios"
+        SIM_EXPECTED_CSV="${CMAKE_CURRENT_SOURCE_DIR}/../spec/expected/standard-scenario.csv"
+        SPEC_ACCEPTANCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../spec/acceptance")
+    # 標準シナリオ（Rust 版と共通の期待値 CSV と比べる）
+    add_level_test(system test_sim_scenario DEFS ${SIM_TEST_DEFS})
+    # ベクトル制御（モータの式と比べる）
+    add_level_test(system test_sim_vector DEFS ${SIM_TEST_DEFS})
+    # 実時間モードと指令
+    add_level_test(system test_sim_realtime DEFS ${SIM_TEST_DEFS} PROPS RUN_SERIAL TRUE)
+    # 利用者の要求（操作の手順は Rust 版と共通の spec/acceptance/）
+    add_level_test(acceptance test_acceptance DEFS ${SIM_TEST_DEFS})
+    foreach(name test_sim_scenario test_sim_vector test_sim_realtime test_acceptance)
+        add_dependencies(${name} sim_inv)
+    endforeach()
 
-    # HAL 層の模擬インバータのテスト
-    add_executable(test_hal_sim tests/test_hal_sim.cpp)
-    target_link_libraries(test_hal_sim PRIVATE layer_hal_sim GTest::gtest_main)
-    gtest_discover_tests(test_hal_sim DISCOVERY_MODE PRE_TEST)
-
-    # Application 層のテストは Fake HAL を注入（HAL の実装はリンクしない）
-    add_executable(test_app_state tests/test_app_state.cpp)
-    target_link_libraries(test_app_state PRIVATE layer_app layer_hal GTest::gtest_main)
-    gtest_discover_tests(test_app_state DISCOVERY_MODE PRE_TEST)
-    add_executable(test_app_vec tests/test_app_vec.cpp)
-    target_link_libraries(test_app_vec PRIVATE layer_app layer_hal GTest::gtest_main)
-    gtest_discover_tests(test_app_vec DISCOVERY_MODE PRE_TEST)
-
-    # 制御周期の割り込み処理と共有データの保護（割り込みをスレッドで代用するテストを含む）
-    add_executable(test_control_task tests/test_control_task.cpp)
-    target_link_libraries(test_control_task PRIVATE layer_app layer_hal GTest::gtest_main)
-    gtest_discover_tests(test_control_task DISCOVERY_MODE PRE_TEST)
-
-    # sim_inv の起動オプションの単体テスト
-    add_executable(test_sim_options tests/test_sim_options.cpp)
-    target_link_libraries(test_sim_options PRIVATE sim_options GTest::gtest_main)
-    gtest_discover_tests(test_sim_options DISCOVERY_MODE PRE_TEST)
-
-    # sim_inv への指令（解析・反映・指令ファイル）の単体テスト
-    add_executable(test_sim_command tests/test_sim_command.cpp)
-    target_link_libraries(test_sim_command PRIVATE sim_options GTest::gtest_main)
-    gtest_discover_tests(test_sim_command DISCOVERY_MODE PRE_TEST)
-
-    # 標準シナリオのシミュレーションテスト（sim_inv の CSV を、Rust 版と共通の期待値 CSV と比べる）
-    add_executable(test_sim_scenario tests/test_sim_scenario.cpp)
-    target_link_libraries(test_sim_scenario PRIVATE GTest::gtest_main)
-    target_compile_definitions(test_sim_scenario PRIVATE SIM_INV_PATH="$<TARGET_FILE:sim_inv>"
-                               SIM_EXPECTED_CSV="${CMAKE_CURRENT_SOURCE_DIR}/../spec/expected/standard-scenario.csv")
-    add_dependencies(test_sim_scenario sim_inv)
-    gtest_discover_tests(test_sim_scenario DISCOVERY_MODE PRE_TEST)
-
-    # ベクトル制御のシミュレーションテスト：sim_inv --control vector の CSV をモータの式と比べる
-    add_executable(test_sim_vector tests/test_sim_vector.cpp)
-    target_link_libraries(test_sim_vector PRIVATE GTest::gtest_main)
-    target_compile_definitions(test_sim_vector PRIVATE SIM_INV_PATH="$<TARGET_FILE:sim_inv>"
-                               SIM_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
-    add_dependencies(test_sim_vector sim_inv)
-    gtest_discover_tests(test_sim_vector DISCOVERY_MODE PRE_TEST)
-
-    # 実時間モードと指令のシステムテスト（ビルドした sim_inv を別プロセスで起動する）
-    add_executable(test_sim_realtime tests/test_sim_realtime.cpp)
-    target_link_libraries(test_sim_realtime PRIVATE GTest::gtest_main)
-    target_compile_definitions(test_sim_realtime PRIVATE SIM_INV_PATH="$<TARGET_FILE:sim_inv>"
-                               SIM_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
-    add_dependencies(test_sim_realtime sim_inv)
-    gtest_discover_tests(test_sim_realtime DISCOVERY_MODE PRE_TEST PROPERTIES RUN_SERIAL TRUE)
-
-    # HAL 層の実機の実装（STM32）の単体テスト（レジスタはメモリ上の構造体に差し替える）
-    add_executable(test_stm32_inverter tests/test_stm32_inverter.cpp)
-    target_link_libraries(test_stm32_inverter PRIVATE layer_app layer_hal_stm32 GTest::gtest_main)
-    gtest_discover_tests(test_stm32_inverter DISCOVERY_MODE PRE_TEST)
-
+    # ---- 静的な検査（ソフトウェアを動かさないので、テストレベルとは分ける） ----
     # アーキテクチャ検査：library と 01_app〜03_hal のインタフェースが stdbool.h 以外の標準ヘッダを使っていないこと
     add_test(NAME arch.no_stdlib_in_upper_layers
         COMMAND ${CMAKE_COMMAND}
@@ -321,7 +297,7 @@ if(BUILD_TESTING)
         COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_layer_dependencies.cmake)
 
-    # アーキテクチャ検査：Application 層から HAL を使うコードは、コンパイルエラーになること（AT-02）
+    # アーキテクチャ検査：Application 層から HAL を使うコードは、コンパイルエラーになること（SA-02）
     # ほかの理由の失敗と取り違えないよう、エラーの文も確かめる（英語の文にするため LC_ALL=C）
     foreach(case "app_uses_hal:hal_inverter\\.h" "app_calls_hal:incomplete|undefined type")
         string(REGEX MATCH "^[^:]+" name "${case}")
@@ -334,4 +310,6 @@ if(BUILD_TESTING)
         set_tests_properties(arch.${name}_is_rejected PROPERTIES
             PASS_REGULAR_EXPRESSION "${expected}" RESOURCE_LOCK arch_build)
     endforeach()
+    set_tests_properties(arch.no_stdlib_in_upper_layers arch.layer_dependencies arch.app_uses_hal_is_rejected
+        arch.app_calls_hal_is_rejected PROPERTIES LABELS static)
 endif()

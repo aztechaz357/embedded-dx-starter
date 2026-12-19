@@ -37,9 +37,26 @@ build:
 run:
     cargo run -q --bin sim_inv
 
-# 単体テスト
+# 全レベルのテストと、クレートの依存の検査
 test:
     cargo test --workspace
+
+# コンポーネントテスト（UT）だけを実行
+test-component:
+    cargo test --workspace --lib --bins --test 'component_*' -- --skip integration_tests
+
+# コンポーネント統合テスト（IT）だけを実行（app_main はバイナリクレートなので、src/ の中の integration_tests も動かす）
+test-integration:
+    cargo test --workspace --test 'integration_*'
+    cargo test --workspace --bins integration_tests
+
+# システムテスト（ST。sim_inv 全体）だけを実行。ファームウェア全体のテスト（VB）は tools/virtual-board の just test-rs
+test-system:
+    cargo test --workspace --test 'system_*'
+
+# 受け入れテスト（AT）だけを実行
+test-acceptance:
+    cargo test --workspace --test acceptance
 
 # cargo-llvm-cov で App・Middleware・Library・HAL の実装のカバレッジ（行が 100% でなければ失敗）→ target/llvm-cov/html, target/lcov.info
 cov:

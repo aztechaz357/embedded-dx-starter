@@ -1,11 +1,11 @@
-//! Middleware 層の性質ベーステスト（UT-PBT-01〜06）
+//! Middleware 層のコンポーネントテスト（性質ベース、UT-PBT-01〜06）
 //!
-//! 決まった値を確かめる単体テスト（UT-MW-01〜14）に加えて、どんな入力でも成り立つべき性質を、
+//! 決まった値を確かめるテスト（UT-MW-01〜19）に加えて、どんな入力でも成り立つべき性質を、
 //! `proptest` が作るランダムな入力で確かめる（1 つの性質につき 256 通り、実行のたびに違う値）。
 //!
 //! - パラメータの範囲は [`config`]、ランプの入力の範囲は [`targets`] と [`PERIOD_S`] に書く
 //! - 失敗すると、同じ失敗を起こすできるだけ単純な入力まで縮めて表示し、その種を
-//!   `properties.proptest-regressions` に保存する。このファイルをコミットすると、次回から必ず試される
+//!   `component_properties.proptest-regressions` に保存する。このファイルをコミットすると、次回から必ず試される
 
 use inv_middleware::{calc_voltage, is_overcurrent, ControlConfig, ControlVf};
 use proptest::num::f64::{INFINITE, NEGATIVE, NORMAL, POSITIVE, SUBNORMAL, ZERO};

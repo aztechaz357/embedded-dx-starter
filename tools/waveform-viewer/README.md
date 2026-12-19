@@ -137,7 +137,24 @@ uv run ruff check .        # 静的検査
 uv run ruff format .       # 整形（CI は --check で検査）
 ```
 
-- `sim_inv` がビルド済みなら（C 版の `just build`、または Rust 版の `cargo build`）、実物のシミュレータとの結合テスト（ST-TOOL-01〜03）も動きます。なければ飛ばします。
+- テストは、C 版・Rust 版と同じテストレベル（JSTQB）に分けています。
+
+<!-- usdm:test-levels:tool:start -->
+| テストレベル | ID | 件数 | 内訳 |
+|---|---|---|---|
+| コンポーネントテスト | `UT-` | 56 | UT-ACQ 3、UT-BUF 5、UT-CLI 1、UT-DSP 11、UT-GUI 7、UT-PNL 3、UT-REC 5、UT-SMP 7、UT-SND 3、UT-SRC 8、UT-TCMD 3 |
+| コンポーネント統合テスト | `IT-` | 4 | IT-ACQ 2、IT-GUI 2 |
+| システムテスト | `ST-`・`VB-` | 3 | ST-CLI 3 |
+| システム統合テスト | `SIT-` | 5 | SIT-TOOL 5 |
+| 受け入れテスト | `AT-` | 1 | AT-TOOL 1 |
+| 静的な検査（テストレベルではない） | `SA-` | 0 | — |
+
+この表はテストコードの ID から `spec/tools/trace.py` が数えている。どのレベルにも属さない ID や、置き場所とレベルが違うテストがあると、生成と CI が失敗する。
+<!-- usdm:test-levels:tool:end -->
+
+- システム統合テスト（`tests/test_system_integration.py`）と受け入れテスト（`tests/test_acceptance.py`）は、本物の相手につなぎます。`sim_inv` は C 版（`just build`）と Rust 版（`cargo build`）のビルド済みのものを使い、なければ飛ばします。
+- ファームウェアとつなぐテスト（SIT-TOOL-04・05）は、[tools/virtual-board](../virtual-board/README.md) の `just test-integration`・`just test-integration-rs` で動かします。
+- 環境変数 `SIT_REQUIRED`（例: `c,rs,board`）を設定すると、相手がないときに飛ばさずに失敗します（CI で使います）。
 - 画面のテストは、画面を出さない Qt（`QT_QPA_PLATFORM=offscreen`）で動きます。
 - カバレッジの対象と下限は `pyproject.toml` の `[tool.coverage]` にあります。画面（`gui.py`）は対象外で、スモークテストで確かめます。
 
@@ -149,7 +166,7 @@ uv run ruff format .       # 整形（CI は --check で検査）
 |---|---|
 | `uv sync --frozen` | `uv.lock` のとおりに依存を入れる（ロックが古ければ失敗） |
 | `ruff format --check` / `ruff check` | 整形と静的検査 |
-| `pytest --cov` | テストとカバレッジ（GUI 以外 80 % 以上）。Linux では C 版の `sim_inv` をビルドして結合テストも動かす |
+| `pytest --cov` | テストとカバレッジ（GUI 以外 80 % 以上）。Linux では C 版と Rust 版の `sim_inv` をビルドして、システム統合テストと受け入れテストも動かす |
 | `waveform-viewer --help` ほか | `uv run` で起動できること（記録の再生、Linux では実物の `sim_inv` を `--headless` で 1 s 受信） |
 | `uv build` | 配布物（wheel・sdist）を作れること |
 

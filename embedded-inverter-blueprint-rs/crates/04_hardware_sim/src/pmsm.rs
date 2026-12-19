@@ -205,7 +205,7 @@ impl SimPmsm {
 
 #[cfg(test)]
 mod tests {
-    //! 仮想 PMSM の単体テスト（UT-PMSM-01〜07。C 版の `test_hardware_sim_pmsm.cpp` と同じケース）
+    //! 仮想 PMSM のコンポーネントテスト（UT-PMSM-01〜07。C 版の `test_hardware_sim_pmsm.cpp` と同じケース）
     //!
     //! - パラメータは [`pmsm_cfg`]（製品と同じ値。`spec/usdm/25_vector_control.yaml`）、積分刻みは制御周期と同じ 100 µs。
     //! - 制御器は使わず、テストが三相の電圧を直接与える。期待値はモータの式を倍精度で計算する。

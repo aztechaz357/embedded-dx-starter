@@ -1,167 +1,14 @@
-//! 実機の HALの単体テスト（UT-STM-04〜14）
+//! 実機の HAL のコンポーネントテスト（UT-STM-04〜10・13・16）
 //!
-//! - 周辺回路は、`embedded-hal` のトレイトを実装した模擬（`FakePwm`・`FakePin`・`adc`）に差し替える。
-//!   書き込んだ値はテストからも見えるよう、[`Board`] で共有する
-//! - 共通の前提: キャリア 10 kHz、PWM の周期 8500 カウント、直流電圧 320 V、デューティ比の上限 0.95、
-//!   電流の換算 0.02 A/カウント、0 A で 2048 カウント
+//! - 周辺回路は模擬（[`fake_board`]）に差し替える
+//! - Application 層と組み合わせるテストは `tests/integration_app.rs`（IT-STM-01〜03）にある
 
 use super::*;
 use core::convert::Infallible;
-use embedded_hal::{digital, pwm};
-use inv_app::{ControlConfig, InverterApp, InverterState, OC_TRIP_COUNT};
-use inv_middleware::inverter_io::InverterIo;
-use std::cell::Cell;
-use std::rc::Rc;
+use fake_board::*;
 
-/// 模擬の故障
-#[derive(Debug, Clone, Copy)]
-struct Broken;
-
-impl digital::Error for Broken {
-    fn kind(&self) -> digital::ErrorKind {
-        digital::ErrorKind::Other
-    }
-}
-
-impl pwm::Error for Broken {
-    fn kind(&self) -> pwm::ErrorKind {
-        pwm::ErrorKind::Other
-    }
-}
-
-/// 模擬の周辺回路の状態（HAL の実装とテストで共有する）
-#[derive(Default)]
-struct State {
-    /// 各相の比較値 \[カウント\]
-    duty: [Cell<u16>; 3],
-    /// PWM の周期 \[カウント\]
-    period: Cell<u16>,
-    /// ゲートの許可端子が High か
-    gate: Cell<bool>,
-    /// 一度でもゲートが High になったか
-    gate_was_high: Cell<bool>,
-    /// U・V 相の AD 変換値（`None` なら計測の失敗）
-    counts: Cell<Option<[u16; 2]>>,
-    /// 各相の PWM の操作を失敗させる
-    pwm_broken: [Cell<bool>; 3],
-    /// ゲートを High にする操作を失敗させる
-    gate_high_broken: Cell<bool>,
-    /// ゲートを Low にする操作を失敗させる
-    gate_low_broken: Cell<bool>,
-    /// 外部の遮断信号が続いているか
-    trip_input: Cell<bool>,
-    /// ハードウェアの遮断の記録
-    trip_latched: Cell<bool>,
-}
-
-impl State {
-    /// 外部の遮断信号を入れる（ハードウェアがその場でゲートを遮断し、記録を残す）
-    fn trip(&self) {
-        self.trip_input.set(true);
-        self.trip_latched.set(true);
-        self.gate.set(false);
-    }
-}
-
-type Board = Rc<State>;
-
-/// 模擬の PWM チャネル（番号は相）
-struct FakePwm(Board, usize);
-
-impl pwm::ErrorType for FakePwm {
-    type Error = Broken;
-}
-
-impl SetDutyCycle for FakePwm {
-    fn max_duty_cycle(&self) -> u16 {
-        self.0.period.get()
-    }
-    fn set_duty_cycle(&mut self, duty: u16) -> Result<(), Broken> {
-        if self.0.pwm_broken[self.1].get() {
-            return Err(Broken);
-        }
-        self.0.duty[self.1].set(duty);
-        Ok(())
-    }
-}
-
-/// 模擬のゲート許可端子
-struct FakePin(Board);
-
-impl digital::ErrorType for FakePin {
-    type Error = Broken;
-}
-
-impl OutputPin for FakePin {
-    fn set_low(&mut self) -> Result<(), Broken> {
-        if self.0.gate_low_broken.get() {
-            return Err(Broken);
-        }
-        self.0.gate.set(false);
-        Ok(())
-    }
-    fn set_high(&mut self) -> Result<(), Broken> {
-        if self.0.gate_high_broken.get() {
-            return Err(Broken);
-        }
-        self.0.gate.set(true);
-        self.0.gate_was_high.set(true);
-        Ok(())
-    }
-}
-
-/// 模擬のハードウェアの遮断の記録
-struct FakeTrip(Board);
-
-impl HardwareTrip for FakeTrip {
-    fn is_tripped(&self) -> bool {
-        self.0.trip_latched.get()
-    }
-    fn clear(&mut self) {
-        self.0.trip_latched.set(self.0.trip_input.get());
-    }
-}
-
-const CFG: Config = Config {
-    carrier_hz: 10_000,
-    vdc_v: 320.0,
-    max_duty: 0.95,
-    current_a_per_count: 0.02,
-    current_offset_count: 2048.0,
-};
-
-/// 正常な周辺回路（電流 0 A。ゲートは直前まで有効だったことにする）
-fn board() -> Board {
-    let b = Board::default();
-    b.period.set(8500);
-    b.gate.set(true);
-    b.counts.set(Some([2048; 2]));
-    b
-}
-
-/// 模擬の周辺回路につないだ HAL の実装
-type FakeInverter<A> = Stm32Inverter<FakePwm, FakePwm, FakePwm, FakePin, A, FakeTrip>;
-
-/// 模擬の周辺回路で HAL の実装を組み立てる
-fn build(b: &Board, cfg: Config) -> Result<FakeInverter<impl PhaseCurrentAdc>, InitError> {
-    let ch = |i| FakePwm(b.clone(), i);
-    let adc = {
-        let b = b.clone();
-        move || b.counts.get().ok_or(Broken)
-    };
-    let pwm = (ch(0), ch(1), ch(2));
-    Stm32Inverter::new(pwm, FakePin(b.clone()), adc, FakeTrip(b.clone()), cfg)
-}
-
-/// U-V 間の電圧 \[V\]
-fn line_uv(b: &Board) -> f64 {
-    320.0 * (f64::from(b.duty[0].get()) - f64::from(b.duty[1].get())) / 8500.0
-}
-
-/// 三相の比較値がすべて等しいか（線間電圧 0 V）
-fn is_zero_voltage(b: &Board) -> bool {
-    b.duty[0] == b.duty[1] && b.duty[0] == b.duty[2]
-}
+#[path = "../tests/support/fake_board.rs"]
+mod fake_board;
 
 /// UT-STM-04 最初の電圧指令まではゲートが遮断されている
 ///
@@ -417,85 +264,6 @@ fn init_failure_keeps_gate_off() {
     }
 }
 
-/// UT-STM-11 運転中に周辺回路が故障したら、Application 層が FAULT で止まる
-///
-/// - **目的**: 電流を測れない、PWM やゲートを操作できないまま運転を続けないことを確認する。
-/// - **技法**: エラー推測（運転中の故障）
-/// - **前提**: Application 層に注入し、50 Hz の運転中
-/// - **手順**:
-///   1. 電流計測・PWM（U・V・W 相のそれぞれ）・ゲートの遮断のどれか 1 つを故障させ、更新割り込みの処理と `tick` を行う
-///      （故障は電流を測れない＝過電流として Application 層に伝わるため、`tick` は `OC_TRIP_COUNT`（3）回行う）
-///   2. PWM とゲートの故障では、故障が直ったことにして `reset_fault`・`start`・`tick`（`OC_TRIP_COUNT` 回）を行う
-/// - **期待値**:
-///   - 手順 1: `Fault` になり、HAL の実装はゲートを遮断する（遮断の操作ができないときは、線間電圧を 0 V にする）。PWM の故障では `tick` を待たずに遮断する
-///   - 手順 2: 再び `Fault` になり、その間もゲートを有効にしない（運転を再開しない）
-/// - **Verifies**: SPEC-HW-014, SPEC-HW-017
-#[test]
-fn hardware_failure_trips_app() {
-    // 電流計測の故障
-    let (b, mut app) = running_app();
-    b.counts.set(None);
-    tick_trip_count(&mut app);
-    assert_eq!(app.state(), InverterState::Fault);
-    assert!(!b.gate.get());
-
-    // PWM の故障（1 相だけでも止める）
-    for phase in 0..3 {
-        let (b, mut app) = running_app();
-        b.pwm_broken[phase].set(true);
-        app.io_mut().hal_mut().on_pwm_update();
-        assert!(!b.gate.get(), "phase {phase}"); // 制御周期を待たずに遮断する
-        tick_trip_count(&mut app);
-        assert_eq!(app.state(), InverterState::Fault, "phase {phase}");
-        b.pwm_broken[phase].set(false);
-        assert_stays_stopped(&b, &mut app);
-    }
-
-    // ゲートを遮断できない故障
-    let (b, mut app) = running_app();
-    b.gate_low_broken.set(true);
-    b.counts.set(Some([2848, 1648])); // 16 A: 過電流
-    tick_trip_count(&mut app);
-    assert_eq!(app.state(), InverterState::Fault);
-    assert!(is_zero_voltage(&b));
-    b.gate_low_broken.set(false);
-    b.counts.set(Some([2048; 2]));
-    assert_stays_stopped(&b, &mut app);
-
-    // ゲートを有効にできない故障
-    let b = board();
-    let mut inv = build(&b, CFG).unwrap();
-    b.gate_high_broken.set(true);
-    inv.set_pwm_voltage(10.0);
-    assert!(!inv.gate_on());
-    assert_eq!(inv.read_current_a(), f64::INFINITY);
-    b.gate_high_broken.set(false);
-    inv.set_pwm_voltage(10.0); // 故障が直っても、HAL の実装単独では再開しない
-    assert!(!inv.gate_on() && !b.gate_was_high.get());
-}
-
-/// UT-STM-12 Application 層と組み合わせて、運転・過電流トリップ・遮断ができる
-///
-/// - **目的**: Application 層を変えずに実機の HAL を差し込め、過電流のときに出力段が止まることを確認する。
-/// - **技法**: 結合テスト（Application 層 ＋ 実機の HAL ＋ 模擬の周辺回路）
-/// - **手順**:
-///   1. `start(50.0)` の後、`tick` と `set_frequency` を 10 回行う
-///   2. 電流を U = 16 A（しきい値 15 A）にして `tick` を `OC_TRIP_COUNT`（3）回行う
-/// - **期待値**:
-///   - 手順 1: `Run` になり、ゲートが有効で、線間電圧が出ている
-///   - 手順 2: `Fault` になり、ゲートが遮断され、線間電圧が 0 V になる
-/// - **Verifies**: SPEC-HW-001, SPEC-HW-008
-#[test]
-fn works_with_app_layer() {
-    let (b, mut app) = running_app();
-    assert_eq!(app.state(), InverterState::Run);
-    assert!(b.gate.get() && !is_zero_voltage(&b));
-    b.counts.set(Some([2848, 1648]));
-    tick_trip_count(&mut app);
-    assert_eq!(app.state(), InverterState::Fault);
-    assert!(!b.gate.get() && is_zero_voltage(&b));
-}
-
 /// UT-STM-13 ハードウェアが遮断したら、電圧の指令ではゲートを有効に戻さない
 ///
 /// - **目的**: 遮断の直後に来た電圧の指令が、ハードウェアの遮断を打ち消さないことを確認する。
@@ -533,74 +301,57 @@ fn command_does_not_override_hardware_trip() {
     assert!(b.gate.get() && inv.gate_on());
 }
 
-/// UT-STM-14 ハードウェアの遮断で Application 層が Fault になり、原因がなくなれば復帰できる
+/// UT-STM-16 PWM やゲートの操作に失敗したら、その場で遮断し、有効に戻さない
 ///
-/// - **目的**: 電流の計測値が正常でも、遮断が Application 層に伝わって止まり、直れば運転し直せることを確認する。
-/// - **技法**: 結合テスト（Application 層 ＋ 実機の HAL ＋ 模擬の周辺回路）
-/// - **前提**: Application 層に注入し、50 Hz に向けて運転中（電流 0 A）
+/// - **目的**: 更新割り込みの中や電圧の指令で見つけた故障で、Application 層の判定を待たずに止まることを確認する。
+/// - **技法**: エラー推測（1 か所ずつの故障）
 /// - **手順**:
-///   1. 遮断信号を入れて `tick` を 1 回行う
-///   2. 遮断信号が続いたまま、`reset_fault`・`start`・`tick` を行う
-///   3. 遮断信号を戻して `tick`・`reset_fault`・`start`・`tick` を行う
+///   1. 運転中に U・V・W 相のどれか 1 つを書けなくして、更新割り込みの処理を 1 回行う
+///   2. 故障が直ったことにして、電圧を指令する
+///   3. 停止中にゲートを有効にする操作を失敗させ、電圧を指令する。直ったことにして、もう一度指令する
+///   4. 運転中にゲートを遮断する操作を失敗させ、遮断を指示する
 /// - **期待値**:
-///   - 手順 1・2: `Fault`、ゲートは遮断のまま
-///   - 手順 3: `Run`、ゲートが有効
-/// - **Verifies**: SPEC-HW-016, SPEC-PROT-009
+///   - 手順 1: ゲートが遮断される。電流の計測値は無限大（Application 層が過電流と判定する値）
+///   - 手順 2・3: ゲートは遮断のまま
+///   - 手順 4: 線間電圧が 0 V になり、電流の計測値は無限大
+/// - **Verifies**: SPEC-HW-017
 #[test]
-fn hardware_trip_causes_fault_and_can_recover() {
-    let (b, mut app) = running_app();
-    b.trip();
-    app.tick(0.01);
-    assert_eq!(app.state(), InverterState::Fault);
-    assert_stays_stopped(&b, &mut app);
+fn output_failure_shuts_down_and_stays_off() {
+    for phase in 0..3 {
+        let b = board();
+        let mut inv = build(&b, CFG).unwrap();
+        inv.set_pwm_voltage(100.0);
+        inv.set_frequency(50.0);
+        assert!(b.gate.get(), "phase {phase}");
+        b.pwm_broken[phase].set(true);
+        inv.on_pwm_update();
+        assert!(!b.gate.get() && !inv.gate_on(), "phase {phase}");
+        assert!(inv.read_current_a().is_infinite(), "phase {phase}");
+        b.pwm_broken[phase].set(false);
+        inv.set_pwm_voltage(100.0);
+        assert!(!b.gate.get() && !inv.gate_on(), "phase {phase}");
+    }
 
-    b.trip_input.set(false);
-    app.tick(0.01);
-    app.reset_fault();
-    app.start(50.0);
-    app.tick(0.01);
-    assert_eq!(app.state(), InverterState::Run);
-    assert!(b.gate.get());
-}
-
-/// Application 層に HAL の実装を注入し、50 Hz に向けて 10 周期だけ運転する
-fn running_app() -> (
-    Board,
-    InverterApp<InverterIo<FakeInverter<impl PhaseCurrentAdc>>>,
-) {
     let b = board();
-    let cfg = ControlConfig {
-        v_per_hz: 4.0,
-        max_voltage_v: 200.0,
-        accel_rate_hz_s: 50.0,
-        oc_threshold_a: 15.0,
-    };
-    let mut app = InverterApp::new(InverterIo::new(build(&b, CFG).unwrap()), cfg);
-    app.start(50.0);
+    let mut inv = build(&b, CFG).unwrap();
+    b.gate_high_broken.set(true);
+    inv.set_pwm_voltage(100.0);
+    assert!(!b.gate.get() && !inv.gate_on());
+    b.gate_high_broken.set(false);
+    inv.set_pwm_voltage(100.0);
+    assert!(!b.gate.get() && !inv.gate_on());
+
+    let b = board();
+    let mut inv = build(&b, CFG).unwrap();
+    inv.set_pwm_voltage(100.0);
+    inv.set_frequency(50.0);
     for _ in 0..10 {
-        app.tick(0.01);
-        let freq_hz = app.freq_hz();
-        app.io_mut().hal_mut().set_frequency(freq_hz);
-        app.io_mut().hal_mut().on_pwm_update();
+        inv.on_pwm_update();
     }
-    (b, app)
-}
-
-/// 異常リセットと運転指令をしても、ゲートが有効にならないことを確かめる
-/// 過電流でトリップするのに要る回数（`OC_TRIP_COUNT`）だけ `tick` を行う
-fn tick_trip_count<H: HalInverter>(app: &mut InverterApp<InverterIo<H>>) {
-    for _ in 0..OC_TRIP_COUNT {
-        app.tick(0.01);
-    }
-}
-
-fn assert_stays_stopped<H: HalInverter>(b: &Board, app: &mut InverterApp<InverterIo<H>>) {
-    b.gate_was_high.set(false);
-    app.reset_fault();
-    app.start(50.0);
-    tick_trip_count(app);
-    assert_eq!(app.state(), InverterState::Fault);
-    assert!(!b.gate_was_high.get());
+    assert!(!is_zero_voltage(&b));
+    b.gate_low_broken.set(true);
+    inv.gate_shutdown();
+    assert!(is_zero_voltage(&b) && inv.read_current_a().is_infinite());
 }
 
 /// 失敗しないクロージャも電流計測として使えること（型の確認だけ）

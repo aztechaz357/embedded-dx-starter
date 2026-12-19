@@ -1,4 +1,4 @@
-"""接続先への指令（commands と各取得元の send）のテスト（UT-TCMD-01〜03、UT-SND-01〜04、ST-TOOL-02）."""
+"""接続先への指令（commands と各取得元の send）のコンポーネントテスト（UT-TCMD-01〜03、UT-SND-01〜03）."""
 
 from __future__ import annotations
 
@@ -12,8 +12,6 @@ import pytest
 from test_sources import FakeSerial, collect
 
 from waveform_viewer import commands
-from waveform_viewer.acquisition import Acquisition
-from waveform_viewer.buffer import SampleBuffer
 from waveform_viewer.sources import ProcessSource, SerialSource, UdpSource
 
 #: 標準入力の行を "got:<行>" として標準出力に返す擬似シミュレータ
@@ -164,76 +162,3 @@ def test_udp_source_replies_to_peer():
     finally:
         peer.close()
         src.stop()
-
-
-# UT-SND-04 取得スレッドから指令を送れる
-#
-# - **目的**: 画面が取得スレッド（Acquisition）を通して指令を送れることを確認する。
-# - **技法**: 結合（擬似シミュレータ）
-# - **手順**:
-#   1. 擬似シミュレータで取得を始め、Acquisition.send で "quit" を送る
-# - **期待値**:
-#   - 擬似シミュレータに届き、"got:quit" を受信する（変換できない行として数える）
-# - **Verifies**: SPEC-TOOL-009
-def test_acquisition_forwards_send():
-    acq = Acquisition(ProcessSource(ECHO_SIM), SampleBuffer())
-    acq.start()
-    try:
-        acq.send("quit")
-        deadline = time.monotonic() + 5.0
-        while acq.stats().received < 1 and time.monotonic() < deadline:
-            time.sleep(0.01)
-        assert acq.stats().received == 1
-        assert acq.stats().rejected == 1
-    finally:
-        acq.stop()
-
-
-# ST-TOOL-02 ビルド済みの sim_inv を操作パネルの指令で動かす
-#
-# - **目的**: ツールから送った運転・負荷抵抗・異常リセット・終了の指令で、実物のシミュレータが動くことを確認する。
-# - **技法**: システムテスト（実物の sim_inv、標準シナリオなし）
-# - **前提**: sim_inv がビルド済み（なければ飛ばす）
-# - **手順**:
-#   1. sim_inv --realtime --manual --duration 0 で取得を始める
-#   2. run 50 を送り、RUN になるまで待つ
-#   3. load 1 を送り、FAULT になるまで待つ
-#   4. 電流が 1 A 未満に下がるまで待ち（下がる前のリセットは再び過電流で FAULT になる）、reset を送って STOP になるまで待つ
-#   5. quit を送り、取得が終わるまで待つ
-# - **期待値**:
-#   - 手順 2〜4: それぞれ 3 s 以内にその状態の行が届く
-#   - 手順 5: 3 s 以内に取得元が終わり、異常はない
-# - **Verifies**: SPEC-TOOL-009 SPEC-TOOL-010
-def test_controls_built_sim_inv(sim_inv):
-    acq = Acquisition(
-        ProcessSource([str(sim_inv), "--realtime", "--manual", "--duration", "0"]), SampleBuffer()
-    )
-
-    def wait_until(what: str, cond) -> None:
-        deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline:
-            last = acq.buffer.snapshot(1)
-            if last and cond(last[0]):
-                return
-            time.sleep(0.02)
-        pytest.fail(f"{what} にならない")
-
-    def wait_state(state: str) -> None:
-        wait_until(state, lambda s: s.state == state)
-
-    acq.start()
-    try:
-        wait_state("STOP")
-        acq.send(commands.run(50))
-        wait_state("RUN")
-        acq.send(commands.load(1))
-        wait_state("FAULT")
-        wait_until("電流 1 A 未満", lambda s: abs(s.current_a) < 1.0)
-        acq.send(commands.reset())
-        wait_state("STOP")
-        acq.send(commands.quit_())
-        acq.join(3.0)
-        assert not acq.running
-        assert acq.error is None
-    finally:
-        acq.stop()

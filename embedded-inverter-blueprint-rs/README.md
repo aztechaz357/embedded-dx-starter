@@ -31,19 +31,19 @@ GitHub 上でも Mermaid の図がそのまま表示されます。Pages では 
 | 観点 | C 言語版 | Rust 版 |
 |---|---|---|
 | ビルド / パッケージ | CMake（層ごとのライブラリ）＋ FetchContent | Cargo Workspace（クレート 10 個＋ bin 2 つ） |
-| 依存ルールの強制 | `target_link_libraries` の include 伝播（グローバル include なし）＋ ctest の `#include` の検査 | 各クレートの `[dependencies]` だけで決まる。宣言していないクレートを `use` すると `error[E0432]`。`[dependencies]` 自体も `tests/architecture.rs` で検査する |
+| 依存ルールの強制 | `target_link_libraries` の include 伝播（グローバル include なし）＋ ctest の `#include` の検査 | 各クレートの `[dependencies]` だけで決まる。宣言していないクレートを `use` すると `error[E0432]`。`[dependencies]` 自体も `tests/static_architecture.rs` で検査する |
 | HAL の抽象化 | 関数ポインタ構造体＋ `void *ctx` | `trait HalInverter` |
 | DI | 実行時（関数ポインタ経由の間接呼び出し） | ジェネリクス `InverterApp<P: InverterPort>`・`InverterIo<H: HalInverter>` による静的ディスパッチ（インライン化され、間接呼び出しなし） |
 | 状態 | `enum` ＋ `switch`（網羅漏れは警告止まり） | `enum InverterState` ＋ `match`（網羅漏れはコンパイルエラー） |
 | 標準ライブラリ非依存 | ctest で上位層の `<stdio.h>` などを検査 | `#![no_std]`。CI で `thumbv7em-none-eabihf`（Cortex-M4F）向けにクロスビルド |
 | メモリ安全性 | MISRA-C や静的解析で補う | `unsafe_code = "forbid"`（レジスタを操作するボードとファームウェアだけ、理由を書いた unsafe を許す） |
-| 単体テスト | GoogleTest（C++）＋ Fake HAL | 標準の `#[test]` ＋ `FakeHal`（呼び出し回数を記録）、`proptest` による性質ベーステスト |
+| テスト | GoogleTest（C++）＋ Fake HAL | 標準の `#[test]` ＋ `FakeHal`（呼び出し回数を記録）、`proptest` による性質ベーステスト |
 | カバレッジ | gcovr（行・関数・分岐） | cargo-llvm-cov（リージョン・関数・行、分岐は nightly）→ HTML / lcov |
 | フォーマット | clang-format | rustfmt（`cargo fmt --all -- --check`） |
 | 静的解析 | cppcheck | clippy（`-D warnings`） |
 | 設計書 | Doxygen ＋ Graphviz ＋ Mermaid | cargo doc ＋ Mermaid v11（`docs/mermaid-header.html`） |
 | 波形描画 | `scripts/plot_waveform.py`（PEP 723、`uv run`） | 同じスクリプトを共用 |
-| テスト数 / カバレッジ | 147 テスト / 行・関数・分岐 100% | 153 テスト / リージョン・関数・行・分岐 100%（どちらも library・app・middleware・HAL の実装） |
+| テスト数 / カバレッジ | 161 テスト / 行・関数・分岐 100% | 165 テスト / リージョン・関数・行・分岐 100%（どちらも library・app・middleware・HAL の実装） |
 
 ## 構成
 
@@ -144,7 +144,8 @@ just setup-nightly   # 分岐カバレッジ（just cov-branch）を計測する
 | コマンド | 内容 |
 |---|---|
 | `just run` | シミュレーションを実行し、CSV（`time_s,state,freq_hz,voltage_v,current_a`）を標準出力へ |
-| `just test` | 単体テスト（`cargo test --workspace`） |
+| `just test` | 全レベルのテスト（`cargo test --workspace`） |
+| `just test-component` / `test-integration` / `test-system` / `test-acceptance` | テストレベルごとに実行 |
 | `just fmt` / `just fmt-check` | rustfmt による整形 / 違反検知 |
 | `just lint` | `cargo clippy --workspace --all-targets -- -D warnings` |
 | `just cov` | `target/llvm-cov/html/index.html` と `target/lcov.info` を生成 |
@@ -179,7 +180,7 @@ cargo run -q --bin sim_inv -- --realtime                 # 標準シナリオ（
 cargo run -q --bin sim_inv -- --realtime --duration 10   # 10 s 続ける（0 なら Ctrl+C で止めるまで）
 ```
 
-起動オプションの解析は [crates/app_main/src/options.rs](crates/app_main/src/options.rs)、行の到着間隔のテストは [crates/app_main/tests/realtime.rs](crates/app_main/tests/realtime.rs) にあります。
+起動オプションの解析は [crates/app_main/src/options.rs](crates/app_main/src/options.rs)、行の到着間隔のテストは [crates/app_main/tests/system_realtime.rs](crates/app_main/tests/system_realtime.rs) にあります。
 
 ### 指令（運転・停止・異常リセット・負荷抵抗）
 

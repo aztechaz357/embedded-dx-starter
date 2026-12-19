@@ -1,6 +1,6 @@
 /**
  * @file test_stm32_inverter.cpp
- * @brief HAL 層の実機の実装（STM32）の単体テスト（UT-STM-01〜17）
+ * @brief HAL 層の実機の実装（STM32）のコンポーネントテスト（UT-STM-01〜13・15）
  *
  * @par テスト対象
  * stm32_pwm_calc.h の計算と、stm32_inverter.h のレジスタ操作。
@@ -22,109 +22,12 @@
 #include <limits>
 #include <vector>
 
-#include "app_state.h"
-#include "inverter_io.h"
+#include "stm32_fake_board.hpp"
 #include "stm32_inverter.h"
 #include "stm32_pwm_calc.h"
 
 namespace
 {
-
-TIM_TypeDef g_tim;               ///< 模擬の TIM1
-ADC_TypeDef g_adc;               ///< 模擬の ADC1
-ADC_Common_TypeDef g_adc_common; ///< 模擬の ADC 共通レジスタ
-uint32_t g_waited_us;            ///< 待ち時間の合計 [µs]
-uint32_t g_adc_stuck_bit; ///< 応答させないビット（ADCAL / ADEN / JADSTART。0 なら正常）
-bool g_gate_was_on;       ///< 初期化中に一度でもゲートが有効になったか
-
-/**
- * @brief 待ち関数の代わり。待つ間に ADC が進んだことにして、ビットを変える
- * @param us 待ち時間 [µs]
- */
-void FakeDelay(uint32_t us)
-{
-    g_waited_us += us;
-    g_gate_was_on = g_gate_was_on || (g_tim.BDTR & TIM_BDTR_MOE) != 0U;
-    const uint32_t cr = g_adc.CR & ~g_adc_stuck_bit;
-    if (cr & ADC_CR_ADCAL) {
-        g_adc.CR = g_adc.CR & ~ADC_CR_ADCAL;
-    }
-    if (cr & ADC_CR_ADEN) {
-        g_adc.ISR = g_adc.ISR | ADC_ISR_ADRDY;
-    }
-    if (cr & ADC_CR_JADSTART) {
-        g_adc.ISR = g_adc.ISR | ADC_ISR_JEOS;
-    }
-}
-
-/// 初期化の後の BDTR（1 µs のデッドタイム、ブレーキ入力は Low で遮断）
-constexpr uint32_t kBdtrGateOff =
-    TIM_BDTR_OSSI | TIM_BDTR_OSSR | TIM_BDTR_BKE | (3U << TIM_BDTR_BKF_Pos) | 0x95U;
-
-/** @brief 実機の HALのテストフィクスチャ（レジスタをリセット値に戻してから始める） */
-class Stm32Test : public ::testing::Test
-{
-  protected:
-    /** @brief レジスタと模擬の待ちを初期状態にし、標準の設定を用意する */
-    void SetUp() override
-    {
-        g_tim = TIM_TypeDef{};
-        g_adc = ADC_TypeDef{};
-        g_adc_common = ADC_Common_TypeDef{};
-        g_adc.CR = ADC_CR_DEEPPWD;
-        g_waited_us = 0U;
-        g_adc_stuck_bit = 0U;
-        g_gate_was_on = false;
-        port_ = {&g_tim, &g_adc, &g_adc_common, FakeDelay};
-        cfg_ = {170000000U, 10000U, 1000U, 320.0f, 0.95f, 0.02f, 2048.0f, 1U, 12U};
-        SetCurrent(0.0f, 0.0f);
-    }
-    /**
-     * @brief 実機インバータを初期化し、HAL を取り出す（失敗したらテストも失敗させる）
-     */
-    void Init()
-    {
-        ASSERT_TRUE(stm32_inverter_init(&inv_, &port_, &cfg_));
-        hal_ = stm32_inverter_as_hal(&inv_);
-    }
-    /**
-     * @brief 二相の電流を ADC の計測値として設定する
-     * @param iu U 相の電流 [A]
-     * @param iv V 相の電流 [A]
-     */
-    void SetCurrent(float iu, float iv)
-    {
-        g_adc.JDR1 = static_cast<uint32_t>(std::lround(2048.0f + iu / 0.02f));
-        g_adc.JDR2 = static_cast<uint32_t>(std::lround(2048.0f + iv / 0.02f));
-    }
-    /**
-     * @brief ゲートが有効か（MOE ビット）
-     * @return 有効なら true
-     */
-    static bool GateOn()
-    {
-        return (g_tim.BDTR & TIM_BDTR_MOE) != 0U;
-    }
-    /**
-     * @brief 更新割り込みの処理を行う。実機の SR は 0 だけを書けるので、1 を書いたビットは元の値に戻す
-     */
-    void PwmUpdate()
-    {
-        const uint32_t before = g_tim.SR;
-        stm32_inverter_on_pwm_update(&inv_);
-        g_tim.SR = g_tim.SR & before;
-    }
-    /** @brief ブレーキ入力が Low になったときに、ハードウェアが行うこと（MOE = 0、BIF = 1）を起こす */
-    static void HardwareBreak()
-    {
-        g_tim.BDTR = g_tim.BDTR & ~TIM_BDTR_MOE;
-        g_tim.SR = g_tim.SR | TIM_SR_BIF;
-    }
-    Stm32InverterPort port_{};  ///< 模擬の周辺回路
-    Stm32InverterConfig cfg_{}; ///< 標準の設定
-    Stm32Inverter inv_{};       ///< テスト対象の実機インバータ
-    HalInverter hal_{};         ///< テスト対象の HAL
-};
 
 /**
  * @test UT-STM-01 線間電圧の実効値と相順が指令どおりになる
@@ -568,42 +471,6 @@ TEST_F(Stm32Test, InvalidCommandOutputsZeroVoltage)
 }
 
 /**
- * @test UT-STM-14 Application 層と組み合わせて、運転・過電流トリップ・遮断ができる
- * @par 目的
- * Application 層を変えずに実機の HAL を差し込め、過電流のときに PWM の出力段が止まることを確認する。
- * @verifies SPEC-HW-001 SPEC-HW-008
- * @par 技法
- * 結合テスト（Application 層 ＋ 実機の HAL ＋ 模擬レジスタ）
- * @par 手順
- * -# app_start(50 Hz) の後、app_tick を 10 回行う
- * -# 電流を U = 16 A（しきい値 15 A）にして app_tick を OC_TRIP_COUNT（3）回行う
- * @par 期待値
- * - 手順 1: RUN になり、ゲートが有効
- * - 手順 2: FAULT になり、ゲートが遮断
- */
-TEST_F(Stm32Test, WorksWithAppLayer)
-{
-    Init();
-    const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f};
-    AppContext app;
-    InverterIo io;
-    inverter_io_init(&io, &hal_);
-    app_init(&app, &io, &vf);
-    app_start(&app, 50.0f);
-    for (int i = 0; i < 10; i++) {
-        app_tick(&app, 0.01f);
-    }
-    EXPECT_EQ(app_get_state(&app), INV_STATE_RUN);
-    EXPECT_TRUE(GateOn());
-    SetCurrent(16.0f, -8.0f);
-    for (unsigned int k = 0U; k < OC_TRIP_COUNT; ++k) {
-        app_tick(&app, 0.01f);
-    }
-    EXPECT_EQ(app_get_state(&app), INV_STATE_FAULT);
-    EXPECT_FALSE(GateOn());
-}
-
-/**
  * @test UT-STM-15 ハードウェアが遮断した後は、電圧を指令してもゲートを有効にしない
  * @par 目的
  * 運転中の電圧指令が、ハードウェアの遮断を打ち消してしまわないことを確認する。
@@ -640,96 +507,6 @@ TEST_F(Stm32Test, CommandDoesNotOverrideHardwareBreak)
     EXPECT_FALSE(hal_.poll_hw_trip(hal_.ctx));
     hal_.gate_shutdown(hal_.ctx);
     hal_.set_pwm_voltage(hal_.ctx, 200.0f, 50.0f);
-    EXPECT_TRUE(GateOn());
-}
-
-/**
- * @test UT-STM-16 Application 層と組み合わせて、ハードウェアの遮断から FAULT・復帰までできる
- * @par 目的
- * 電流の計測値が正常でも、ハードウェアの遮断を次の制御周期で FAULT にし、リセットすれば運転できることを確認する。
- * @verifies SPEC-HW-016 SPEC-PROT-009
- * @par 技法
- * 結合テスト（Application 層 ＋ 実機の HAL ＋ 模擬レジスタ）
- * @par 手順
- * -# 50 Hz の運転中（電流 0 A）に、ハードウェアの遮断を起こして app_tick を 1 回行う
- * -# 異常リセットと運転指令を出して app_tick を 1 回行う
- * @par 期待値
- * - 手順 1: FAULT になり、ゲートが遮断
- * - 手順 2: RUN になり、ゲートが有効
- */
-TEST_F(Stm32Test, HardwareBreakCausesFaultAndCanRecover)
-{
-    Init();
-    const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f};
-    AppContext app;
-    InverterIo io;
-    inverter_io_init(&io, &hal_);
-    app_init(&app, &io, &vf);
-    app_start(&app, 50.0f);
-    for (int i = 0; i < 10; i++) {
-        app_tick(&app, 0.01f);
-    }
-    ASSERT_TRUE(GateOn());
-    HardwareBreak();
-    app_tick(&app, 0.01f);
-    EXPECT_EQ(app_get_state(&app), INV_STATE_FAULT);
-    EXPECT_FALSE(GateOn());
-
-    app_reset_fault(&app);
-    app_start(&app, 50.0f);
-    app_tick(&app, 0.01f);
-    EXPECT_EQ(app_get_state(&app), INV_STATE_RUN);
-    EXPECT_TRUE(GateOn());
-}
-
-/**
- * @test UT-STM-17 運転中に AD 変換が止まったら、Application 層が FAULT で止まる
- * @par 目的
- * 変換が止まったときに最後の電流値を使い続けず、過電流保護で停止し、直れば運転できることを確認する。
- * @verifies SPEC-HW-014
- * @par 技法
- * 故障の注入・結合テスト（Application 層 ＋ 実機の HAL ＋ 模擬レジスタ）
- * @par 前提条件
- * ISR の JEOS は、変換が終わると 1 になり、1 を書くと消える。メモリでは消えないので、止まったことはテストが 0 にして表す
- * @par 手順
- * -# 50 Hz の運転中に、JEOS と ADRDY を 1 にして app_tick を 1 回行う
- * -# JEOS を 0 にして（電流の値は 0 A のまま）、app_tick を OC_TRIP_COUNT（3）回行う
- * -# JEOS を 1 に戻し、異常リセットと運転指令を出して app_tick を 1 回行う
- * @par 期待値
- * - 手順 1: RUN のまま。ISR には JEOS だけを書く（ほかのフラグを消さない）
- * - 手順 2: 電流が無限大で FAULT になり、ゲートが遮断
- * - 手順 3: RUN になり、ゲートが有効
- */
-TEST_F(Stm32Test, StoppedAdcCausesFaultAndCanRecover)
-{
-    Init();
-    const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f};
-    AppContext app;
-    InverterIo io;
-    inverter_io_init(&io, &hal_);
-    app_init(&app, &io, &vf);
-    app_start(&app, 50.0f);
-    for (int i = 0; i < 10; i++) {
-        app_tick(&app, 0.01f);
-    }
-    g_adc.ISR = ADC_ISR_JEOS | ADC_ISR_ADRDY;
-    app_tick(&app, 0.01f);
-    EXPECT_EQ(app_get_state(&app), INV_STATE_RUN);
-    EXPECT_EQ(g_adc.ISR, ADC_ISR_JEOS);
-
-    g_adc.ISR = 0U;
-    for (unsigned int k = 0U; k < OC_TRIP_COUNT; ++k) {
-        app_tick(&app, 0.01f);
-    }
-    EXPECT_EQ(app_get_state(&app), INV_STATE_FAULT);
-    EXPECT_TRUE(std::isinf(app_get_current_a(&app)));
-    EXPECT_FALSE(GateOn());
-
-    g_adc.ISR = ADC_ISR_JEOS;
-    app_reset_fault(&app);
-    app_start(&app, 50.0f);
-    app_tick(&app, 0.01f);
-    EXPECT_EQ(app_get_state(&app), INV_STATE_RUN);
     EXPECT_TRUE(GateOn());
 }
 

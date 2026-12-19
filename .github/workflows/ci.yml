@@ -120,7 +120,7 @@ jobs:
           path: embedded-inverter-blueprint-c/docs/metrics/waveform.png
           if-no-files-found: ignore
 
-  # 実機の HAL（STM32G4）: Application 層とリンクできることを確かめる（単体テストは all ジョブで実行）
+  # 実機の HAL（STM32G4）: Application 層とリンクできることを確かめる（実機の HAL のコンポーネントテストは all ジョブで実行）
   stm32:
     runs-on: ubuntu-24.04
     steps:
@@ -159,6 +159,10 @@ jobs:
       - name: 仮想評価ボードのテスト
         working-directory: tools/virtual-board
         run: just test
+
+      - name: システム統合テスト（波形表示ツール ⇔ ファームウェア）
+        working-directory: tools/virtual-board
+        run: just test-integration
 
       - name: Upload virtual board results
         if: always()
@@ -224,6 +228,10 @@ jobs:
       - name: 仮想評価ボードのテスト
         working-directory: tools/virtual-board
         run: just test-rs
+
+      - name: システム統合テスト（波形表示ツール ⇔ ファームウェア）
+        working-directory: tools/virtual-board
+        run: just test-integration-rs
 
       - name: Upload virtual board results
         if: always()
@@ -291,7 +299,7 @@ jobs:
           if-no-files-found: ignore
 
   # 波形表示ツール（tools/waveform-viewer）: 整形・静的検査・テスト（GUI 以外のカバレッジ 80 % 以上）・起動・配布物
-  # Linux では C 版の sim_inv をビルドし、実物のシミュレータとの結合テスト（ST-TOOL-*）も動かす
+  # Linux では C 版と Rust 版の sim_inv をビルドし、システム統合テスト（SIT-TOOL-01〜03）と受け入れテスト（AT-TOOL-01）も動かす
   tool:
     name: tool (${{ matrix.os }})
     strategy:
@@ -323,12 +331,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libegl1 libgl1 libopengl0 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0t64
 
-      - name: Build sim_inv for the integration tests (Linux)
+      - name: Build sim_inv for the system integration tests (Linux, C)
         if: runner.os == 'Linux'
         working-directory: embedded-inverter-blueprint-c
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build build -j --target sim_inv
+
+      - name: Build sim_inv for the system integration tests (Linux, Rust)
+        if: runner.os == 'Linux'
+        working-directory: embedded-inverter-blueprint-rs
+        run: cargo build --bin sim_inv
 
       - name: Install dependencies (uv.lock)
         run: uv sync --frozen
@@ -340,7 +353,10 @@ jobs:
         run: uv run --frozen ruff check .
 
       # pyproject.toml の [tool.coverage] で GUI を除き、80 % 未満なら失敗にする
+      # SIT_REQUIRED: つなぐ相手（sim_inv）がなければ、飛ばさずに失敗にする
       - name: pytest --cov
+        env:
+          SIT_REQUIRED: ${{ runner.os == 'Linux' && 'c,rs' || '' }}
         run: uv run --frozen pytest --cov --cov-report=term -rs
 
       - name: Start with uv run

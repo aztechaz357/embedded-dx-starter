@@ -148,75 +148,9 @@ pub fn load_script(text: &str, dt_s: f64) -> Result<Script, String> {
 
 #[cfg(test)]
 mod tests {
-    //! `sim_inv` への指令の単体テスト（UT-SCMD-04〜07・10、C 言語版 `tests/test_sim_command.cpp` と同じケース）
+    //! `sim_inv` への指令のコンポーネントテスト（UT-SCMD-05〜07、C 言語版 `tests/component/test_sim_command.cpp` と同じケース）
 
     use super::*;
-    use inv_app::{ControlConfig, InverterState};
-
-    /// UT-SCMD-04 指令を制御ソフトとシミュレーションに反映する
-    ///
-    /// - **目的**: 指令が Application 層の運転・停止・異常リセットと、模擬モータの負荷抵抗に届くことを確認する。
-    /// - **技法**: 状態遷移（Stop → Run → Fault → Stop）
-    /// - **前提**: 本物の Application 層に模擬モータ（20 Ω、0.5 H）を DI でつなぐ（`sim_inv` と同じ構成）
-    /// - **手順**:
-    ///   1. run 50 を反映して 1 周期進める
-    ///   2. load 1 を反映し、過電流になるまで周期を進める
-    ///   3. reset を反映する
-    ///   4. run 30 を反映して 20 周期進め、stop を反映してさらに 20 周期進める
-    ///   5. quit を反映する
-    /// - **期待値**:
-    ///   - 手順 1: Run
-    ///   - 手順 2: Fault（負荷抵抗が下がって電流が増えた）
-    ///   - 手順 3: Stop
-    ///   - 手順 4: stop の後、周波数が下がっている（運転指令が取り消された）
-    ///   - 手順 5: 状態は変わらない（終了は呼び出し側で行う）
-    /// - **Verifies**: SPEC-SIM-007
-    #[test]
-    fn applies_commands_to_app_and_motor() {
-        let cfg = ControlConfig {
-            v_per_hz: 4.0,
-            max_voltage_v: 200.0,
-            accel_rate_hz_s: 50.0,
-            oc_threshold_a: 15.0,
-        };
-        let mut app = InverterApp::new(InverterIo::new(SimInverter::new(20.0, 0.5)), cfg);
-        let step = |app: &mut InverterApp<InverterIo<SimInverter>>| {
-            app.io_mut().hal_mut().step(0.01);
-            app.tick(0.01);
-        };
-
-        apply(Command::Run(50.0), &mut app);
-        app.tick(0.01);
-        assert_eq!(app.state(), InverterState::Run);
-
-        apply(Command::Load(1.0), &mut app);
-        for _ in 0..300 {
-            if app.state() == InverterState::Fault {
-                break;
-            }
-            step(&mut app);
-        }
-        assert_eq!(app.state(), InverterState::Fault);
-
-        apply(Command::Reset, &mut app);
-        assert_eq!(app.state(), InverterState::Stop);
-
-        apply(Command::Load(20.0), &mut app);
-        apply(Command::Run(30.0), &mut app);
-        for _ in 0..20 {
-            step(&mut app);
-        }
-        let running = app.freq_hz();
-        apply(Command::Stop, &mut app);
-        for _ in 0..20 {
-            step(&mut app);
-        }
-        assert!(app.freq_hz() < running);
-
-        let before = app.state();
-        apply(Command::Quit, &mut app);
-        assert_eq!(app.state(), before);
-    }
 
     /// UT-SCMD-05 時刻付きの指令ファイルを周期の順に取り出す
     ///
@@ -290,8 +224,82 @@ mod tests {
         assert!(s.is_empty());
         assert_eq!(s.next(0), None);
     }
+}
 
-    /// UT-SCMD-10 ベクトル制御では指令を `VectorApp` と仮想 PMSM に反映し、load は無視する
+#[cfg(test)]
+mod integration_tests {
+    //! 指令と制御ソフト・模擬モータのコンポーネント統合テスト
+    //! （IT-SCMD-01〜02、C 言語版 `tests/integration/test_sim_command_apply.cpp` と同じケース）
+
+    use super::*;
+    use inv_app::{ControlConfig, InverterState};
+
+    /// IT-SCMD-01 指令を制御ソフトとシミュレーションに反映する
+    ///
+    /// - **目的**: 指令が Application 層の運転・停止・異常リセットと、模擬モータの負荷抵抗に届くことを確認する。
+    /// - **技法**: 状態遷移（Stop → Run → Fault → Stop）
+    /// - **前提**: 本物の Application 層に模擬モータ（20 Ω、0.5 H）を DI でつなぐ（`sim_inv` と同じ構成）
+    /// - **手順**:
+    ///   1. run 50 を反映して 1 周期進める
+    ///   2. load 1 を反映し、過電流になるまで周期を進める
+    ///   3. reset を反映する
+    ///   4. run 30 を反映して 20 周期進め、stop を反映してさらに 20 周期進める
+    ///   5. quit を反映する
+    /// - **期待値**:
+    ///   - 手順 1: Run
+    ///   - 手順 2: Fault（負荷抵抗が下がって電流が増えた）
+    ///   - 手順 3: Stop
+    ///   - 手順 4: stop の後、周波数が下がっている（運転指令が取り消された）
+    ///   - 手順 5: 状態は変わらない（終了は呼び出し側で行う）
+    /// - **Verifies**: SPEC-SIM-007
+    #[test]
+    fn applies_commands_to_app_and_motor() {
+        let cfg = ControlConfig {
+            v_per_hz: 4.0,
+            max_voltage_v: 200.0,
+            accel_rate_hz_s: 50.0,
+            oc_threshold_a: 15.0,
+        };
+        let mut app = InverterApp::new(InverterIo::new(SimInverter::new(20.0, 0.5)), cfg);
+        let step = |app: &mut InverterApp<InverterIo<SimInverter>>| {
+            app.io_mut().hal_mut().step(0.01);
+            app.tick(0.01);
+        };
+
+        apply(Command::Run(50.0), &mut app);
+        app.tick(0.01);
+        assert_eq!(app.state(), InverterState::Run);
+
+        apply(Command::Load(1.0), &mut app);
+        for _ in 0..300 {
+            if app.state() == InverterState::Fault {
+                break;
+            }
+            step(&mut app);
+        }
+        assert_eq!(app.state(), InverterState::Fault);
+
+        apply(Command::Reset, &mut app);
+        assert_eq!(app.state(), InverterState::Stop);
+
+        apply(Command::Load(20.0), &mut app);
+        apply(Command::Run(30.0), &mut app);
+        for _ in 0..20 {
+            step(&mut app);
+        }
+        let running = app.freq_hz();
+        apply(Command::Stop, &mut app);
+        for _ in 0..20 {
+            step(&mut app);
+        }
+        assert!(app.freq_hz() < running);
+
+        let before = app.state();
+        apply(Command::Quit, &mut app);
+        assert_eq!(app.state(), before);
+    }
+
+    /// IT-SCMD-02 ベクトル制御では指令を `VectorApp` と仮想 PMSM に反映し、load は無視する
     ///
     /// - **目的**: 制御方式ごとに、指令が正しい相手に届くことと、そのモータにない量を変える指令を無視することを確認する。
     /// - **技法**: 状態遷移（Stop → Run → Fault → Stop）と同値分割（使える指令 / 無視する指令）

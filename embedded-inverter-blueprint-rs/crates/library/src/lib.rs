@@ -164,7 +164,7 @@ const SMALL_STEPS: [(f32, f32, f32); 7] = [
 
 #[cfg(test)]
 mod tests {
-    //! 共通ライブラリの単体テスト（UT-LIB-01〜05。C 版の `test_library_math.cpp` と同じケース）
+    //! 共通ライブラリのコンポーネントテスト（UT-LIB-01〜05。C 版の `test_library_math.cpp` と同じケース）
     //!
     //! 期待値は標準ライブラリの倍精度で計算する。
 

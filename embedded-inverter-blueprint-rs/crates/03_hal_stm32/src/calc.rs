@@ -64,7 +64,7 @@ pub const fn dead_time_code(timer_clock_hz: u32, dead_time_ns: u32) -> Option<u8
 
 #[cfg(test)]
 mod tests {
-    //! 計算の単体テスト（UT-STM-01〜03・15）
+    //! 計算のコンポーネントテスト（UT-STM-01〜03・15）
 
     use super::*;
     use std::f32::consts::TAU;

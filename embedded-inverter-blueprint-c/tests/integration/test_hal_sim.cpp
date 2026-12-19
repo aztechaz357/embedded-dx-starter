@@ -1,6 +1,6 @@
 /**
  * @file test_hal_sim.cpp
- * @brief HAL 層の模擬インバータ（sim_inverter・sim_vec_inverter）の単体テスト（UT-HSIM-01〜04）
+ * @brief HAL 層の模擬インバータ（sim_inverter・sim_vec_inverter）のコンポーネント統合テスト（IT-HSIM-01〜04）
  *
  * @par テスト対象
  * Hardware 層の模擬モータ・仮想 PMSM を、HalInverter・HalVectorInverter として使えるようにする実装。
@@ -21,7 +21,7 @@
 namespace {
 
 /**
- * @test UT-HSIM-01 電圧を指令すると RL 回路の電流が流れ、遮断すると減衰する
+ * @test IT-HSIM-01 電圧を指令すると RL 回路の電流が流れ、遮断すると減衰する
  * @par 目的
  * HAL の電圧指令・電流計測・遮断が、模擬モータにつながっていることを確認する。
  * @verifies SPEC-ARCH-001, SPEC-SIM-001
@@ -55,7 +55,7 @@ TEST(SimInverterTest, VoltageDrivesCurrentUntilShutdown)
 }
 
 /**
- * @test UT-HSIM-02 負荷抵抗を変えると、次のステップから電流の変わり方が変わる
+ * @test IT-HSIM-02 負荷抵抗を変えると、次のステップから電流の変わり方が変わる
  * @par 目的
  * 負荷の急変（標準シナリオの 1.5 s）を、HAL 層の関数で起こせることを確認する。
  * @verifies SPEC-SIM-002
@@ -82,7 +82,7 @@ TEST(SimInverterTest, LoadChangeTakesEffect)
 constexpr SimVecInverterConfig kPmsm = {0.5f, 0.005f, 0.2f, 0.005f, 0.001f, 2.0f};
 
 /**
- * @test UT-HSIM-03 三相の電圧を指令すると三相の電流が流れ、遮断すると 0 A になる
+ * @test IT-HSIM-03 三相の電圧を指令すると三相の電流が流れ、遮断すると 0 A になる
  * @par 目的
  * HAL の三相の電圧指令・電流計測・遮断が、相を取り違えずに仮想 PMSM につながっていることを確認する。
  * @verifies SPEC-ARCH-001, SPEC-VEC-018, SPEC-VEC-019
@@ -126,7 +126,7 @@ TEST(SimVecInverterTest, PhaseVoltagesDrivePhaseCurrents)
 }
 
 /**
- * @test UT-HSIM-04 q 軸に電圧を掛けると回り出し、負荷トルクを掛けると遅くなる
+ * @test IT-HSIM-04 q 軸に電圧を掛けると回り出し、負荷トルクを掛けると遅くなる
  * @par 目的
  * 機械角の計測と負荷トルクの変更が、仮想 PMSM につながっていることを確認する。
  * @verifies SPEC-ARCH-001, SPEC-VEC-018, SPEC-VEC-020

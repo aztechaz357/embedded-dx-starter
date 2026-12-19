@@ -69,7 +69,7 @@ app_main/・firmware/   [main]            DI とシミュレーション実行 /
 | CMake / CTest | ビルド・テスト実行 | BSD-3-Clause |
 | Ninja（Windows 推奨） | ビルドジェネレータ | Apache-2.0 |
 | just | タスクランナー | CC0-1.0 |
-| GoogleTest v1.15.2 | 単体テスト（FetchContent で取得） | BSD-3-Clause |
+| GoogleTest v1.15.2 | テスト（FetchContent で取得） | BSD-3-Clause |
 | CMSIS Core / Device G4（STM32 のレジスタ定義。FetchContent で取得） | 実機の HAL のビルド・テスト | Apache-2.0 |
 | Arm GNU Toolchain（`arm-none-eabi-gcc`） | 実機の HAL のクロスビルド | GPL-3.0（ランタイム例外付き。生成物に制約なし） |
 | gcovr（`uvx` で実行） | カバレッジレポート（HTML / LCOV） | BSD-3-Clause |
@@ -108,7 +108,7 @@ uv（`winget install astral-sh.uv`）を導入してください。Windows で�
 
 ```bash
 just run        # ビルドして模擬インバータを実行（CSV を標準出力）
-just test       # GoogleTest をビルド・実行
+just test       # 全レベルのテストをビルド・実行（レベルごとには just test-component / test-integration / test-system / test-acceptance）
 just stm32      # NUCLEO-G474RE のファームウェアをビルド（要 gcc-arm-none-eabi / libnewlib-arm-none-eabi / libstdc++-arm-none-eabi-newlib）
 just tsan       # 割り込みとメイン処理のデータ競合の検査（ThreadSanitizer、Linux 専用）
 just cov        # カバレッジ計測 → build-cov/html/index.html, build-cov/lcov.info
@@ -166,7 +166,7 @@ UART（115200 bps）の入出力は実時間モードと同じ形式で、`run <
 ./build/bin/sim_inv --help                     # 使い方
 ```
 
-要求・仕様は SPEC-SIM-005 / 006、テストは `tests/test_sim_options.cpp`（起動オプション）と `tests/test_sim_realtime.cpp`（行が 10 ms ごとに届くこと）です。
+要求・仕様は SPEC-SIM-005 / 006、テストは `tests/component/test_sim_options.cpp`（起動オプション）と `tests/system/test_sim_realtime.cpp`（行が 10 ms ごとに届くこと）です。
 
 ### 指令（運転・停止・異常リセット・負荷抵抗）
 
@@ -189,7 +189,7 @@ UART（115200 bps）の入出力は実時間モードと同じ形式で、`run <
 
 [scenarios/](scenarios/) に指令ファイルの例があります。`standard.txt` はオプションなしと同じ CSV を、`overload-recovery.txt` は過電流 → 異常リセット → 再運転 → 停止の CSV を出します。
 Rust 版も同じ指令ファイルから同じ CSV を出します（`just parity` で確かめます）。
-要求・仕様は SPEC-SIM-007 / 008、実装は `app_main/sim_command.c`（解析・反映・指令ファイル）と `app_main/sim_input.c`（標準入力を読むスレッド）、テストは `tests/test_sim_command.cpp` と `tests/test_sim_realtime.cpp` です。
+要求・仕様は SPEC-SIM-007 / 008、実装は `app_main/sim_command.c`（解析・反映・指令ファイル）と `app_main/sim_input.c`（標準入力を読むスレッド）、テストは `tests/component/test_sim_command.cpp`・`tests/integration/test_sim_command_apply.cpp`・`tests/system/test_sim_realtime.cpp` です。
 
 ## シミュレーション波形（過電流トリップ検証）
 

@@ -13,6 +13,23 @@ control_modes:
   - id: vector
     name: ベクトル制御
 
+# テストレベル（JSTQB Foundation Level シラバス V4.0 の 2.2.1 節）。テストケース ID の接頭辞で決める
+#   shared_from: 別の実装（ターゲット）のテストを、この実装の件数にも数える（書き方は {テストのある実装: [件数に加える実装]}）
+test_levels:
+  - {id: component, name: コンポーネントテスト, prefixes: [UT]}
+  - {id: integration, name: コンポーネント統合テスト, prefixes: [IT]}
+  - {id: system, name: システムテスト, prefixes: [ST, VB]}
+  - {id: system_integration, name: システム統合テスト, prefixes: [SIT], shared_from: {tool: [c, rs]}}
+  - {id: acceptance, name: 受け入れテスト, prefixes: [AT]}
+  - {id: static, name: 静的な検査（テストレベルではない）, prefixes: [SA]}
+
+# ソースコードのコメント以外に書いてあるテストの一覧（件数だけを数える）
+test_lists:
+  - {file: tools/virtual-board/tests/nucleo_g474re.robot, pattern: '^(VB-\d+) ', targets: [c, rs]}
+  # 設計書に手で書いた表（CI の比較 ST-10・11 と、静的な検査 SA-*）
+  - {file: embedded-inverter-blueprint-c/docs/design/test-design.md, pattern: '^\| ((?:SA|ST)-\d+[a-z]?) \|', targets: [c]}
+  - {file: embedded-inverter-blueprint-rs/docs/design/test-design.md, pattern: '^\| ((?:SA|ST)-\d+[a-z]?) \|', targets: [rs]}
+
 # トレース対象の実装。ソース中の @trace / @verifies（Rust は Trace: / Verifies:）タグを収集する
 targets:
   - id: c
@@ -25,9 +42,15 @@ targets:
       - library/**/*.c
       - app_main/*.c
       - firmware/*.c
-      - tests/*.cpp
+      - tests/**/*.cpp
       - CMakeLists.txt
       - cmake/*.cmake
+    # 置き場所とテストレベルの対応。ID のレベルと違えばエラーにする（上から順に最初に一致したもの）
+    level_paths:
+      - {pattern: '^tests/component/', level: component}
+      - {pattern: '^tests/integration/', level: integration}
+      - {pattern: '^tests/system/', level: system}
+      - {pattern: '^tests/acceptance/', level: acceptance}
     # パスからコンポーネント（XDDP マトリクスの列）を決める。上から順に最初に一致したもの
     components:
       - {pattern: '^layers/(\d\d_[a-z]+)/', name: '\1'}
@@ -44,6 +67,12 @@ targets:
       - Cargo.toml
       - crates/*/Cargo.toml
       - justfile
+    level_paths:
+      - {pattern: '/tests/component_\w+\.rs$', level: component}
+      - {pattern: '/tests/integration_\w+\.rs$', level: integration}
+      - {pattern: '/tests/system_\w+\.rs$', level: system}
+      - {pattern: '/tests/acceptance\.rs$', level: acceptance}
+      - {pattern: '/tests/static_\w+\.rs$', level: static}
     components:
       - {pattern: '^crates/(\w+)/', name: '\1'}
       - {pattern: '^(Cargo\.toml|justfile)$', name: build}
@@ -55,6 +84,12 @@ targets:
       - src/**/*.py
       - tests/*.py
       - pyproject.toml
+    level_paths:
+      - {pattern: '^tests/test_integration\.py$', level: integration}
+      - {pattern: '^tests/test_system\.py$', level: system}
+      - {pattern: '^tests/test_system_integration\.py$', level: system_integration}
+      - {pattern: '^tests/test_acceptance\.py$', level: acceptance}
+      - {pattern: '^tests/', level: component}
     components:
       - {pattern: '^src/waveform_viewer/(\w+)\.py', name: '\1'}
       - {pattern: '^tests/', name: tests}
@@ -66,6 +101,7 @@ inject:
   - embedded-inverter-blueprint-c/docs/design/test-design.md
   - embedded-inverter-blueprint-rs/docs/design/architecture-design.md
   - embedded-inverter-blueprint-rs/docs/design/test-design.md
+  - tools/waveform-viewer/README.md
 
 # 生成文書の出力先（リポジトリのルートから）
 output_dir: spec/generated
