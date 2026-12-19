@@ -34,7 +34,7 @@ uv run waveform-viewer --sim ../../embedded-inverter-blueprint-c/build/bin/sim_i
 # 実機（UART）
 uv run waveform-viewer --serial COM3 --baud 115200
 # 仮想評価ボード（tools/virtual-board の just run。設定値も変えるなら just run-tune）
-uv run waveform-viewer --serial socket://localhost:3456
+uv run waveform-viewer --virtual-board
 
 # UDP（既定ポート 50000）
 uv run waveform-viewer --udp
@@ -48,6 +48,7 @@ uv run waveform-viewer --file waveform.csv --speed 0
 
 | オプション | 意味 |
 |---|---|
+| `--virtual-board [場所]` | 仮想評価ボードの UART（3456 番）と、負荷トルクを変える窓口（3457 番）につなぐ。場所を省くと、この PC |
 | `--window 秒` | 表示する時間幅（1〜60、既定 5）。画面の「表示幅」でも変えられる |
 | `--no-trigger` | FAULT への遷移で止めない（画面の「FAULT でトリガ」でも切り替えられる） |
 | `--speed 倍率` | 記録の再生の速さ（実時間の倍率、既定 1。0 は待たずに一度に読み込む）。`--file` と画面の「CSV 読込」で使う |
@@ -82,7 +83,7 @@ uv run waveform-viewer --file result.csv --speed 0
 2 段目のボタンで、接続先に指令（`sim_inv` と同じ形式: `run <Hz>` / `stop` / `reset` / `load <Ω>`）を送ります。
 
 - **運転**: 「目標周波数」の値で運転します。**停止**は減速して止め、**異常リセット**は FAULT を STOP に戻します。
-- **負荷抵抗の変更**: シミュレーションの条件なので、シミュレータにつないでいるときだけ使えます（UART・UDP では無効）。ベクトル制御では、代わりに設定値の表の「負荷トルク」を使います。
+- **負荷抵抗の変更**: シミュレーションの条件なので、シミュレータにつないでいるときだけ使えます（UART・UDP では無効、仮想評価ボードでは隠れる）。ベクトル制御では、代わりに設定値の表の「負荷トルク」を使います。
 - 送り先は、シミュレータなら標準入力、UART ならそのポート、UDP なら最後にデータを送ってきた相手です。
 - 過電流で止まった直後は電流が大きく、すぐに異常リセットすると再び FAULT になります。負荷抵抗を戻し、電流が下がってからリセットします。
 
@@ -126,6 +127,20 @@ uv run waveform-viewer --file result.csv --speed 0
 
 *過電流しきい値を 6 A に下げて 40 Hz で運転し、V/f 比を 3 V/Hz にした後、負荷トルク 5 N·m を掛けた画面。電流が増え、過電流の判定が 3 回続いたところで FAULT になって止まった。*
 
+### 仮想評価ボードの負荷を変える
+
+`--virtual-board` でつなぐと、設定値の表の下の「仮想モータ」に負荷トルクが出ます（0〜30 N·m）。波形を見ながら、運転中も FAULT の後も変えられます。
+
+![負荷トルクを変えた画面](docs/screenshot-load.png)
+
+*50 Hz・負荷トルク 5 N·m の運転中に、負荷トルクを 20 N·m に変えた画面。点線が変えた時刻で、約 0.07 秒後に過電流の保護で FAULT になった。*
+
+- 目安は、定格が約 5 N·m、20 N·m では回れずに止まります。
+- 変えた時刻の縦線は、波形と 20 ms ほどずれることがあります（仮想モータとファームウェアで、時刻の数え始めが違うため）。
+- FAULT から戻すときは、負荷トルクを 0 にして、モータが止まってから「異常リセット」と「運転」を押します。
+- 窓口につながらないときは、表の場所に理由が出ます。波形はそのまま見られます。
+- 実機（`--serial`）につないだときは、出ません。
+
 ### 1 ms ごとの記録
 
 ASP3 を使う調整用のファームウェア（`just run-asp3-tune`）は、過電流を 1 ms ごとに判定し、約 5 ms で止めます。10 ms ごとの波形では見えないので、1 ms ごとの電流を 0.5 秒分ためて、後から送ります。つなぐと、変数の一覧の下に操作が出ます。
@@ -149,7 +164,7 @@ ASP3 を使う調整用のファームウェア（`just run-asp3-tune`）は、�
 flowchart LR
     subgraph SRC["取得元（sources.py）: 共通インタフェース Source"]
         P["ProcessSource<br/>sim_inv の標準出力"]
-        S["SerialSource<br/>UART（pyserial）"]
+        S["SerialSource<br/>UART（pyserial）<br/>MotorSource<br/>仮想モータの窓口"]
         U["UdpSource<br/>UDP"]
         F["FileSource<br/>記録の再生（recording.py）"]
     end
@@ -169,10 +184,10 @@ flowchart LR
 
 | モジュール | 役割 | 仕様 |
 |---|---|---|
-| `sources.py` | 取得元の共通インタフェース `Source`（start / lines / stop / send）と 3 種類の実装 | SPEC-TOOL-006、009 |
+| `sources.py` | 取得元の共通インタフェース `Source`（start / lines / stop / send）と 3 種類の実装。仮想モータの窓口 `MotorSource` | SPEC-TOOL-006、009、025 |
 | `samples.py` | 1 行を `Sample` に変換。ヘッダ・壊れた行・途中で切れた行は捨てる。断片を行に組み立てる | SPEC-TOOL-007 |
 | `buffer.py` | スレッドから安全に使えるリングバッファ。一杯のときだけ古い順に捨てて数える | SPEC-TOOL-008 |
-| `acquisition.py` | 描画と別のスレッドで取得し、件数（受信・変換・破棄）を数える | SPEC-TOOL-007、008、022 |
+| `acquisition.py` | 描画と別のスレッドで取得し、件数（受信・変換・破棄）を数える。仮想モータとの接続も持つ | SPEC-TOOL-007、008、022、026 |
 | `parameters.py` | 設定値の一覧・変更の記録・結果を、接続先の返事（`#` で始まる行）から作る | SPEC-TOOL-015〜017 |
 | `variables.py` | 変数の一覧と、選んだ変数の波形（`@` で始まる行）。CSV の保存 | SPEC-TOOL-018〜020、022 |
 | `captures.py` | 1 ms ごとの記録（`^` で始まる行）。CSV の保存 | SPEC-TOOL-023、024 |
@@ -204,10 +219,10 @@ uv run ruff format .       # 整形（CI は --check で検査）
 <!-- usdm:test-levels:tool:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 80 | UT-ACQ 3、UT-BUF 5、UT-CLI 1、UT-CPT 3、UT-DSP 11、UT-GUI 10、UT-PNL 9、UT-PRM 5、UT-REC 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 6 |
+| コンポーネントテスト | `UT-` | 84 | UT-ACQ 4、UT-BUF 5、UT-CLI 2、UT-CPT 3、UT-DSP 11、UT-GUI 10、UT-PNL 11、UT-PRM 5、UT-REC 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 6 |
 | コンポーネント統合テスト | `IT-` | 4 | IT-ACQ 2、IT-GUI 2 |
 | システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 3 | ST-CLI 3 |
-| システム統合テスト | `SIT-` | 10 | SIT-TOOL 10 |
+| システム統合テスト | `SIT-` | 11 | SIT-TOOL 11 |
 | 受け入れテスト | `AT-` | 1 | AT-TOOL 1 |
 | 静的な検査（テストレベルではない） | `SA-` | 0 | — |
 

@@ -1,4 +1,4 @@
-"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07〜11、操作パネル・設定値の表・変数の一覧・1 ms ごとの記録 UT-PNL-01〜09）. 画面を出さない Qt（offscreen）で動かす."""
+"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07〜11、操作パネル・設定値の表・変数の一覧・1 ms ごとの記録・仮想モータ UT-PNL-01〜11）. 画面を出さない Qt（offscreen）で動かす."""
 
 from __future__ import annotations
 
@@ -726,5 +726,99 @@ def test_capture_is_drawn_and_saved(app, tmp_path):
         assert curves.count_plot is None
         data = curves.current_curve.getData()[1]
         assert data is None or len(data) == 0
+    finally:
+        win.acquisition.stop()
+
+
+def window_with_motor(qt_app, motor_source) -> tuple[WaveformWindow, RecordingSource]:
+    """仮想評価ボードにつないだ画面を作る（ファームウェアは設定値を 1 つ持つ）."""
+    src, buf = RecordingSource(simulation=False), SampleBuffer()
+    fill(buf, running(11))
+    motor = Acquisition(motor_source, SampleBuffer())
+    win = WaveformWindow(DisplayController(buf), Acquisition(src, buf, motor))
+    for line in ("# param v_per_hz 4 0.5 8 V/Hz any", "# end params"):
+        win.acquisition.parameters.feed(line)
+    for line in ("# param load_nm 0 0 30 N·m any", "# end params"):
+        motor.parameters.feed(line)
+    return win, src
+
+
+# UT-PNL-10 仮想モータの負荷トルクを、設定値の表から変える
+#
+# - **目的**: ファームウェアの設定値と同じ操作で、指令が正しい相手に届くことを確認する。
+# - **技法**: 同値分割（ファームウェアの値・仮想モータの値・範囲の外）、状態遷移テスト（切断）
+# - **手順**:
+#   1. 仮想モータと一緒につないで再描画する
+#   2. 負荷トルクに 5、次に 31 を入れて「変更」を押す。V/f 比に 3 を入れて「変更」を押す
+#   3. 仮想モータとファームウェアの、変えた返事を受け取って再描画し、負荷トルクの「標準」を押す
+#   4. 仮想モータとの接続を切って再描画する
+# - **期待値**:
+#   - 手順 1: 表に 2 行が出て、負荷抵抗の欄は隠れる。つながっていない理由は出ない
+#   - 手順 2: 5 は仮想モータ、3 はファームウェアだけに送る。31 は送らずに理由を出す
+#   - 手順 3: 値が 5 になり、両方の変更に縦線が出る。「標準」は 0 を送る
+#   - 手順 4: 負荷トルクは押せなくなり、理由が出る。V/f 比は押せるまま
+# - **Verifies**: SPEC-TOOL-025 SPEC-TOOL-026
+def test_motor_load_is_changed_from_table(app):
+    source = BoardSource()
+    source.simulation = True
+    win, board = window_with_motor(app, source)
+    motor, panel = win.acquisition.motor, win.parameter_panel
+    motor.start()
+    try:
+        win.refresh()
+        assert list(panel.rows) == ["v_per_hz", "load_nm"] and "params" in source.sent
+        assert win.control_panel.load_spin.isHidden() and panel.motor_message.isHidden()
+        load, ratio = panel.rows["load_nm"], panel.rows["v_per_hz"]
+        assert load.button.isEnabled() and load.value.text() == "0 N·m"
+
+        for row, text in ((load, "5"), (load, "31"), (ratio, "3")):
+            row.edit.setText(text)
+            row.button.click()
+        assert [s for s in source.sent if s != "params"] == ["set load_nm 5.0"]
+        assert [s for s in board.sent if s != "params"] == ["set v_per_hz 3.0"]
+        assert "範囲は 0〜30 N·m" in load.result.text()
+
+        motor.parameters.feed("# ok set load_nm 5 0.050")
+        win.acquisition.parameters.feed("# ok set v_per_hz 3 0.060")
+        win.refresh()
+        assert load.value.text() == "5 N·m" and win.change_marks.count == 6
+        load.restore.click()
+        assert "set load_nm 0.0" in source.sent
+    finally:
+        motor.stop()
+    win.refresh()
+    assert not load.button.isEnabled() and ratio.button.isEnabled()
+    assert "つながっていない" in panel.motor_message.text() and not panel.motor_message.isHidden()
+
+
+# UT-PNL-11 つながらなかった理由を出し、記録を読み込むと消す
+#
+# - **目的**: 負荷トルクの行が出ない理由が分かり、別の接続先に替えると残らないことを確認する。
+# - **技法**: 異常系、状態遷移テスト（仮想評価ボード → 記録の再生）
+# - **手順**:
+#   1. つながらなかった仮想モータと一緒に、設定値を返さないファームウェアにつなぎ、再描画する
+#   2. 記録の CSV を読み込む
+# - **期待値**:
+#   - 手順 1: 表の場所に、理由だけが出る
+#   - 手順 2: 表が隠れ、操作パネルの負荷抵抗の欄が出る
+# - **Verifies**: SPEC-TOOL-026
+def test_motor_failure_is_shown(app, tmp_path):
+    buf = SampleBuffer()
+    fill(buf, running(11))
+    motor = Acquisition(RecordingSource(simulation=True, connected=False), SampleBuffer())
+    motor.error = OSError("refused")
+    win = WaveformWindow(
+        DisplayController(buf), Acquisition(RecordingSource(simulation=False), buf, motor)
+    )
+    win.refresh()
+    assert not win.parameter_panel.isHidden() and not win.parameter_panel.rows
+    assert "refused" in win.parameter_panel.motor_message.text()
+
+    path = tmp_path / "w.csv"
+    win.save_csv(path)
+    win.open_recording(path, 0.0)
+    try:
+        assert win.parameter_panel.isHidden() and not win.control_panel.load_spin.isHidden()
+        assert win.parameter_panel.motor_message.text() == ""
     finally:
         win.acquisition.stop()
