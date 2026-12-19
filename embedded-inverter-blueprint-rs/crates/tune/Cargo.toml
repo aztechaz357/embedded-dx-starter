@@ -1,0 +1,20 @@
+[package]
+name = "inv_tune"
+description = "Tuning commands for the firmware used only on the virtual board (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# 組み立て側の部品。調整用のファームウェア（firmware_tune）だけが使う
+[dependencies]
+inv_app = { path = "../01_app" }
+inv_middleware = { path = "../02_middleware" }
+
+[dev-dependencies]
+inv_hal_sim = { path = "../03_hal_sim" }
+# テストでは、割り込み禁止を全スレッド共通のロックで代用する
+critical-section = { version = "1.2", features = ["std"] }
+
+[lints]
+workspace = true

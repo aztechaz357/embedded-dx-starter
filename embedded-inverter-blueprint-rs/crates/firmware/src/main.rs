@@ -5,6 +5,7 @@
 //!
 //! - 出力: 制御周期ごとに CSV を 1 行（`time_s,state,freq_hz,voltage_v,current_a`）。`#` で始まる行は通知
 //! - 入力: `run <Hz>` / `stop` / `reset`、`timing`（制御周期のジッタを表示）、`timing reset`（計測をやり直す）
+//! - 調整用のファームウェア（同じソースを `firmware_tune` からビルドしたもの）だけ: 設定値と変数の指令（`inv_tune`）
 //!
 //! 優先度は、PWM の更新割り込み → UART の受信 → 制御周期（SysTick）の順に高い。
 #![no_std]
@@ -106,6 +107,9 @@ struct Status {
     voltage_v: f64,
     /// 計測した電流 \[A\]
     current_a: f64,
+    /// 変数の値
+    #[cfg(feature = "tune")]
+    values: inv_tune::Values,
 }
 
 impl Status {
@@ -116,6 +120,8 @@ impl Status {
             freq_hz: app.freq_hz(),
             voltage_v: app.voltage_v(),
             current_a: app.current_a(),
+            #[cfg(feature = "tune")]
+            values: inv_tune::Values::of(app),
         }
     }
 }
@@ -149,31 +155,94 @@ fn send_timing(uart: &mut Uart) {
     };
 }
 
-/// UART で受け取った 1 行を指令として実行する
-///
-/// Trace: SPEC-FW-002, SPEC-FW-003
-fn handle_line(uart: &mut Uart, line: &str) {
-    match line {
-        "timing" => return send_timing(uart),
-        "timing reset" => return TASK.reset_timing(),
-        _ => {}
+/// UART の記録と指令、LED
+struct Console {
+    /// UART
+    uart: Uart,
+    /// LED
+    led: board::Led,
+    /// 最後に送った記録の、制御周期の回数
+    sent: u32,
+    /// 選んだ変数
+    #[cfg(feature = "tune")]
+    watch: inv_tune::Watch,
+}
+
+impl Console {
+    /// 新しい制御周期があれば、その記録を送り、LED を更新する
+    ///
+    /// Trace: SPEC-FW-002
+    fn report(&mut self) {
+        // 番号と状態を、同じ周期の組で読む
+        let (ticks, status) = critical_section::with(|_| {
+            (
+                TICKS.load(Ordering::Relaxed),
+                TASK.with(|app| Status::of(app)),
+            )
+        });
+        if let (true, Some(status)) = (ticks != self.sent, status) {
+            self.sent = ticks; // 送信が間に合わなかった周期は飛ばす
+            send_row(&mut self.uart, ticks - 1, &status);
+            #[cfg(feature = "tune")]
+            let _ = self
+                .watch
+                .write_row(ticks - 1, &status.values, &mut self.uart);
+            // RUN で点灯、FAULT で点滅、STOP で消灯
+            let on = match status.state {
+                InverterState::Run => true,
+                InverterState::Fault => (ticks / FAULT_BLINK).is_multiple_of(2),
+                InverterState::Stop => false,
+            };
+            self.led.set(on);
+        }
     }
-    match parse_command(line) {
-        Ok(None) => {}
-        Ok(Some(Command::Run(hz))) => {
-            TASK.with(|app| app.start(hz));
+
+    /// 設定値か変数の指令を実行する。一覧は長いので、1 行ごとに新しい記録も送り、CSV の行が抜けないようにする
+    ///
+    /// Trace: SPEC-FW-012, SPEC-FW-014
+    #[cfg(feature = "tune")]
+    fn tune(&mut self, line: &str) {
+        let tick = TICKS.load(Ordering::Relaxed);
+        let list = inv_tune::execute(line, &TASK, tick, &mut self.watch, &mut self.uart);
+        if let Ok(Some(list)) = list {
+            let mut index = 0;
+            while list.write_line(index, &TASK, &mut self.uart) == Ok(true) {
+                self.report();
+                index += 1;
+            }
         }
-        Ok(Some(Command::Stop)) => {
-            TASK.with(InverterApp::stop);
+    }
+
+    /// UART で受け取った 1 行を指令として実行する
+    ///
+    /// Trace: SPEC-FW-002, SPEC-FW-003
+    fn handle_line(&mut self, line: &str) {
+        #[cfg(feature = "tune")]
+        if inv_tune::is_command(line) {
+            return self.tune(line);
         }
-        Ok(Some(Command::Reset)) => {
-            TASK.with(InverterApp::reset_fault);
+        match line {
+            "timing" => return send_timing(&mut self.uart),
+            "timing reset" => return TASK.reset_timing(),
+            _ => {}
         }
-        Ok(Some(Command::Load(_) | Command::Torque(_) | Command::Quit)) => {
-            let _ = writeln!(uart, "# command error: simulator only");
-        }
-        Err(e) => {
-            let _ = writeln!(uart, "# command error: {e}");
+        match parse_command(line) {
+            Ok(None) => {}
+            Ok(Some(Command::Run(hz))) => {
+                TASK.with(|app| app.start(hz));
+            }
+            Ok(Some(Command::Stop)) => {
+                TASK.with(InverterApp::stop);
+            }
+            Ok(Some(Command::Reset)) => {
+                TASK.with(InverterApp::reset_fault);
+            }
+            Ok(Some(Command::Load(_) | Command::Torque(_) | Command::Quit)) => {
+                let _ = writeln!(self.uart, "# command error: simulator only");
+            }
+            Err(e) => {
+                let _ = writeln!(self.uart, "# command error: {e}");
+            }
         }
     }
 }
@@ -207,32 +276,21 @@ fn main() -> ! {
     let _ = writeln!(uart, "time_s,state,freq_hz,voltage_v,current_a");
     interrupts.start(CONTROL_HZ);
 
+    let mut console = Console {
+        uart,
+        led,
+        sent: 0,
+        #[cfg(feature = "tune")]
+        watch: inv_tune::Watch::new(),
+    };
     let mut line = LineBuffer::new();
-    let mut sent = 0;
     loop {
-        // 番号と状態を、同じ周期の組で読む
-        let (ticks, status) = critical_section::with(|_| {
-            (
-                TICKS.load(Ordering::Relaxed),
-                TASK.with(|app| Status::of(app)),
-            )
-        });
-        if let (true, Some(status)) = (ticks != sent, status) {
-            sent = ticks; // 送信が間に合わなかった周期は飛ばす
-            send_row(&mut uart, ticks - 1, &status);
-            // RUN で点灯、FAULT で点滅、STOP で消灯
-            let on = match status.state {
-                InverterState::Run => true,
-                InverterState::Fault => (ticks / FAULT_BLINK).is_multiple_of(2),
-                InverterState::Stop => false,
-            };
-            led.set(on);
-        }
+        console.report();
         while let Some(byte) = uart::received() {
             match line.push(byte) {
-                Some(Ok(text)) => handle_line(&mut uart, text),
+                Some(Ok(text)) => console.handle_line(text),
                 Some(Err(e)) => {
-                    let _ = writeln!(uart, "# command error: {e}");
+                    let _ = writeln!(console.uart, "# command error: {e}");
                 }
                 None => {}
             }

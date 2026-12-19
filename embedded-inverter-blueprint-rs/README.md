@@ -62,6 +62,8 @@ embedded-inverter-blueprint-rs/
 │   ├── library/              inv_library           共通の数学関数（no_std）→ なし
 │   ├── command/              inv_command           指令の解析（no_std、PC と実機で共用）→ なし
 │   ├── firmware/             nucleo_g474re (bin)   評価ボードのファームウェア（no_std）→ app, middleware, hal_*, command
+│   ├── firmware_tune/        nucleo_g474re_tune (bin) 調整用のファームウェア。ソースは firmware と共用（no_std）→ firmware と同じ, tune
+│   ├── tune/                 inv_tune              設定値と変数の指令（no_std、調整用だけ）→ app, middleware
 │   └── app_main/             sim_inv (bin)         DI の組み立てとシナリオ実行 → app, middleware, hal_sim, command
 ├── docs/
 │   ├── mermaid-header.html    # cargo doc で Mermaid を描画するヘッダ
@@ -167,6 +169,8 @@ just setup-nightly   # 分岐カバレッジ（just cov-branch）を計測する
 just stm32                                                  # target/thumbv7em-none-eabihf/release/nucleo_g474re
 cd ../tools/virtual-board && just install && just test-rs   # 仮想評価ボードで自動テスト（Linux / WSL2）
 ```
+
+`just stm32` は、設定値を動作中に変えられる**調整用のファームウェア** `nucleo_g474re_tune` も作ります（`just test-rs-tune` で自動テスト、`just run-rs-tune` で実時間で動かす）。仮想評価ボードだけで使い、**実機には書き込まないでください**。使い方は[仮想評価ボードの README](../tools/virtual-board/README.md) にあります。
 
 **実機では未確認**です。設計と注意点は [アーキテクチャ設計書](docs/design/architecture-design.md) の 4.2〜4.4 節にあります。
 

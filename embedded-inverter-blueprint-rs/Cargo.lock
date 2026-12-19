@@ -219,6 +219,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "inv_firmware_tune"
+version = "0.1.0"
+dependencies = [
+ "cortex-m-rt",
+ "critical-section",
+ "inv_app",
+ "inv_command",
+ "inv_hal_nucleo_g474re",
+ "inv_hal_stm32",
+ "inv_middleware",
+ "inv_tune",
+]
+
+[[package]]
 name = "inv_hal"
 version = "0.1.0"
 
@@ -275,6 +289,16 @@ dependencies = [
  "inv_hal",
  "inv_library",
  "proptest",
+]
+
+[[package]]
+name = "inv_tune"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "inv_app",
+ "inv_hal_sim",
+ "inv_middleware",
 ]
 
 [[package]]

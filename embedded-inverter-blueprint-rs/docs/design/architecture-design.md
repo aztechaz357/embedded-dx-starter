@@ -169,6 +169,8 @@ flowchart TB
 | `inv_command` | なし | ✅ | 指令（`run 50`・`torque 1` など）の解析。PC と実機の main だけが使う（`load`・`torque` は PC だけで効く） |
 | `app_main` | `inv_app`, `inv_middleware`, `inv_hal_sim`, `inv_command` | — | DI とシナリオの実行 |
 | `inv_firmware` | `inv_app`, `inv_middleware`, `inv_hal_stm32`, `inv_hal_nucleo_g474re`, `inv_command`, `cortex-m-rt` ほか | ✅ | DI、割り込みの処理、UART での操作と記録（4.4 節） |
+| `inv_tune` | `inv_app`, `inv_middleware` | ✅ | 設定値と変数の指令。調整用のファームウェアだけが使う |
+| `inv_firmware_tune` | `inv_firmware` と同じものと `inv_tune` | ✅ | 調整用のファームウェア（仮想評価ボードだけで使う） |
 
 ### 4.1 DIP（依存性逆転の原則）とは
 
@@ -295,6 +297,7 @@ NUCLEO-G474RE で動く実行ファイル `nucleo_g474re` を作る（SPEC-FW-00
 | `LPUART1` | 14 | 受け取った 1 byte をバッファに入れる |
 | `SysTick` | 15（低） | 制御周期（0.01 s）の処理 |
 
+- **調整用のファームウェア**: 設定値を動作中に変える指令（SPEC-FW-012〜014）は、`crates/tune`（`inv_tune`）に置き、別のパッケージ `crates/firmware_tune` だけが使う。`main.rs` は共用し、指令を呼ぶ部分だけを feature `tune` で分ける。通常の `nucleo_g474re` は `inv_tune` に依存しないので、指令の処理が入らない（SA-ARCH-03、SPEC-FW-015）。検査と反映は 1 回の `ControlTask::with` の中で行う。
 - **HAL クレートの範囲**: クロックと端子は `stm32g4xx-hal` で設定する。端子に割り当てられない周辺回路の番号は、コンパイルエラーになる。TIM1・ADC1・LPUART1 はレジスタを直接設定する。`stm32g4xx-hal` 0.1.0 の PWM は初期化の途中で出力を許可し、遮断中の端子のレベルと AD 変換の開始も設定できないためである（ADR-6）。
 - **AD 変換の停止の検出**: 前の制御周期から新しい変換が 1 回も終わっていなければ、計測の失敗として `Fault` にする（SPEC-HW-014）。このとき CSV の電流は 999.999 A と表示する。
 - **レジスタを使う場所**: レジスタと CPU の周辺回路は `inv_hal_nucleo_g474re` だけが操作する。`inv_firmware` は `stm32g4xx-hal`・`cortex-m` に依存せず、起動処理の `cortex-m-rt` だけを使う（`tests/static_architecture.rs` で検査する）。
@@ -883,6 +886,8 @@ embedded-inverter-blueprint-rs/
 │   ├── library/        inv_library     src/lib.rs（数学関数と定数）
 │   ├── command/        inv_command     src/lib.rs（指令の解析。PC と実機で共用）
 │   ├── firmware/       inv_firmware    src/main.rs（bin: nucleo_g474re）, memory.x
+│   ├── firmware_tune/  inv_firmware_tune  Cargo.toml だけ（bin: nucleo_g474re_tune。ソースは firmware と共用）
+│   ├── tune/           inv_tune        src/lib.rs（設定値と変数の指令。調整用だけ）
 │   └── app_main/       sim_inv         src/main.rs, target.rs（制御ソフトとモータの組み立て）, command.rs, debug.rs（設定値）, watch.rs（変数）, tests/static_architecture.rs（依存の検査）ほか
 ├── docs/mermaid-header.html    # cargo doc に Mermaid を埋め込むためのヘッダ
 └── justfile
