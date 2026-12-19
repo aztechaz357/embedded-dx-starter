@@ -66,10 +66,10 @@ static double read_motor_r_ohm(const SimTarget *t)
 
 /** @brief V/f 制御で選べる変数（足すときは、読む関数を作り、ここに 1 行足す） */
 static const VarEntry g_vf_vars[] = {
-    {"freq_hz", "Hz", read_freq_hz},          {"voltage_v", "V", read_voltage_v},
-    {"current_a", "A", read_current_a},       {"target_hz", "Hz", read_target_hz},
-    {"run_cmd", "-", read_run_cmd},           {"oc_count", "回", read_oc_count},
-    {"gate_on", "-", read_gate_on},           {"motor_r_ohm", "Ω", read_motor_r_ohm},
+    {"freq_hz", "Hz", read_freq_hz},    {"voltage_v", "V", read_voltage_v},
+    {"current_a", "A", read_current_a}, {"target_hz", "Hz", read_target_hz},
+    {"run_cmd", "-", read_run_cmd},     {"oc_count", "回", read_oc_count},
+    {"gate_on", "-", read_gate_on},     {"motor_r_ohm", "Ω", read_motor_r_ohm},
 };
 
 /**
@@ -101,8 +101,8 @@ static bool parse_names(const char *names, const SimTarget *target, SimWatch *wa
         size_t i = 0U;
         size_t k;
 
-        while ((i < var_count(target)) && ((strlen(g_vf_vars[i].name) != len) ||
-                                           (strncmp(g_vf_vars[i].name, p, len) != 0))) {
+        while ((i < var_count(target)) &&
+               ((strlen(g_vf_vars[i].name) != len) || (strncmp(g_vf_vars[i].name, p, len) != 0))) {
             ++i;
         }
         if (i == var_count(target)) {
