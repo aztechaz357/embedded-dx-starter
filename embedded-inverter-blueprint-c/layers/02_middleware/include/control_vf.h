@@ -10,6 +10,8 @@
 
 #include <stdbool.h>
 
+#include "control_param.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -35,10 +37,27 @@ typedef struct OcFilter {
     unsigned int count; /**< 過電流の判定が連続した制御周期の数（N で飽和する） */
 } OcFilter;
 
+/** @brief 動作中に変えられる制御パラメータ */
+typedef enum VfParam {
+    VF_PARAM_V_PER_HZ = 0, /**< VfConfig::v_per_hz */
+    VF_PARAM_ACCEL_RATE,   /**< VfConfig::accel_rate_hz_s */
+    VF_PARAM_MAX_VOLTAGE,  /**< VfConfig::max_voltage_v */
+    VF_PARAM_OC_THRESHOLD, /**< VfConfig::oc_threshold_a */
+    VF_PARAM_OC_TRIP_COUNT /**< VfConfig::oc_trip_count */
+} VfParam;
+
+#define VF_MIN_V_PER_HZ        0.5f   /**< V/f 比の最小 [V/Hz] */
+#define VF_MAX_V_PER_HZ        8.0f   /**< V/f 比の最大 [V/Hz] */
+#define VF_MIN_ACCEL_RATE_HZ_S 1.0f   /**< 加減速レートの最小 [Hz/s] */
+#define VF_MAX_ACCEL_RATE_HZ_S 200.0f /**< 加減速レートの最大 [Hz/s] */
+#define VF_MIN_MAX_VOLTAGE_V   10.0f  /**< 出力電圧上限の最小 [V] */
+#define VF_MIN_OC_THRESHOLD_A  1.0f   /**< 過電流しきい値の最小 [A] */
+
 /** @brief V/f 制御器の状態 */
 typedef struct VfController {
-    VfConfig cfg;    /**< 制御パラメータ */
-    float freq_hz;   /**< 現在の出力周波数 [Hz] */
+    VfConfig cfg;  /**< 制御パラメータ（vf_set_param で変えられる） */
+    VfConfig base; /**< 初期化のときのパラメータ（保護と上限の値は、これより緩くできない） */
+    float freq_hz; /**< 現在の出力周波数 [Hz] */
     float target_hz; /**< 目標周波数 [Hz] */
 } VfController;
 
@@ -49,6 +68,42 @@ typedef struct VfController {
  * @trace SPEC-CMD-001
  */
 void vf_init(VfController *vf, const VfConfig *cfg);
+
+/**
+ * @brief 制御パラメータを変えてよい範囲と条件を返す
+ *
+ * 出力電圧上限・過電流しきい値・過電流の判定回数は STOP のときだけ変えられ、最大は初期化のときの値とする
+ * （安全な側にだけ変えられる）。
+ *
+ * @param vf 制御器
+ * @param id 制御パラメータ（知らない番号なら、何も受け付けない範囲を返す）
+ * @return 範囲と条件
+ * @trace SPEC-PARAM-002 SPEC-PARAM-003
+ */
+ParamRange vf_get_param_range(const VfController *vf, VfParam id);
+
+/**
+ * @brief 制御パラメータの今の値を返す
+ * @param vf 制御器
+ * @param id 制御パラメータ
+ * @return 今の値（判定回数も小数で返す。知らない番号なら 0）
+ * @trace SPEC-PARAM-001
+ */
+float vf_get_param(const VfController *vf, VfParam id);
+
+/**
+ * @brief 制御パラメータを 1 つ変える。受け付けないときは、何も変えない
+ *
+ * 過電流の判定が続いた回数は 0 に戻さない。変更を繰り返しても、トリップを遅らせることはできない。
+ *
+ * @param vf      制御器
+ * @param id      制御パラメータ
+ * @param value   新しい値
+ * @param stopped STOP か
+ * @return 受け付けたら PARAM_OK、だめなら理由
+ * @trace SPEC-PARAM-001 SPEC-PARAM-002 SPEC-PARAM-003
+ */
+ParamResult vf_set_param(VfController *vf, VfParam id, float value, bool stopped);
 
 /**
  * @brief 周波数・目標を 0 Hz に戻す（パラメータは保持）

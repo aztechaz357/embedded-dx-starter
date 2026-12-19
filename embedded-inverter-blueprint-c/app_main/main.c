@@ -32,6 +32,7 @@
 #include "sim_clock.h"
 #include "sim_command.h"
 #include "sim_command_vec.h"
+#include "sim_debug.h"
 #include "sim_input.h"
 #include "sim_inverter.h"
 #include "sim_options.h"
@@ -39,37 +40,36 @@
 
 /** @brief 標準シナリオ（0.1 s で 50 Hz 運転、1.5 s で負荷抵抗を 5 Ω に急減） */
 static SimTimedCommand g_scenario[] = {
-    {10, {SIM_CMD_RUN, 50.0}},
-    {150, {SIM_CMD_LOAD, 5.0}},
+    {10, {SIM_CMD_RUN, 50.0, ""}},
+    {150, {SIM_CMD_LOAD, 5.0, ""}},
 };
 
 /** @brief ベクトル制御の標準シナリオ（0.1 s で 50 Hz 運転、1.5 s で負荷トルクを 1 N·m に） */
 static SimTimedCommand g_vec_scenario[] = {
-    {10, {SIM_CMD_RUN, 50.0}},
-    {150, {SIM_CMD_TORQUE, 1.0}},
+    {10, {SIM_CMD_RUN, 50.0, ""}},
+    {150, {SIM_CMD_TORQUE, 1.0, ""}},
 };
-
-/** @brief 制御方式ごとの、指令を反映する先 */
-typedef struct {
-    SimControl control;   /**< 制御方式 */
-    AppContext *app;      /**< V/f 制御のソフト（SIM_CONTROL_VF のとき） */
-    SimInverter *motor;   /**< RL 一次遅れの模擬モータ（SIM_CONTROL_VF のとき） */
-    VecAppContext *vapp;  /**< ベクトル制御のソフト（SIM_CONTROL_VECTOR のとき） */
-    SimVecInverter *pmsm; /**< 仮想 PMSM（SIM_CONTROL_VECTOR のとき） */
-} SimTarget;
 
 /**
  * @brief 指令 1 つを、選んだ制御方式のソフトとモータに反映する
  * @param cmd    指令
+ * @param step   今の制御周期の番号
  * @param target 反映する先
- * @trace SPEC-SIM-007 SPEC-VEC-023
+ * @trace SPEC-SIM-007 SPEC-VEC-023 SPEC-PARAM-001 SPEC-PARAM-005
  */
-static void apply_one(const SimCommand *cmd, const SimTarget *target)
+static void apply_one(const SimCommand *cmd, long step, const SimTarget *target)
 {
-    if (target->control == SIM_CONTROL_VECTOR) {
+    if (cmd->kind == SIM_CMD_DEBUG) {
+        sim_debug_execute(cmd->text, target, (double)step * SIM_DT_S, stdout);
+    } else if (target->control == SIM_CONTROL_VECTOR) {
         sim_command_apply_vec(cmd, target->vapp, target->pmsm);
+    } else if (!sim_command_apply(cmd, target->app, target->motor)) {
+        (void)fprintf(stderr,
+                      "sim_inv: 指令を無視しました（load の抵抗が大きすぎて、模擬モータの計算が"
+                      "発散します: %g）\n",
+                      cmd->value);
     } else {
-        sim_command_apply(cmd, target->app, target->motor);
+        /* 反映した */
     }
 }
 
@@ -134,7 +134,7 @@ static bool apply_commands(SimScript *script, long step, bool use_stdin, const S
         if (cmd->kind == SIM_CMD_QUIT) {
             return false;
         }
-        apply_one(cmd, target);
+        apply_one(cmd, step, target);
     }
     while (use_stdin && sim_input_poll(line, sizeof line)) {
         SimCommand in;
@@ -144,7 +144,7 @@ static bool apply_commands(SimScript *script, long step, bool use_stdin, const S
             if (in.kind == SIM_CMD_QUIT) {
                 return false;
             }
-            apply_one(&in, target);
+            apply_one(&in, step, target);
             break;
         case SIM_CMD_PARSE_ERROR:
             (void)fprintf(stderr, "sim_inv: 指令を無視しました（%s）\n", err);

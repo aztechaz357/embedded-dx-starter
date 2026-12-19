@@ -46,6 +46,16 @@ impl SimMotor {
         self.resistance_ohm
     }
 
+    /// 計算が振動も発散もしない、最大の抵抗 `L / dt` \[Ω\]
+    ///
+    /// 前進オイラー法では、1 ステップごとに目標との差が `1 - R dt / L` 倍になる。`R dt / L` が 1 を超えると、
+    /// 実際のモータにない振動が出て、2 を超えると発散する。
+    ///
+    /// Trace: SPEC-PARAM-005
+    pub fn max_resistance_ohm(&self, dt_s: f64) -> f64 {
+        self.inductance_h / dt_s
+    }
+
     /// ゲートが有効か
     pub const fn gate_on(&self) -> bool {
         self.gate_on
@@ -88,7 +98,7 @@ impl SimMotor {
 
 #[cfg(test)]
 mod tests {
-    //! Hardware 層（模擬モータ）のコンポーネントテスト（UT-DRV-01〜03）
+    //! Hardware 層（模擬モータ）のコンポーネントテスト（UT-DRV-01〜04）
     //!
     //! - 目的: シミュレーションの物理モデル（RL 一次遅れ回路）を検証する（C 言語版の `test_hardware_sim_motor.cpp` と同じケース）
     //! - テストケース ID（UT-xx-nn）は `docs/design/test-design.md`、仕様 ID（SPEC-xx-nnn）は `spec/usdm/*.yaml` と対応する。
@@ -156,5 +166,36 @@ mod tests {
         let mut m = SimMotor::new(20.0, 0.5);
         m.set_resistance(5.0);
         assert!((m.resistance_ohm() - 5.0).abs() < f64::EPSILON);
+    }
+
+    /// UT-DRV-04 使える抵抗の端では、電流が振動も発散もしない
+    ///
+    /// - **目的**: 受け付ける範囲の計算が正しく、範囲の端でも意味のある電流になることを確認する。
+    /// - **技法**: 境界値分析（R × dt ÷ L = 1）と、範囲の外（2.2）との比較
+    /// - **前提**: L = 0.5 H、刻み 10 ms
+    /// - **手順**:
+    ///   1. 最大の抵抗を求める
+    ///   2. 50 Ω で 200 V を 100 ステップ掛ける
+    ///   3. 110 Ω にして 100 ステップ進める
+    /// - **期待値**:
+    ///   - 手順 1: 50 Ω（誤差 1e-9 未満）
+    ///   - 手順 2: どのステップでも 4 A（V ÷ R）を超えず、最後は 4 A
+    ///   - 手順 3: 1000 A を超える（発散する）
+    /// - **Verifies**: SPEC-PARAM-005
+    #[test]
+    fn limit_keeps_integration_stable() {
+        let mut m = SimMotor::new(50.0, 0.5);
+        assert!((m.max_resistance_ohm(0.01) - 50.0).abs() < 1e-9);
+        m.apply_voltage(200.0);
+        for _ in 0..100 {
+            m.step(0.01);
+            assert!(m.current_a() < 4.0 + 1e-9);
+        }
+        assert!((m.current_a() - 4.0).abs() < 1e-6);
+        m.set_resistance(110.0);
+        for _ in 0..100 {
+            m.step(0.01);
+        }
+        assert!(m.current_a().abs() > 1000.0);
     }
 }

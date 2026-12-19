@@ -1,6 +1,6 @@
 /**
  * @file test_sim_command_apply.cpp
- * @brief 指令と制御ソフト・模擬モータのコンポーネント統合テスト（IT-SCMD-01〜02）
+ * @brief 指令と制御ソフト・模擬モータのコンポーネント統合テスト（IT-SCMD-01〜03）
  *
  * @par テスト対象
  * sim_command・sim_command_vec から、Application 層を通って HAL 層の模擬インバータまでのインタフェース。
@@ -153,6 +153,43 @@ TEST(SimCommandApplyTest, AppliesCommandsToVectorAppAndPmsm)
     c = {SIM_CMD_QUIT, 0.0};
     sim_command_apply_vec(&c, &vapp, &pmsm);
     EXPECT_EQ(vec_app_get_state(&vapp), INV_STATE_STOP);
+}
+
+/**
+ * @test IT-SCMD-03 計算が発散する負荷抵抗は反映しない
+ * @par 目的
+ * load の指令で、模擬モータの電流が実際にない大きさになることを防ぐ。
+ * @verifies SPEC-PARAM-005
+ * @par 技法
+ * 境界値分析（R × 10 ms ÷ L = 1 になる 50 Ω と、その外の 50.1 Ω）
+ * @par 前提
+ * 本物の Application 層に模擬モータ（20 Ω、0.5 H）をつなぐ
+ * @par 手順
+ * -# load 1000、load 50.1 を反映する
+ * -# load 50 を反映する
+ * @par 期待値
+ * - 手順 1: どちらも戻り値 = false で、抵抗は 20 Ω のまま
+ * - 手順 2: 戻り値 = true で、抵抗は 50 Ω
+ */
+TEST(SimCommandApplyTest, RejectsLoadThatDiverges)
+{
+    const VfConfig cfg = {4.0f, 200.0f, 50.0f, 15.0f, OC_TRIP_COUNT};
+    SimInverter motor;
+    sim_inverter_init(&motor, 20.0f, 0.5f);
+    const HalInverter hal = sim_inverter_as_hal(&motor);
+    AppContext app;
+    InverterIo io;
+    inverter_io_init(&io, &hal);
+    app_init(&app, &io, &cfg);
+
+    for (const double bad : {1000.0, 50.1}) {
+        const SimCommand c{SIM_CMD_LOAD, bad, ""};
+        EXPECT_FALSE(sim_command_apply(&c, &app, &motor)) << bad;
+        EXPECT_FLOAT_EQ(sim_inverter_get_load_ohm(&motor), 20.0f);
+    }
+    const SimCommand c{SIM_CMD_LOAD, 50.0, ""};
+    EXPECT_TRUE(sim_command_apply(&c, &app, &motor));
+    EXPECT_FLOAT_EQ(sim_inverter_get_load_ohm(&motor), 50.0f);
 }
 
 }  // namespace

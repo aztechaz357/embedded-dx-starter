@@ -1,0 +1,80 @@
+# USDM: 動作中の設定値の変更（波形を見ながらの調整）
+group: PARAM
+title: 設定値の変更
+control_modes: [common]
+summary: >-
+  シミュレーションを止めずに、制御の設定値とモータの定数を変えられるようにする。
+  波形表示ツールから使い、変えた結果をその場の波形で確かめる。設計は C 版の設計書 debug-tool.md にある。
+
+parameters:
+  - name: param_v_per_hz
+    value: 0.5〜8
+    unit: V/Hz
+    text: V/f 比を変えてよい範囲
+  - name: param_accel_rate_hz_s
+    value: 1〜200
+    unit: Hz/s
+    text: 加減速レートを変えてよい範囲
+  - name: param_max_voltage_min_v
+    value: 10
+    unit: V
+    text: 出力電圧上限の最小。最大は起動したときの値
+  - name: param_oc_threshold_min_a
+    value: 1
+    unit: A
+    text: 過電流しきい値の最小。最大は起動したときの値
+  - name: param_motor_l_h
+    value: 0.05〜5
+    unit: H
+    text: 模擬モータのインダクタンスを変えてよい範囲
+
+requirements:
+  - id: REQ-PARAM-01
+    text: 動作中に、制御の設定値を変えられること
+    reason: 設定値を変えるたびにソースを直してビルドし直すと、調整に時間が掛かり、変える前と後を同じ波形で見比べられないため
+    status: implemented
+    since: 0.9.0
+    specs:
+      - id: SPEC-PARAM-001
+        text: >-
+          設定値の一覧（名前・今の値・範囲・単位・変えられるとき）を返す。名前と値を指定すると設定値を 1 つ変え、
+          次の制御周期から使う。返事には、変えた後の値と時刻を入れる
+        targets: [c]
+        note: Rust 版は、C 版で形式を確かめてからそろえる
+      - id: SPEC-PARAM-002
+        text: >-
+          範囲の外の値・数でない値・整数だけの値に指定した整数でない値・知らない名前は、理由を返して断る。
+          断ったときは、前の値のまま動き続ける
+        params: [param_v_per_hz, param_accel_rate_hz_s, param_max_voltage_min_v, param_oc_threshold_min_a, param_motor_l_h]
+        targets: [c]
+        note: Rust 版は、C 版で形式を確かめてからそろえる
+
+  - id: REQ-PARAM-02
+    text: 設定値を変えても、保護が弱くならないこと
+    reason: 調整の途中の誤った操作で、過電流を見つけられないまま運転を続けると、インバータとモータを壊すため
+    status: implemented
+    since: 0.9.0
+    specs:
+      - id: SPEC-PARAM-003
+        text: >-
+          過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、起動したときの値より大きくできない。
+          判定回数は 1 以上とする。変えても、過電流の判定が続いた回数は 0 に戻さない
+        targets: [c]
+        note: 判定が続いた回数を 0 に戻すと、変更を繰り返すだけでトリップを遅らせることができてしまうため
+
+  - id: REQ-PARAM-03
+    text: モータの条件を変えても、意味のある計算結果が得られること
+    reason: 計算が発散すると、実際には流れない大きな電流が波形に出て、制御の不具合と見分けられないため
+    status: implemented
+    since: 0.9.0
+    specs:
+      - id: SPEC-PARAM-004
+        text: 模擬モータの負荷抵抗とインダクタンスを、動作中にいつでも変えられる。変えた瞬間の電流は変えない
+        params: [param_motor_l_h]
+        targets: [c]
+        note: Rust 版は、C 版で形式を確かめてからそろえる
+      - id: SPEC-PARAM-005
+        text: >-
+          模擬モータの抵抗 × 制御周期 ÷ インダクタンスが 1 を超える組み合わせは、理由を出して断る。
+          負荷抵抗を変える指令（SPEC-SIM-007 の load）でも同じとする
+        note: 1 を超えると実際のモータにない振動が出て、2 を超えると発散する。標準のインダクタンス（0.5 H）では 50 Ω まで使える

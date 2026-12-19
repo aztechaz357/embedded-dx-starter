@@ -1,6 +1,6 @@
 /**
  * @file test_middleware_vf.cpp
- * @brief Middleware 層（control_vf）のコンポーネントテスト（UT-MW-01〜19）
+ * @brief Middleware 層（control_vf）のコンポーネントテスト（UT-MW-01〜24）
  *
  * @par テスト対象
  * control_vf.h の加減速ランプ（vf_ramp_step）・V/f 演算（vf_calc_voltage）・
@@ -511,6 +511,153 @@ TEST(OcFilterTest, TripCountIsConfigurableAndZeroAlwaysTrips)
 
     oc_filter_reset(&filter);
     EXPECT_TRUE(oc_filter_update(&filter, 0U, false));
+}
+
+// ---- 設定値の変更（vf_set_param・param_check） ----
+
+/**
+ * @brief 設定値の変更のテストで使う制御器を作る（標準パラメータ）
+ * @return 初期化した制御器
+ */
+VfController MakeParamController()
+{
+    const VfConfig cfg = {4.0f, 200.0f, 50.0f, 15.0f, OC_TRIP_COUNT};
+    VfController vf{};
+    vf_init(&vf, &cfg);
+    return vf;
+}
+
+/**
+ * @test UT-MW-21 設定値は範囲の端まで変えられ、その外と NaN は断る
+ * @par 目的
+ * 誤った値を受け付けず、断ったときは前の値を保つことを確認する。
+ * @verifies SPEC-PARAM-001 SPEC-PARAM-002
+ * @par 技法
+ * 境界値分析（範囲の両端とその外）と同値分割（NaN・無限大）
+ * @pre 標準パラメータ（V/f 比 4、電圧上限 200 V、加減速 50 Hz/s、しきい値 15 A、3 回）、STOP
+ * @par 手順
+ * -# 5 つの設定値それぞれに、範囲の最小と最大を指定する
+ * -# 最小より小さい値、最大より大きい値、NaN、無限大を指定する
+ * @par 期待値
+ * - 手順 1: すべて PARAM_OK で、読み出した値が指定した値と同じ
+ * - 手順 2: すべて PARAM_OUT_OF_RANGE で、値は手順 1 の最後（最大）のまま
+ */
+TEST(VfParamTest, AcceptsRangeEndsAndRejectsOutside)
+{
+    struct Case {
+        VfParam id;
+        float min, max, below, above;
+    };
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    VfController vf = MakeParamController();
+    for (const Case &c : {Case{VF_PARAM_V_PER_HZ, 0.5f, 8.0f, 0.49f, 8.01f},
+                          Case{VF_PARAM_ACCEL_RATE, 1.0f, 200.0f, 0.99f, 200.1f},
+                          Case{VF_PARAM_MAX_VOLTAGE, 10.0f, 200.0f, 9.9f, 200.1f},
+                          Case{VF_PARAM_OC_THRESHOLD, 1.0f, 15.0f, 0.9f, 15.01f},
+                          Case{VF_PARAM_OC_TRIP_COUNT, 1.0f, 3.0f, 0.0f, 4.0f}}) {
+        for (const float ok : {c.min, c.max}) {
+            EXPECT_EQ(vf_set_param(&vf, c.id, ok, true), PARAM_OK) << c.id;
+            EXPECT_FLOAT_EQ(vf_get_param(&vf, c.id), ok) << c.id;
+        }
+        for (const float bad : {c.below, c.above, nan, inf, -inf}) {
+            EXPECT_EQ(vf_set_param(&vf, c.id, bad, true), PARAM_OUT_OF_RANGE) << c.id << " " << bad;
+            EXPECT_FLOAT_EQ(vf_get_param(&vf, c.id), c.max) << c.id;
+        }
+    }
+}
+
+/**
+ * @test UT-MW-22 保護と上限の値は STOP のときだけ変えられる
+ * @par 目的
+ * 運転中の操作で、過電流の判定の条件が変わらないことを確認する。
+ * @verifies SPEC-PARAM-003
+ * @par 技法
+ * デシジョンテーブル（設定値の種類 × STOP かどうか）
+ * @pre 標準パラメータ
+ * @par 手順
+ * -# STOP でないとして、電圧上限 100 V・しきい値 10 A・判定回数 2 回を指定する
+ * -# STOP でないとして、V/f 比 5 と加減速 100 Hz/s を指定する
+ * @par 期待値
+ * - 手順 1: すべて PARAM_NOT_STOPPED で、値は変わらない
+ * - 手順 2: どちらも PARAM_OK
+ */
+TEST(VfParamTest, ProtectionValuesNeedStop)
+{
+    VfController vf = MakeParamController();
+    EXPECT_EQ(vf_set_param(&vf, VF_PARAM_MAX_VOLTAGE, 100.0f, false), PARAM_NOT_STOPPED);
+    EXPECT_EQ(vf_set_param(&vf, VF_PARAM_OC_THRESHOLD, 10.0f, false), PARAM_NOT_STOPPED);
+    EXPECT_EQ(vf_set_param(&vf, VF_PARAM_OC_TRIP_COUNT, 2.0f, false), PARAM_NOT_STOPPED);
+    EXPECT_FLOAT_EQ(vf.cfg.max_voltage_v, 200.0f);
+    EXPECT_FLOAT_EQ(vf.cfg.oc_threshold_a, 15.0f);
+    EXPECT_EQ(vf.cfg.oc_trip_count, 3U);
+    EXPECT_EQ(vf_set_param(&vf, VF_PARAM_V_PER_HZ, 5.0f, false), PARAM_OK);
+    EXPECT_EQ(vf_set_param(&vf, VF_PARAM_ACCEL_RATE, 100.0f, false), PARAM_OK);
+}
+
+/**
+ * @test UT-MW-23 保護の値は、下げた後でも起動したときの値までしか戻せない
+ * @par 目的
+ * 変更を繰り返しても、起動したときより緩い保護にならないことを確認する。
+ * @verifies SPEC-PARAM-003
+ * @par 技法
+ * 境界値分析
+ * @pre 判定回数 5 回で初期化した制御器（リアルタイム OS を使う版の設定）
+ * @par 手順
+ * -# 判定回数を 2 回に下げ、5 回に戻す
+ * -# 6 回を指定する
+ * -# しきい値を 5 A に下げ、15 A に戻し、15.5 A を指定する
+ * @par 期待値
+ * - 手順 1: どちらも PARAM_OK
+ * - 手順 2: PARAM_OUT_OF_RANGE で、5 回のまま
+ * - 手順 3: 15.5 A だけ PARAM_OUT_OF_RANGE で、15 A のまま
+ */
+TEST(VfParamTest, ProtectionNeverExceedsInitialValue)
+{
+    const VfConfig cfg = {4.0f, 200.0f, 50.0f, 15.0f, 5U};
+    VfController vf{};
+    vf_init(&vf, &cfg);
+    EXPECT_EQ(vf_set_param(&vf, VF_PARAM_OC_TRIP_COUNT, 2.0f, true), PARAM_OK);
+    EXPECT_EQ(vf_set_param(&vf, VF_PARAM_OC_TRIP_COUNT, 5.0f, true), PARAM_OK);
+    EXPECT_EQ(vf_set_param(&vf, VF_PARAM_OC_TRIP_COUNT, 6.0f, true), PARAM_OUT_OF_RANGE);
+    EXPECT_EQ(vf.cfg.oc_trip_count, 5U);
+    EXPECT_EQ(vf_set_param(&vf, VF_PARAM_OC_THRESHOLD, 5.0f, true), PARAM_OK);
+    EXPECT_EQ(vf_set_param(&vf, VF_PARAM_OC_THRESHOLD, 15.0f, true), PARAM_OK);
+    EXPECT_EQ(vf_set_param(&vf, VF_PARAM_OC_THRESHOLD, 15.5f, true), PARAM_OUT_OF_RANGE);
+    EXPECT_FLOAT_EQ(vf.cfg.oc_threshold_a, 15.0f);
+}
+
+/**
+ * @test UT-MW-24 整数でない判定回数と、知らない番号の設定値は断る
+ * @par 目的
+ * 小数が切り捨てられて意図しない回数になることと、知らない番号で別の設定値が変わることを防ぐ。
+ * @verifies SPEC-PARAM-002
+ * @par 技法
+ * 同値分割（整数でない値・知らない番号）
+ * @pre 標準パラメータ、STOP
+ * @par 手順
+ * -# 判定回数に 2.5 を指定する
+ * -# 知らない番号（99）を読み、0・1・4 を指定する
+ * @par 期待値
+ * - 手順 1: PARAM_NOT_INTEGER で、3 回のまま
+ * - 手順 2: 読み出しは 0、指定はすべて PARAM_OUT_OF_RANGE で、5 つの設定値は変わらない
+ */
+TEST(VfParamTest, RejectsFractionAndUnknownId)
+{
+    VfController vf = MakeParamController();
+    EXPECT_EQ(vf_set_param(&vf, VF_PARAM_OC_TRIP_COUNT, 2.5f, true), PARAM_NOT_INTEGER);
+    EXPECT_EQ(vf.cfg.oc_trip_count, 3U);
+
+    const auto unknown = static_cast<VfParam>(99);
+    EXPECT_FLOAT_EQ(vf_get_param(&vf, unknown), 0.0f);
+    for (const float v : {0.0f, 1.0f, 4.0f}) {
+        EXPECT_EQ(vf_set_param(&vf, unknown, v, true), PARAM_OUT_OF_RANGE);
+    }
+    EXPECT_FLOAT_EQ(vf.cfg.v_per_hz, 4.0f);
+    EXPECT_FLOAT_EQ(vf.cfg.accel_rate_hz_s, 50.0f);
+    EXPECT_FLOAT_EQ(vf.cfg.max_voltage_v, 200.0f);
+    EXPECT_FLOAT_EQ(vf.cfg.oc_threshold_a, 15.0f);
+    EXPECT_EQ(vf.cfg.oc_trip_count, 3U);
 }
 
 }  // namespace

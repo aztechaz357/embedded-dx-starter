@@ -1,6 +1,6 @@
 /**
  * @file test_hal_sim.cpp
- * @brief HAL 層の模擬インバータ（sim_inverter・sim_vec_inverter）のコンポーネント統合テスト（IT-HSIM-01〜04）
+ * @brief HAL 層の模擬インバータ（sim_inverter・sim_vec_inverter）のコンポーネント統合テスト（IT-HSIM-01〜05）
  *
  * @par テスト対象
  * Hardware 層の模擬モータ・仮想 PMSM を、HalInverter・HalVectorInverter として使えるようにする実装。
@@ -154,6 +154,37 @@ TEST(SimVecInverterTest, AngleAdvancesAndLoadSlows)
     }
     EXPECT_GT(angle[1], 0.0f);
     EXPECT_GT(angle[0], angle[1]);
+}
+
+/**
+ * @test IT-HSIM-05 模擬モータの定数と、使える範囲を読み書きできる
+ * @par 目的
+ * main が Hardware 層を直接使わずに、モータの定数を変えて範囲を確かめられることを確認する。
+ * @verifies SPEC-PARAM-001 SPEC-PARAM-004 SPEC-PARAM-005
+ * @par 技法
+ * 計算式との一致（最大の抵抗 = L ÷ dt、最小のインダクタンス = R × dt）
+ * @par 手順
+ * -# R = 20 Ω、L = 0.5 H で作り、刻み 10 ms での範囲を読む
+ * -# L を 1 H、R を 80 Ω に変え、もう一度読む
+ * @par 期待値
+ * - 手順 1: 今の値は 20 Ω・0.5 H、範囲は 50 Ω まで・0.2 H から（誤差 1e-4 以内）
+ * - 手順 2: 今の値は 80 Ω・1 H、範囲は 100 Ω まで・0.8 H から
+ */
+TEST(SimInverterTest, MotorConstantsAndLimits)
+{
+    SimInverter inv;
+    sim_inverter_init(&inv, 20.0f, 0.5f);
+    EXPECT_EQ(sim_inverter_get_load_ohm(&inv), 20.0f);
+    EXPECT_EQ(sim_inverter_get_inductance_h(&inv), 0.5f);
+    EXPECT_NEAR(sim_inverter_get_max_load_ohm(&inv, 0.01f), 50.0f, 1e-4);
+    EXPECT_NEAR(sim_inverter_get_min_inductance_h(&inv, 0.01f), 0.2f, 1e-4);
+
+    sim_inverter_set_inductance_h(&inv, 1.0f);
+    sim_inverter_set_load_ohm(&inv, 80.0f);
+    EXPECT_EQ(sim_inverter_get_load_ohm(&inv), 80.0f);
+    EXPECT_EQ(sim_inverter_get_inductance_h(&inv), 1.0f);
+    EXPECT_NEAR(sim_inverter_get_max_load_ohm(&inv, 0.01f), 100.0f, 1e-4);
+    EXPECT_NEAR(sim_inverter_get_min_inductance_h(&inv, 0.01f), 0.8f, 1e-4);
 }
 
 }  // namespace

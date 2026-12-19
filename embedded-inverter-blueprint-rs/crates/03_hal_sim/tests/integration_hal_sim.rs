@@ -1,4 +1,4 @@
-//! HAL 層の模擬インバータと Hardware 層の模擬モータのコンポーネント統合テスト（IT-HSIM-01〜04。C 版の `test_hal_sim.cpp` と同じケース）
+//! HAL 層の模擬インバータと Hardware 層の模擬モータのコンポーネント統合テスト（IT-HSIM-01〜05。C 版の `test_hal_sim.cpp` と同じケース）
 //!
 //! モータの式そのものは、Hardware 層のテスト（UT-DRV・UT-PMSM）で確かめる。
 
@@ -116,4 +116,20 @@ fn angle_advances_and_load_slows() {
     });
     assert!(loaded > 0.0);
     assert!(free > loaded, "{free} / {loaded}");
+}
+
+/// IT-HSIM-05 計算が発散しない、最大の負荷抵抗を読める
+///
+/// - **目的**: main が Hardware 層を直接使わずに、負荷抵抗の範囲を確かめられることを確認する。
+/// - **技法**: 計算式との一致（最大の抵抗 = L ÷ dt）
+/// - **手順**:
+///   1. L = 0.5 H で作り、刻み 10 ms と 5 ms での最大の負荷抵抗を読む
+/// - **期待値**:
+///   - 50 Ω と 100 Ω（誤差 1e-9 未満）
+/// - **Verifies**: SPEC-PARAM-005
+#[test]
+fn max_load_follows_inductance_and_step() {
+    let inv = SimInverter::new(20.0, 0.5);
+    assert!((inv.max_load_ohm(0.01) - 50.0).abs() < 1e-9);
+    assert!((inv.max_load_ohm(0.005) - 100.0).abs() < 1e-9);
 }

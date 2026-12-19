@@ -99,10 +99,14 @@ impl Target {
 
     /// 指令 1 つを、選んだ制御方式のソフトとモータに反映する
     ///
-    /// Trace: SPEC-SIM-007, SPEC-VEC-023
+    /// Trace: SPEC-SIM-007, SPEC-VEC-023, SPEC-PARAM-005
     fn apply(&mut self, cmd: Command) {
         match self {
-            Self::Vf(app) => command::apply(cmd, app),
+            Self::Vf(app) => {
+                if let (false, Command::Load(ohm)) = (command::apply(cmd, app), cmd) {
+                    eprintln!("sim_inv: 指令を無視しました（load の抵抗が大きすぎて、模擬モータの計算が発散します: {ohm}）");
+                }
+            }
             Self::Vector(app) => command::apply_vec(cmd, app),
         }
     }

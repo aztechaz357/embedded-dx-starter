@@ -64,6 +64,31 @@ void sim_inverter_set_load_ohm(SimInverter *inv, float r_ohm)
     sim_motor_set_resistance(&inv->motor, r_ohm);
 }
 
+float sim_inverter_get_load_ohm(const SimInverter *inv)
+{
+    return inv->motor.r_ohm;
+}
+
+float sim_inverter_get_max_load_ohm(const SimInverter *inv, float dt_s)
+{
+    return sim_motor_max_resistance(&inv->motor, dt_s);
+}
+
+void sim_inverter_set_inductance_h(SimInverter *inv, float l_h)
+{
+    sim_motor_set_inductance(&inv->motor, l_h);
+}
+
+float sim_inverter_get_inductance_h(const SimInverter *inv)
+{
+    return inv->motor.l_h;
+}
+
+float sim_inverter_get_min_inductance_h(const SimInverter *inv, float dt_s)
+{
+    return sim_motor_min_inductance(&inv->motor, dt_s);
+}
+
 void sim_inverter_step(SimInverter *inv, float dt_s)
 {
     sim_motor_step(&inv->motor, dt_s);

@@ -13,6 +13,9 @@
  * | `torque <N·m>`  | 仮想 PMSM の負荷トルクを変える（ベクトル制御） |
  * | `quit`          | シミュレーションを終える                     |
  *
+ * 設定値を見る・変える指令（`params`・`set <名前> <値>`）は、行をそのまま SimCommand::text に入れて返す。
+ * 中身の解析と実行は sim_debug.h で行い、ファームウェアでは使えない。
+ *
  * 前後の空白と行末の CR は無視する。空の行は指令なしとして読み飛ばす。
  * 選んだ制御方式のモータにない量を変える指令（V/f 制御の torque、ベクトル制御の load）は、反映するときに無視する。
  *
@@ -36,6 +39,7 @@
 extern "C" {
 #endif
 
+#define SIM_CMD_LINE          128 /**< 1 行の大きさの上限 [byte]（終端を含む。超えたら形式違い） */
 #define SIM_CMD_MAX_FREQ_HZ   400.0  /**< run で指定できる最大の周波数 [Hz] */
 #define SIM_CMD_MIN_LOAD_OHM  0.1    /**< load で指定できる最小の抵抗 [Ω] */
 #define SIM_CMD_MAX_LOAD_OHM  1000.0 /**< load で指定できる最大の抵抗 [Ω] */
@@ -48,6 +52,7 @@ typedef enum {
     SIM_CMD_RESET,   /**< 異常リセット */
     SIM_CMD_LOAD,    /**< 負荷抵抗の変更（value: 抵抗 [Ω]） */
     SIM_CMD_QUIT,    /**< 終了 */
+    SIM_CMD_DEBUG,   /**< 設定値を見る・変える指令（text: 行の全体） */
     SIM_CMD_TORQUE   /**< 負荷トルクの変更（value: トルク [N·m]） */
 } SimCmdKind;
 
@@ -55,6 +60,7 @@ typedef enum {
 typedef struct {
     SimCmdKind kind; /**< 種類 */
     double value; /**< 値（run: 周波数 [Hz]、load: 抵抗 [Ω]、torque: トルク [N·m]、ほかは 0） */
+    char text[SIM_CMD_LINE]; /**< 行の全体（SIM_CMD_DEBUG のとき。ほかは空の文字列） */
 } SimCommand;
 
 /** @brief sim_command_parse の結果 */
@@ -81,13 +87,16 @@ typedef enum {
 SimCmdParseResult sim_command_parse(const char *line, SimCommand *out, char *err, size_t errlen);
 
 /**
- * @brief 指令を V/f 制御のソフトとシミュレーションに反映する（quit と torque は何もしない。quit は呼び出し側で終える）
+ * @brief 指令を V/f 制御のソフトとシミュレーションに反映する
+ *
+ * quit・torque と、設定値の指令は何もしない（呼び出し側で扱う）。
  * @param cmd   指令
  * @param app   アプリケーションコンテキスト（run / stop / reset）
  * @param motor 模擬インバータ（load）
- * @trace SPEC-SIM-007
+ * @return true: 反映した / false: load の抵抗が大きすぎて、模擬モータの計算が発散するので反映しなかった
+ * @trace SPEC-SIM-007 SPEC-PARAM-005
  */
-void sim_command_apply(const SimCommand *cmd, AppContext *app, SimInverter *motor);
+bool sim_command_apply(const SimCommand *cmd, AppContext *app, SimInverter *motor);
 
 /** @brief 時刻付きの指令（反映する周期の番号と指令） */
 typedef struct {

@@ -41,6 +41,36 @@ void sim_motor_init(SimMotor *m, float r_ohm, float l_h);
 void sim_motor_set_resistance(SimMotor *m, float r_ohm);
 
 /**
+ * @brief インダクタンスを変更する（電流は変えない）
+ * @param m   模擬モータ
+ * @param l_h 新しいインダクタンス [H]
+ * @trace SPEC-PARAM-004
+ */
+void sim_motor_set_inductance(SimMotor *m, float l_h);
+
+/**
+ * @brief 計算が振動も発散もしない、最大の抵抗を返す
+ *
+ * 前進オイラー法では、1 ステップごとに目標との差が (1 − R dt / L) 倍になる。R dt / L が 1 を超えると、
+ * 実際のモータにない振動が出て、2 を超えると発散する。
+ *
+ * @param m    模擬モータ
+ * @param dt_s 積分刻み [s]
+ * @return 今のインダクタンスで使える最大の抵抗 L / dt [Ω]
+ * @trace SPEC-PARAM-005
+ */
+float sim_motor_max_resistance(const SimMotor *m, float dt_s);
+
+/**
+ * @brief 計算が振動も発散もしない、最小のインダクタンスを返す
+ * @param m    模擬モータ
+ * @param dt_s 積分刻み [s]
+ * @return 今の抵抗で使える最小のインダクタンス R dt [H]
+ * @trace SPEC-PARAM-005
+ */
+float sim_motor_min_inductance(const SimMotor *m, float dt_s);
+
+/**
  * @brief 回路を 1 ステップ積分する（ゲート遮断中は印加電圧 0 V）
  * @param m    模擬モータ
  * @param dt_s 積分刻み [s]

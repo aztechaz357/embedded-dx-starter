@@ -77,6 +77,7 @@ target_include_directories(layer_hal INTERFACE
 
 # ---- [Middleware 層] 制御の純粋ロジック（control_*）と、HAL を呼ぶ入出力（inverter_io） --
 add_library(layer_middleware STATIC
+    layers/02_middleware/src/control_param.c
     layers/02_middleware/src/control_vf.c
     layers/02_middleware/src/control_vec.c
     layers/02_middleware/src/inverter_io.c)
@@ -198,7 +199,7 @@ endif()
 # ---- 実行ファイル：DI とシミュレーション実行のみ ----------------------------
 # 起動オプションと指令の解析（テストからも使うのでライブラリにする）
 add_library(sim_options STATIC app_main/sim_options.c app_main/sim_command.c
-            app_main/sim_command_vec.c)
+            app_main/sim_command_vec.c app_main/sim_debug.c)
 target_include_directories(sim_options PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app_main)
 target_link_libraries(sim_options PUBLIC layer_app layer_hal_sim)  # 指令を App と HAL（模擬インバータ）に反映する
 target_compile_options(sim_options PRIVATE ${LAYER_WARNINGS})
@@ -271,6 +272,7 @@ if(BUILD_TESTING)
     add_level_test(integration test_hal_sim LIBS layer_hal_sim)
     add_level_test(integration test_control_sim LIBS layer_app layer_hal_sim)
     add_level_test(integration test_sim_command_apply LIBS sim_options)
+    add_level_test(integration test_sim_debug LIBS sim_options)
     add_level_test(integration test_app_stm32 LIBS layer_app layer_hal_stm32)
 
     # ---- システムテスト・受け入れテスト ----

@@ -21,6 +21,7 @@ void sim_command_apply_vec(const SimCommand *cmd, VecAppContext *app, SimVecInve
         break;
     case SIM_CMD_LOAD: /* 仮想 PMSM に負荷抵抗はない */
     case SIM_CMD_QUIT:
+    case SIM_CMD_DEBUG: /* 返事を出すので、呼び出し側で扱う */
     default:
         break;
     }

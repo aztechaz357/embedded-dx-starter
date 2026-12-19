@@ -9,7 +9,97 @@
 void vf_init(VfController *vf, const VfConfig *cfg)
 {
     vf->cfg = *cfg;
+    vf->base = *cfg;
     vf_reset(vf);
+}
+
+ParamRange vf_get_param_range(const VfController *vf, VfParam id)
+{
+    ParamRange range = {1.0f, 0.0f, false, true}; /* 何も受け付けない */
+
+    switch (id) {
+    case VF_PARAM_V_PER_HZ:
+        range.min = VF_MIN_V_PER_HZ;
+        range.max = VF_MAX_V_PER_HZ;
+        range.stop_only = false;
+        break;
+    case VF_PARAM_ACCEL_RATE:
+        range.min = VF_MIN_ACCEL_RATE_HZ_S;
+        range.max = VF_MAX_ACCEL_RATE_HZ_S;
+        range.stop_only = false;
+        break;
+    case VF_PARAM_MAX_VOLTAGE:
+        range.min = VF_MIN_MAX_VOLTAGE_V;
+        range.max = vf->base.max_voltage_v;
+        break;
+    case VF_PARAM_OC_THRESHOLD:
+        range.min = VF_MIN_OC_THRESHOLD_A;
+        range.max = vf->base.oc_threshold_a;
+        break;
+    case VF_PARAM_OC_TRIP_COUNT:
+        range.max = (float)vf->base.oc_trip_count;
+        range.integer = true;
+        break;
+    default:
+        /* 知らない番号は、何も受け付けない */
+        break;
+    }
+    return range;
+}
+
+float vf_get_param(const VfController *vf, VfParam id)
+{
+    float value;
+
+    switch (id) {
+    case VF_PARAM_V_PER_HZ:
+        value = vf->cfg.v_per_hz;
+        break;
+    case VF_PARAM_ACCEL_RATE:
+        value = vf->cfg.accel_rate_hz_s;
+        break;
+    case VF_PARAM_MAX_VOLTAGE:
+        value = vf->cfg.max_voltage_v;
+        break;
+    case VF_PARAM_OC_THRESHOLD:
+        value = vf->cfg.oc_threshold_a;
+        break;
+    case VF_PARAM_OC_TRIP_COUNT:
+        value = (float)vf->cfg.oc_trip_count;
+        break;
+    default:
+        value = 0.0f;
+        break;
+    }
+    return value;
+}
+
+ParamResult vf_set_param(VfController *vf, VfParam id, float value, bool stopped)
+{
+    const ParamRange range = vf_get_param_range(vf, id);
+    const ParamResult result = param_check(&range, value, stopped);
+
+    if (result == PARAM_OK) {
+        switch (id) {
+        case VF_PARAM_V_PER_HZ:
+            vf->cfg.v_per_hz = value;
+            break;
+        case VF_PARAM_ACCEL_RATE:
+            vf->cfg.accel_rate_hz_s = value;
+            break;
+        case VF_PARAM_MAX_VOLTAGE:
+            vf->cfg.max_voltage_v = value;
+            break;
+        case VF_PARAM_OC_THRESHOLD:
+            vf->cfg.oc_threshold_a = value;
+            break;
+        case VF_PARAM_OC_TRIP_COUNT:
+        default: /* 知らない番号は param_check で断っている */
+            vf->cfg.oc_trip_count = (unsigned int)value;
+            break;
+        }
+    }
+    return result;
 }
 
 void vf_reset(VfController *vf)

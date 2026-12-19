@@ -17,11 +17,12 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "sim_limits.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define SIM_DT_S               0.01 /**< 制御周期 [s] */
 #define SIM_DEFAULT_DURATION_S 2.5 /**< 既定の実行時間 [s]（標準シナリオの長さ） */
 #define SIM_UNLIMITED_STEPS    (-1L) /**< sim_options_last_step: 終わりなし */
 #define SIM_VEC_SUBSTEPS       100 /**< ベクトル制御で CSV の 1 行（10 ms）あたりに計算する回数 */

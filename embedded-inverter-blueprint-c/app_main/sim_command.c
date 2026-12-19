@@ -10,8 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "sim_limits.h"
+
 #define SIM_CMD_TOKENS 3 /**< 1 行から読む語の数の上限（2 を超えたら形式違い） */
-#define SIM_CMD_LINE   128 /**< 1 行の最大の長さ [byte]（これより長い行は形式違い） */
 
 /**
  * @brief 形式が違う理由を書き込み、SIM_CMD_PARSE_ERROR を返す
@@ -99,6 +100,12 @@ SimCmdParseResult sim_command_parse(const char *line, SimCommand *out, char *err
     }
 
     out->value = 0.0;
+    out->text[0] = '\0';
+    if ((strcmp(tok[0], "set") == 0) || (strcmp(tok[0], "params") == 0)) {
+        (void)memcpy(out->text, line, len + 1U);
+        out->kind = SIM_CMD_DEBUG;
+        return SIM_CMD_PARSE_OK;
+    }
     if (strcmp(tok[0], "torque") == 0) {
         double v = 0.0;
         if ((n != 2) || !parse_number(tok[1], &v)) {
@@ -147,8 +154,10 @@ SimCmdParseResult sim_command_parse(const char *line, SimCommand *out, char *err
     return SIM_CMD_PARSE_OK;
 }
 
-void sim_command_apply(const SimCommand *cmd, AppContext *app, SimInverter *motor)
+bool sim_command_apply(const SimCommand *cmd, AppContext *app, SimInverter *motor)
 {
+    bool applied = true;
+
     switch (cmd->kind) {
     case SIM_CMD_RUN:
         app_start(app, (float)cmd->value);
@@ -160,13 +169,20 @@ void sim_command_apply(const SimCommand *cmd, AppContext *app, SimInverter *moto
         app_reset_fault(app);
         break;
     case SIM_CMD_LOAD:
-        sim_inverter_set_load_ohm(motor, (float)cmd->value);
+        if (cmd->value <=
+            ((double)sim_inverter_get_max_load_ohm(motor, (float)SIM_DT_S) * SIM_PARAM_TOLERANCE)) {
+            sim_inverter_set_load_ohm(motor, (float)cmd->value);
+        } else {
+            applied = false;
+        }
         break;
     case SIM_CMD_TORQUE: /* V/f 制御の模擬モータに負荷トルクはない */
     case SIM_CMD_QUIT:
+    case SIM_CMD_DEBUG: /* 返事を出すので、呼び出し側で扱う */
     default:
         break;
     }
+    return applied;
 }
 
 /**
@@ -215,7 +231,7 @@ bool sim_script_load(FILE *fp, double dt_s, SimScript *out, char *err, size_t er
     long lineno = 0;
 
     while (fgets(line, (int)sizeof line, fp) != NULL) {
-        SimTimedCommand item = {0, {SIM_CMD_STOP, 0.0}};
+        SimTimedCommand item = {0, {SIM_CMD_STOP, 0.0, ""}};
         SimCmdParseResult r;
 
         ++lineno;

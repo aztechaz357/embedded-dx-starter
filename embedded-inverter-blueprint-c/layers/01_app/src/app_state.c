@@ -80,6 +80,21 @@ void app_reset_fault(AppContext *app)
     app->state = INV_STATE_STOP;
 }
 
+ParamResult app_set_param(AppContext *app, VfParam id, float value)
+{
+    return vf_set_param(&app->vf, id, value, app->state == INV_STATE_STOP);
+}
+
+float app_get_param(const AppContext *app, VfParam id)
+{
+    return vf_get_param(&app->vf, id);
+}
+
+ParamRange app_get_param_range(const AppContext *app, VfParam id)
+{
+    return vf_get_param_range(&app->vf, id);
+}
+
 void app_protect(AppContext *app)
 {
     /* FAULT 中も毎回計測し、ハードウェア遮断の古い記録がリセット後に残らないようにする */
