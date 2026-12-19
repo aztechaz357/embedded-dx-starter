@@ -144,7 +144,7 @@ uv run ruff format .       # 整形（CI は --check で検査）
 |---|---|---|---|
 | コンポーネントテスト | `UT-` | 56 | UT-ACQ 3、UT-BUF 5、UT-CLI 1、UT-DSP 11、UT-GUI 7、UT-PNL 3、UT-REC 5、UT-SMP 7、UT-SND 3、UT-SRC 8、UT-TCMD 3 |
 | コンポーネント統合テスト | `IT-` | 4 | IT-ACQ 2、IT-GUI 2 |
-| システムテスト | `ST-`・`VB-` | 3 | ST-CLI 3 |
+| システムテスト | `ST-`・`VB-`・`RT-` | 3 | ST-CLI 3 |
 | システム統合テスト | `SIT-` | 5 | SIT-TOOL 5 |
 | 受け入れテスト | `AT-` | 1 | AT-TOOL 1 |
 | 静的な検査（テストレベルではない） | `SA-` | 0 | — |

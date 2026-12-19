@@ -15,9 +15,11 @@
 #include "inverter_app.h"
 #include "kernel_cfg.h"
 
-#define INDEX_PWM   PERIODIC_COUNT /**< PWM の更新割り込みの、計測結果の添字 */
-#define STAT_COUNT  (PERIODIC_COUNT + 1) /**< 計測結果の数 */
-#define REPLY_COUNT 4U /**< 送る前の返事をためる数（2 のべき乗） */
+#define OUTPUT_HZ          200U /**< 出力の処理の周波数 [Hz]（5 ms のタスク） */
+#define PROTECT_TRIP_COUNT 5U /**< 過電流でトリップするのに要る連続の回数（1 ms ごとの判定） */
+#define INDEX_PWM          PERIODIC_COUNT /**< PWM の更新割り込みの、計測結果の添字 */
+#define STAT_COUNT         (PERIODIC_COUNT + 1) /**< 計測結果の数 */
+#define REPLY_COUNT        4U /**< 送る前の返事をためる数（2 のべき乗） */
 
 /** @brief 周期タスク（または割り込み）1 つの計測結果（時間の単位は CPU のサイクル） */
 typedef struct PeriodStat {
@@ -101,7 +103,7 @@ void init_routine(EXINF exinf)
 {
     (void)exinf;
     reset_stats();
-    inverter_app_init();
+    inverter_app_init(OUTPUT_HZ, PROTECT_TRIP_COUNT);
 }
 
 void pwm_update_handler(void)
@@ -125,23 +127,24 @@ void cpu_fault_handler(void *excinf)
     inverter_app_on_cpu_fault();
 }
 
-void periodic_task(EXINF exinf)
+/** @brief 10 ms ごとの処理（記録を残し、表示のタスクを起こす） */
+static void work_10ms(void)
 {
-    PeriodStat *const stat = &g_stat[exinf];
-
-    for (;;) {
-        uint32_t start;
-
-        (void)slp_tsk(); /* 周期通知で起こされるまで待つ */
-        start = board_cycle_count();
-        record_start(stat, start);
-        /* 1 ms・5 ms ごとの処理は、ここに入れる予定 */
-        record_end(stat, start);
+    inverter_app_on_record();
+    if (g_test_load_runs > 0U) {
+        g_test_load_runs--;
+        board_delay_us(g_test_load_us);
     }
+    (void)wup_tsk(TSK_REPORT);
 }
 
-void control_period_task(EXINF exinf)
+void periodic_task(EXINF exinf)
 {
+    static void (*const works[PERIODIC_COUNT])(void) = {
+        inverter_app_on_protect, /* 1 ms */
+        inverter_app_on_output,  /* 5 ms */
+        work_10ms,               /* 10 ms */
+    };
     PeriodStat *const stat = &g_stat[exinf];
 
     for (;;) {
@@ -150,13 +153,8 @@ void control_period_task(EXINF exinf)
         (void)slp_tsk(); /* 周期通知で起こされるまで待つ */
         start = board_cycle_count();
         record_start(stat, start);
-        inverter_app_on_control_period();
-        if (g_test_load_runs > 0U) {
-            g_test_load_runs--;
-            board_delay_us(g_test_load_us);
-        }
+        works[exinf]();
         record_end(stat, start);
-        (void)wup_tsk(TSK_REPORT);
     }
 }
 
@@ -243,7 +241,7 @@ void report_task(EXINF exinf)
 
     (void)exinf;
     for (;;) {
-        (void)slp_tsk(); /* 制御周期が終わるか、返事ができるまで待つ */
+        (void)slp_tsk(); /* 記録か返事ができるまで待つ */
         inverter_app_report();
         while (pop_reply(&item)) {
             if (item.show_tasks) {

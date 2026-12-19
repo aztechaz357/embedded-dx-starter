@@ -3,20 +3,22 @@
  * @brief NUCLEO-G474RE のファームウェアの本体（組み立て・制御周期・指令・記録）
  *
  * リアルタイム OS を使わない firmware/main.c と、TOPPERS/ASP3 を使う rtos/app が同じものを使う。
- * 違うのは、ここの関数を「いつ、どの優先度で呼ぶか」だけである。
+ * 違うのは、ここの関数を「いつ、どの優先度で呼ぶか」と、過電流と判定する回数だけである。
  *
  * | 関数 | 呼ぶところ |
  * |---|---|
  * | inverter_app_init | 起動時に 1 回（割り込みを始める前） |
  * | inverter_app_on_pwm_update | PWM の更新割り込み |
- * | inverter_app_on_control_period | 制御周期ごと |
+ * | inverter_app_on_control_period | 制御周期ごと（リアルタイム OS を使わない版） |
+ * | inverter_app_on_protect・inverter_app_on_output・inverter_app_on_record | 1 ms・5 ms・10 ms ごと（ASP3 を使う版） |
  * | inverter_app_execute | 指令を 1 行受け取ったとき（UART に送らないので、すぐ終わる） |
  * | inverter_app_report・inverter_app_send_reply | 優先度のいちばん低い処理（UART に送り終わるまで待つ） |
  */
 #ifndef INVERTER_APP_H
 #define INVERTER_APP_H
 
-#define INVERTER_CONTROL_HZ 100U /**< 制御周期の周波数 [Hz]（0.01 s） */
+#define INVERTER_RECORD_HZ  100U /**< 記録の周波数 [Hz]（0.01 s） */
+#define INVERTER_CONTROL_HZ 100U /**< OS を使わない版の、制御周期の周波数 [Hz] */
 #define INVERTER_LINE_SIZE  128U /**< UART の 1 行の最大の長さ [byte] */
 #define INVERTER_REASON_LEN 96U /**< 指令を実行しなかった理由の最大の長さ [byte] */
 
@@ -35,20 +37,31 @@ typedef struct InverterReply {
 
 /**
  * @brief 組み立てて CSV の見出しを送る（実機インバータの初期化に失敗したら、ゲートを遮断したまま戻らない）
+ * @param control_hz    出力の処理を呼ぶ周波数 [Hz]
+ * @param oc_trip_count 過電流でトリップするのに要る、判定が連続した回数
  * @trace SPEC-FW-001 SPEC-FW-004
  */
-void inverter_app_init(void);
+void inverter_app_init(unsigned int control_hz, unsigned int oc_trip_count);
 
 /** @brief PWM の更新割り込みの処理 */
 void inverter_app_on_pwm_update(void);
 
-/** @brief 制御周期 1 回分の処理 @trace SPEC-FW-001 */
+/** @brief 制御周期 1 回分の処理（判定・出力・記録のすべて） @trace SPEC-FW-001 */
 void inverter_app_on_control_period(void);
+
+/** @brief 電流の計測と保護の判定 @trace SPEC-FW-008 */
+void inverter_app_on_protect(void);
+
+/** @brief 状態の切り替えと、電圧の計算と指令 @trace SPEC-FW-009 */
+void inverter_app_on_output(void);
+
+/** @brief 今の状態を、記録の 1 行分として残す（inverter_app_report が送る） @trace SPEC-FW-002 */
+void inverter_app_on_record(void);
 
 /** @brief CPU の異常のときの処理（PWM の出力を止める。戻らない） @trace SPEC-FW-004 */
 void inverter_app_on_cpu_fault(void);
 
-/** @brief 新しい制御周期が終わっていれば、CSV を 1 行送り、状態を LED に出す @trace SPEC-FW-002 */
+/** @brief 新しい記録があれば、CSV を 1 行送り、状態を LED に出す @trace SPEC-FW-002 */
 void inverter_app_report(void);
 
 /**

@@ -61,6 +61,12 @@ No Error Should Be Logged
     Log Should Not Contain    Unregistered
     Log Should Not Contain    command error
 
+Motor Value Should Be Between
+    [Arguments]    ${property}    ${low}    ${high}
+    ${text}=    Execute Command    tim1.motor ${property}
+    ${value}=    Evaluate    float($text.strip())
+    Should Be True    ${low} <= ${value} <= ${high}    ${property} = ${value}（${low}〜${high} のはず）
+
 *** Test Cases ***
 RT-01 運転中も、1・5・10 ms のタスクが決めた周期で動く
     Send    run 50
@@ -115,7 +121,7 @@ RT-06 10 ms の処理が間に合わないときも、運転と停止の指令�
     Load Should Continue
     Output Should Be    False
 
-RT-07 PWM の更新割り込みは、制御とタスクの切り替えに長く待たされない
+RT-07 PWM の更新割り込みは、タスクの処理と切り替えに長く待たされない
     Set Load    8    200
     Send    run 50
     Run For    1.2
@@ -123,3 +129,45 @@ RT-07 PWM の更新割り込みは、制御とタスクの切り替えに長く�
     Run For    0.2
     Send    timing tasks
     Period Should Be    pwm    100    ${TOLERANCE_US}    1500
+
+RT-08 10 ms の処理が間に合わないときも過電流で遮断し、遮断したゲートは有効に戻らない
+    # 計測値は振幅の 86.6% 以上なので、15 ÷ 0.866 A を超えたら、どの計測も過電流になる
+    Execute Command    tim1.motor OvercurrentLevel 17.33
+    Set Load    15    200
+    Send    run 50
+    Run For    1.2
+    Output Should Be    True
+    Execute Command    tim1.motor LoadTorque 20
+    Run For    0.2
+    Load Should Continue
+    Output Should Be    False
+    # 1 ms ごとの判定 5 回分と余裕。この電流になる前に遮断したときは -1 になる
+    Motor Value Should Be Between    PeakCurrent    15    20
+    Motor Value Should Be Between    OvercurrentToShutdownMs    -1    6
+    # 遮断した後も、出力のタスクは 5 ms ごとに動き、運転の指令も届いている
+    Send    run 50
+    Run For    0.1
+    Output Should Be    False
+    Motor Value Should Be Between    GateOnCount    1    1
+
+RT-09 過電流が 4 回までなら運転を続け、5 回続いたら FAULT になる
+    # 1 ms ごとに判定するので、3.5 ms の間に 3 回か 4 回、5.5 ms の間に 5 回か 6 回判定する
+    Execute Command    tim1.motor SensorOffsetU 16
+    Run For    0.0035
+    Execute Command    tim1.motor SensorOffsetU 0
+    Run For    0.1
+    Log Should Not Contain    FAULT
+    Execute Command    tim1.motor SensorOffsetU 16
+    Run For    0.0055
+    Execute Command    tim1.motor SensorOffsetU 0
+    Run For    0.1
+    Log Should Contain    FAULT
+
+RT-10 運転中に電流を測れなくなったら、5 ms ほどで遮断する
+    Send    run 50
+    Run For    1.2
+    Execute Command    adc1 Stuck true
+    Run For    0.0035
+    Output Should Be    True
+    Run For    0.003
+    Output Should Be    False

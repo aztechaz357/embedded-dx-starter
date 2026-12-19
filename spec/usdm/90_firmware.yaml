@@ -66,3 +66,35 @@ requirements:
         targets: [c, rs]
         verification:
           - {method: test, by: 仮想評価ボードのテスト VB-01〜VB-15（CI の stm32 ジョブと rust ジョブ）}
+
+  - id: REQ-FW-03
+    text: リアルタイム OS を使うファームウェアで、過電流を 10 ms より早く見つけて止められること
+    reason: 10 ms ごとに 3 回続くまで待つと、止めるまでに最大 30 ms 近く掛かり、その間に過電流でパワー半導体が傷むため
+    description: >-
+      リアルタイム OS（TOPPERS/ASP3）を使うファームウェアでは、保護の判定を 1 ms、出力の計算を 5 ms、記録を 10 ms ごとに行う。
+      リアルタイム OS を使わないファームウェアと Rust 版は、今までどおり 0.01 s ごとにすべてを行う（SPEC-FW-001）。
+      判定の回数を 5 回にした理由は、C 版の設計書 rtos-task-split.md にある。実機のノイズを測ってから見直す。
+    status: implemented
+    since: 0.9.0
+    specs:
+      - id: SPEC-FW-008
+        text: 1 ms ごとに電流を計測し、過電流の判定が 5 回連続したら FAULT にしてゲートを遮断する。4 回までなら運転を続ける
+        targets: [c]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト RT-09・RT-10（CI の stm32 ジョブ）}
+        note: ASP3 を使うファームウェアは C 版だけにある（REQ-FW-03 の仕様はすべて同じ）
+      - id: SPEC-FW-009
+        text: 5 ms ごとに、状態の切り替え・加減速ランプ・出力電圧の計算を行い、PWM へ指令する
+        targets: [c]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト RT-01・VB-11（CI の stm32 ジョブ）}
+      - id: SPEC-FW-010
+        text: 保護の判定と出力の処理は、互いに割り込ませない。異常で遮断したゲートを、ほかのタスクの処理で有効に戻さない
+        targets: [c]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト RT-08（CI の stm32 ジョブ）}
+      - id: SPEC-FW-011
+        text: 10 ms ごとの処理が間に合わないときも、過電流の遮断と、運転・停止の指令の受け付けを続ける
+        targets: [c]
+        verification:
+          - {method: test, by: 仮想評価ボードのテスト RT-06・RT-08（CI の stm32 ジョブ）}

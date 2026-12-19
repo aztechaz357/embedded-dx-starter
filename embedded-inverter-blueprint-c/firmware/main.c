@@ -6,6 +6,7 @@
  * 優先度は、PWM の更新割り込み → UART の受信 → 制御周期（SysTick）の順に高い。
  */
 #include "board.h"
+#include "control_vf.h"
 #include "inverter_app.h"
 
 /** @brief 制御周期の割り込み @trace SPEC-FW-001 */
@@ -39,7 +40,7 @@ int main(void)
     char line[INVERTER_LINE_SIZE];
     InverterReply reply;
 
-    inverter_app_init();
+    inverter_app_init(INVERTER_CONTROL_HZ, OC_TRIP_COUNT);
     board_start_interrupts(INVERTER_CONTROL_HZ);
 
     for (;;) {

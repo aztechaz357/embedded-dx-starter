@@ -45,7 +45,7 @@ flowchart TB
 |---|---|---|---|
 | コンポーネントテスト | `UT-` | 128 | UT-APP 22、UT-AVEC 8、UT-DRV 3、UT-IO 4、UT-LIB 5、UT-MW 19、UT-OPT 10、UT-PBT 6、UT-PMSM 7、UT-SCMD 8、UT-STM 13、UT-TASK 7、UT-VEC 16 |
 | コンポーネント統合テスト | `IT-` | 14 | IT-CTRL 5、IT-HSIM 4、IT-SCMD 2、IT-STM 3 |
-| システムテスト | `ST-`・`VB-` | 32 | ST 11、ST-RT 6、VB 15 |
+| システムテスト | `ST-`・`VB-`・`RT-` | 32 | ST 11、ST-RT 6、VB 15 |
 | システム統合テスト | `SIT-` | 5 | SIT-TOOL 5 |
 | 受け入れテスト | `AT-` | 6 | AT 6 |
 | 静的な検査（テストレベルではない） | `SA-` | 7 | SA 5、SA-ARCH 2 |
