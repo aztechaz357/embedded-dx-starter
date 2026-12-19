@@ -85,8 +85,8 @@ static const VarEntry g_vars[] = {
     {"run_cmd", "-", value_run_cmd},     {"oc_count", "回", value_oc_count},
 };
 
-#define PARAM_COUNT (sizeof g_params / sizeof g_params[0]) /**< 設定値の数 */
-#define VAR_COUNT   (sizeof g_vars / sizeof g_vars[0])     /**< 変数の数 */
+#define PARAM_COUNT (sizeof(g_params) / sizeof(g_params[0])) /**< 設定値の数 */
+#define VAR_COUNT   (sizeof(g_vars) / sizeof(g_vars[0]))     /**< 変数の数 */
 
 /**
  * @brief 数を、決まった小数の桁数で書く
@@ -94,7 +94,7 @@ static const VarEntry g_vars[] = {
  * @param value    値（大きさは MAX_SHOWN まで。超えたら MAX_SHOWN にする）
  * @param digits   小数の桁数。値と合わせて、32 ビットの整数に入ること
  */
-static void format_fixed(char *out, double value, int digits)
+static void format_decimal(char *out, double value, int digits)
 {
     long scale = 1;
     long scaled;
@@ -119,15 +119,16 @@ static void format_fixed(char *out, double value, int digits)
  */
 static void format_short(char *out, float value)
 {
-    int digits = SIGNIFICANT;
-    double limit = 1.0;
+    static const float limits[SIGNIFICANT] = {1.0f, 10.0f, 100.0f, 1000.0f, 10000.0f, 100000.0f};
+    int whole = 0; /* 整数部の桁数 */
+    int digits;
     size_t length;
 
-    while ((digits > 0) && ((double)value >= limit)) { /* 整数部の桁の分だけ、小数の桁を減らす */
-        limit *= 10.0;
-        digits--;
+    while ((whole < SIGNIFICANT) && (value >= limits[whole])) {
+        whole++;
     }
-    format_fixed(out, (double)value, digits);
+    digits = SIGNIFICANT - whole; /* 整数部の桁の分だけ、小数の桁を減らす */
+    format_decimal(out, (double)value, digits);
     if (digits > 0) {
         length = strlen(out);
         while (out[length - 1U] == '0') {
@@ -184,6 +185,8 @@ static void set_param(const char *name, const char *text, ControlTask *task, uin
     const size_t size = sizeof reply->reason;
     char *end = NULL;
     const double value = strtod(text, &end);
+    const uint32_t seconds = tick / INVERTER_RECORD_HZ;
+    const uint32_t hundredths = tick % INVERTER_RECORD_HZ;
     ParamRange range;
     char low[NUMBER_LEN];
     char high[NUMBER_LEN];
@@ -200,9 +203,8 @@ static void set_param(const char *name, const char *text, ControlTask *task, uin
     switch (control_task_set_param(task, entry->id, (float)value)) {
     case PARAM_OK:
         format_short(low, control_task_get_param(task, entry->id));
-        (void)snprintf(out, size, "# ok set %s %s %lu.%02lu", name, low,
-                       (unsigned long)(tick / INVERTER_RECORD_HZ),
-                       (unsigned long)(tick % INVERTER_RECORD_HZ));
+        (void)snprintf(out, size, "# ok set %s %s %lu.%02lu", name, low, (unsigned long)seconds,
+                       (unsigned long)hundredths);
         break;
     case PARAM_NOT_STOPPED:
         (void)snprintf(out, size, "# error set %s STOP のときだけ変えられます（今は %s）", name,
@@ -229,7 +231,7 @@ static void set_param(const char *name, const char *text, ControlTask *task, uin
  */
 static void select_vars(const char *names, InverterReply *reply)
 {
-    InverterWatch next = {0U, {0U}};
+    InverterWatch next = {0U, {0U, 0U, 0U, 0U}};
     char *const out = reply->reason;
     const size_t size = sizeof reply->reason;
     const char *p = names;
@@ -265,7 +267,7 @@ static void select_vars(const char *names, InverterReply *reply)
         next.index[next.count] = i;
         next.count++;
         more = p[len] == ',';
-        p += len + 1U;
+        p = &p[len + 1U];
     }
     reply->kind = INVERTER_REPLY_WATCH;
     reply->watch = next;
@@ -282,17 +284,17 @@ static size_t split_words(char *line, char *words[WORD_MAX])
 {
     size_t count = 0U;
     size_t i;
-    char *p = line + strspn(line, " \t");
+    char *p = &line[strspn(line, " \t")];
 
     for (i = 0U; i < WORD_MAX; i++) {
         words[i] = p; /* 行の終わりに着いた後は、空の文字列になる */
         if (*p != '\0') {
             count++;
-            p += strcspn(p, " \t");
+            p = &p[strcspn(p, " \t")];
             if (*p != '\0') {
                 *p = '\0';
                 p++;
-                p += strspn(p, " \t");
+                p = &p[strspn(p, " \t")];
             }
         }
     }
@@ -398,15 +400,16 @@ bool inverter_tune_list_line(InverterReplyKind kind, const ControlTask *task, si
 void inverter_tune_row(const InverterWatch *watch, uint32_t tick, const ControlStatus *status,
                        char *line, size_t size)
 {
+    const uint32_t seconds = tick / INVERTER_RECORD_HZ;
+    const uint32_t hundredths = tick % INVERTER_RECORD_HZ;
     size_t used;
     size_t i;
 
-    (void)snprintf(line, size, "@%lu.%02lu", (unsigned long)(tick / INVERTER_RECORD_HZ),
-                   (unsigned long)(tick % INVERTER_RECORD_HZ));
+    (void)snprintf(line, size, "@%lu.%02lu", (unsigned long)seconds, (unsigned long)hundredths);
     for (i = 0U; i < watch->count; i++) {
         char value[NUMBER_LEN];
 
-        format_fixed(value, g_vars[watch->index[i]].value(status), 4);
+        format_decimal(value, g_vars[watch->index[i]].value(status), 4);
         used = strlen(line);
         (void)snprintf(&line[used], size - used, ",%s", value);
     }
