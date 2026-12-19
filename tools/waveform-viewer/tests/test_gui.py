@@ -1,9 +1,11 @@
-"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07〜10、操作パネル・設定値の表・変数の一覧 UT-PNL-01〜06）. 画面を出さない Qt（offscreen）で動かす."""
+"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07〜10、操作パネル・設定値の表・変数の一覧 UT-PNL-01〜08）. 画面を出さない Qt（offscreen）で動かす."""
 
 from __future__ import annotations
 
 import os
+import queue
 import time
+from collections.abc import Iterator
 
 import pytest
 
@@ -41,6 +43,25 @@ class RecordingSource(ListSource):
         if self._fail:
             raise ConnectionError("closed")
         self.sent.append(line)
+
+
+class BoardSource(RecordingSource):
+    """評価ボードの代わり: 入れた行を、止めるまで返す."""
+
+    queryable = True
+
+    def __init__(self) -> None:
+        """行のない状態で作る."""
+        super().__init__(simulation=False)
+        self.received: queue.Queue[str] = queue.Queue()
+
+    def lines(self) -> Iterator[str]:
+        """入れた行を順に返す."""
+        while not self.stopping:
+            try:
+                yield self.received.get(timeout=0.01)
+            except queue.Empty:
+                continue
 
 
 @pytest.fixture(scope="module")
@@ -475,6 +496,65 @@ def test_vector_control_options(app):
     win.acquisition.variables.feed("# ok period 1")
     win.refresh()
     assert combo.currentData() == 1
+
+
+# UT-PNL-08 評価ボードには、最初の行が届いてから一覧を頼む
+#
+# - **目的**: ボードが後から起動しても一覧を受け取れ、前の選択が残らず、選べる数がボードの上限になることを確認する。
+# - **技法**: 操作のテスト（送った行を記録する取得元）、境界値分析（4 個）
+# - **手順**:
+#   1. ボードから何も届かないうちに再描画する
+#   2. 波形の行が 1 つ届いてから再描画する
+#   3. 変数 6 個と上限 4、設定値 1 個の一覧を受け取って再描画する
+#   4. 変数を 4 個選ぶ
+# - **期待値**:
+#   - 手順 1: 何も送らない
+#   - 手順 2: params と vars を 1 回ずつ送る。一覧は隠れている
+#   - 手順 3: "watch off" を送り、一覧と設定値の表が出る。見出しは 4 個。負荷抵抗は変えられない
+#   - 手順 4: 5 個目は選べなくなる
+# - **Verifies**: SPEC-TOOL-022
+def test_board_is_queried_after_first_row(app):
+    src = BoardSource()
+    acq = Acquisition(src, SampleBuffer())
+    win = WaveformWindow(DisplayController(acq.buffer), acq)
+    panel = win.variable_panel
+
+    def wait(condition) -> None:
+        deadline = time.monotonic() + 5.0
+        while not condition():
+            assert time.monotonic() < deadline
+            time.sleep(0.005)
+
+    acq.start()
+    try:
+        win.refresh()
+        assert src.sent == []
+        src.received.put("0.00,STOP,0.00,0.00,0.000")
+        wait(lambda: acq.stats().accepted == 1)
+        win.refresh()
+        win.refresh()
+        assert sorted(src.sent) == ["params", "vars"] and panel.isHidden()
+        for line in (
+            *(f"# var x{i} A" for i in range(6)),
+            "# max 4",
+            "# end vars",
+            "# param v_per_hz 4 0.5 8 V/Hz any",
+            "# end params",
+        ):
+            src.received.put(line)
+        wait(lambda: acq.variables.variables and acq.parameters.parameters)
+        win.refresh()
+        assert src.sent[2] == "watch off" and not panel.isHidden()
+        assert "4 個まで" in panel.title.text()
+        assert not win.parameter_panel.isHidden()
+        assert not win.control_panel.load_button.isEnabled()
+        for i in range(4):
+            panel.checks[f"x{i}"].click()
+        win.refresh()
+        assert src.sent[-1] == "watch x0,x1,x2,x3"
+        assert panel.checks["x3"].isEnabled() and not panel.checks["x4"].isEnabled()
+    finally:
+        acq.stop()
 
 
 # UT-GUI-10 選んだ変数を、単位の同じグラフに重ね、なければグラフを足す

@@ -6,6 +6,7 @@
 |---|---|
 | ``# var <名前> <単位>`` | 変数 1 つ |
 | ``# period <ms>`` | 選べる間隔 1 つ（返さない接続先では 10 ms だけ） |
+| ``# max <数>`` | 同時に選べる数（返さない接続先では 8） |
 | ``# end vars`` | 一覧の終わり |
 | ``# ok watch <名前>,…`` | 選んだ変数（``off`` なら、なし） |
 | ``# error watch <理由>`` | 選べなかった |
@@ -45,7 +46,7 @@ LABELS = {
     "voltage_limited": "電圧を上限に収めたか",
     "load_nm": "負荷トルク",
 }
-#: 同時に選べる変数の数（接続先の上限と同じ）
+#: 同時に選べる変数の数（シミュレータの上限と同じ。ボードは、もっと少ない上限を返す）
 MAX_SELECTED = 8
 #: 変数を出す間隔の標準 [ms]
 DEFAULT_PERIOD_MS = 10
@@ -83,7 +84,7 @@ class Traces:
         return self.values[:, self.names.index(name)]
 
 
-# @trace SPEC-TOOL-018 SPEC-TOOL-019 SPEC-TOOL-021
+# @trace SPEC-TOOL-018 SPEC-TOOL-019 SPEC-TOOL-021 SPEC-TOOL-022
 class VariableStore:
     """接続先の行から、変数の一覧と、選んだ変数の波形を作る."""
 
@@ -101,6 +102,7 @@ class VariableStore:
         self._pending_periods: list[int] = []
         self._periods: tuple[int, ...] = ()
         self._period_ms = DEFAULT_PERIOD_MS
+        self._pending_limit = self._limit = MAX_SELECTED
         # 時刻と値（列 0 が時刻）。1 ms の計測では行が多いので、輪の形に使い回す
         self._rows = np.full((capacity, MAX_SELECTED + 1), np.nan)
         self._count = 0  # 今までに書いた行の数（輪の中の位置は、行の最大数で割った余り）
@@ -131,6 +133,12 @@ class VariableStore:
             return self._period_ms
 
     @property
+    def limit(self) -> int:
+        """同時に選べる変数の数."""
+        with self._lock:
+            return self._limit
+
+    @property
     def error(self) -> str:
         """最後の選択が断られた理由（受け付けられたら空）."""
         with self._lock:
@@ -157,7 +165,10 @@ class VariableStore:
                     self._pending.append(Variable(name, "" if unit == "-" else unit))
                 case ["period", ms] if ms.isdecimal():
                     self._pending_periods.append(int(ms))
+                case ["max", count] if count.isdecimal():
+                    self._pending_limit = min(int(count), MAX_SELECTED)
                 case ["end", "vars"]:
+                    self._limit, self._pending_limit = self._pending_limit, MAX_SELECTED
                     self._variables = tuple(self._pending)
                     self._periods = tuple(self._pending_periods)
                     self._pending, self._pending_periods = [], []

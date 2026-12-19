@@ -25,7 +25,7 @@ from waveform_viewer.display import (
 )
 from waveform_viewer.parameters import Change, Parameter
 from waveform_viewer.recording import DEFAULT_REPLAY_SPEED, FileSource, save_csv
-from waveform_viewer.variables import MAX_SELECTED, Traces, Variable, save_traces
+from waveform_viewer.variables import Traces, Variable, save_traces
 
 #: 状態の帯の色（RGBA）
 STATE_COLORS = {
@@ -339,7 +339,7 @@ class ParameterPanel(QtWidgets.QScrollArea):
             return
         params = self.acquisition.parameters.parameters
         can = self.acquisition.source.can_send
-        if can and self.acquisition.source.simulation and self.acquisition.running:
+        if self.acquisition.can_query:
             self._poll(bool(params))
         if [p.name for p in params] != list(self.rows):
             self._clear()
@@ -382,7 +382,8 @@ class VariablePanel(QtWidgets.QScrollArea):
         self.setMinimumWidth(220)
         body = QtWidgets.QWidget()
         outer = QtWidgets.QVBoxLayout(body)
-        outer.addWidget(QtWidgets.QLabel(f"<b>変数</b>（{MAX_SELECTED} 個まで選べます）"))
+        self.title = QtWidgets.QLabel()  #: 見出しと、選べる数
+        outer.addWidget(self.title)
         self.box = QtWidgets.QVBoxLayout()
         outer.addLayout(self.box)
         self.period_combo = QtWidgets.QComboBox()  #: 変数を出す間隔
@@ -470,14 +471,16 @@ class VariablePanel(QtWidgets.QScrollArea):
         if self.acquisition is None:
             return
         source, store = self.acquisition.source, self.acquisition.variables
-        ready = source.simulation and source.can_send and self.acquisition.running
-        if ready and not self._requested:
+        if self.acquisition.can_query and not self._requested:
             self._requested = True
             self.acquisition.request_variables()
         variables = store.variables
         if [v.name for v in variables] != list(self.checks):
             self._build(variables)
+            if variables and not source.simulation:
+                self._send()  # ボードに、前につないだときの選択が残っていることがある
         self.setVisible(bool(variables))
+        self.title.setText(f"<b>変数</b>（{store.limit} 個まで選べます）")
         self._show_periods()
         if store.error:
             self.message.setText(store.error)
@@ -485,7 +488,7 @@ class VariablePanel(QtWidgets.QScrollArea):
         always = {attr for attr, *_ in PLOTS}
         for name, check in self.checks.items():
             if name not in always:
-                full = len(chosen) >= MAX_SELECTED and not check.isChecked()
+                full = len(chosen) >= store.limit and not check.isChecked()
                 check.setEnabled(source.can_send and not full)
         self.save_button.setEnabled(bool(store.selected))
 

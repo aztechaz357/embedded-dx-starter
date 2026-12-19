@@ -5,6 +5,8 @@ build/
 build-rs/
 build-asp3/
 build-asp3-tasks/
+build-tune/
+build-tune-control/
 dist/
 wheels/
 *.egg-info

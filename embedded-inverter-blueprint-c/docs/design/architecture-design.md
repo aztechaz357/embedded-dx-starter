@@ -65,6 +65,7 @@
 | REQ-TOOL-03 | ツールの画面から運転を操作できること | SPEC-TOOL-009, SPEC-TOOL-010 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-06 | 波形を見ながら、動作中の設定値を調整できること | SPEC-TOOL-015, SPEC-TOOL-016, SPEC-TOOL-017 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-07 | 見たい変数を画面で選んで、波形に出せること | SPEC-TOOL-018, SPEC-TOOL-019, SPEC-TOOL-020, SPEC-TOOL-021 | ✅ 実装済 0.9.0 |
+| REQ-TOOL-08 | 評価ボードにつないだときも、シミュレータと同じ操作で変数を選び、設定値を変えられること | SPEC-TOOL-022 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-04 | 観測した波形を残し、後から見直せること | SPEC-TOOL-011, SPEC-TOOL-012 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-05 | 開発者が手元ですぐに使え、品質を保ったまま改良できること | SPEC-TOOL-013, SPEC-TOOL-014 | ✅ 実装済 0.5.0 |
 | REQ-HW-01 | PC で確かめた制御ロジックで、三相モータを駆動できること | SPEC-HW-001, SPEC-HW-002, SPEC-HW-003, SPEC-HW-004, SPEC-HW-005, SPEC-HW-012 | ✅ 実装済 0.6.0 |
@@ -79,6 +80,7 @@
 | REQ-FW-01 | 評価ボードで、運転・停止・保護の動作を確かめられること | SPEC-FW-001, SPEC-FW-002, SPEC-FW-003, SPEC-FW-004, SPEC-FW-007 | ✅ 実装済 0.8.0 |
 | REQ-FW-02 | 実機とモータがなくても、ファームウェアの動作を確かめられること | SPEC-FW-005, SPEC-FW-006 | ✅ 実装済 0.8.0 |
 | REQ-FW-03 | リアルタイム OS を使うファームウェアで、過電流を 10 ms より早く見つけて止められること | SPEC-FW-008, SPEC-FW-009, SPEC-FW-010, SPEC-FW-011 | ✅ 実装済 0.9.0 |
+| REQ-FW-04 | 仮想評価ボードで、波形を見ながら設定値を調整できること | SPEC-FW-012, SPEC-FW-013, SPEC-FW-014, SPEC-FW-015 | ✅ 実装済 0.9.0 |
 
 要求・理由・説明・仕様の全文は [要求仕様書（USDM）](../../../spec/generated/requirements-spec.md)、仕様ごとの実装・検証の対応は [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` から自動生成している。
 <!-- usdm:requirements:end -->
@@ -273,7 +275,7 @@ flowchart LR
 |---|---|---|
 | 排他の方法 | 割り込み禁止区間。入る前の状態（PRIMASK）を保存し、出るときに戻す | 割り込みの中では、ほかの処理を待つロックを使えない。必ず「許可」に戻すと、外側の禁止区間を壊す |
 | マイコンとの境界 | 割り込み禁止とカウンタを関数ポインタ `ControlPort` で注入する | Application 層を標準ヘッダ・マイコンのヘッダに依存させない（SPEC-ARCH-003）。PC のテストで差し替えられる |
-| 状態の読み出し | `control_task_get_status` で 4 つの値をまとめてコピーする | 別々に読むと、間に割り込みが入って別の周期の値が混ざる |
+| 状態の読み出し | `control_task_get_status` で、状態と変数をまとめてコピーする | 別々に読むと、間に割り込みが入って別の周期の値が混ざる |
 | ジッタの計測 | 割り込みに入った時刻の間隔と、設定した周期の差の最大 | 1 周期ごとの記録をためずに、最悪値だけを残せる |
 | データ競合の検査 | `just tsan`（ThreadSanitizer）を CI で実行する | C では、排他を忘れてもコンパイルエラーにならない |
 
@@ -324,6 +326,19 @@ flowchart LR
 | デバッガで止めたとき | TIM1 も止める（DBGMCU） | 電圧を出したまま制御だけが止まることを防ぐ |
 
 この表は、リアルタイム OS を使わないファームウェアのものである。リアルタイム OS の ASP3 を使うファームウェアは、同じ本体（`firmware/inverter_app.c`）をタスクから呼ぶ。優先度の違いは [rtos/README.md](../../rtos/README.md) にある。
+
+#### 調整用のファームウェア
+
+設定値を動作中に変える指令と、変数を選ぶ指令（SPEC-FW-012〜014）は、別のファイル `nucleo_g474re_tune.elf` だけに入れる。同じソースを `INVERTER_TUNE` を定義してビルドし、`firmware/inverter_tune.c` を足したもので、仮想評価ボードだけで使う。書き込み用の `.bin` は作らない。実機に書き込む `nucleo_g474re.elf` は、これらの指令を断る（SPEC-FW-015）。
+
+| 項目 | 設計 | 理由 |
+|---|---|---|
+| 値の検査と反映 | `control_task_set_param` が、1 つの割り込み禁止区間で行う | 検査してから反映するまでの間に、STOP から RUN に変わることがない |
+| 選んだ変数の値 | CSV の値と一緒に `ControlStatus` へ写し取り、後から送る | 1 行の中で時刻がずれない |
+| 変数の選択の切り替え | 返事を送った直後に、送る処理が切り替える | 返事より前に、新しい選択の行が届くことがない |
+| 一覧の送信 | 1 行ごとに、新しい記録があれば先に送る | 一覧は約 400 文字で 35 ms 掛かり、続けて送ると CSV の行が抜ける |
+
+設計の判断は [debug-tool.md](debug-tool.md) の 9 章にある。
 
 仮想モータで動かして分かったこと: 負荷 20 N·m を急に掛けると、相電流が 15 A を超えてからゲートを遮断するまで約 18 ms 掛かった。計測が 10 ms ごとで、計測値が振幅の 86.6〜100% の間で変わるため、しきい値の近くでは 1 制御周期では検出できないことがある。計測値がしきい値を超えた周期のうちには遮断しており、仕様（SPEC-PROT-003）は満たす。そのため、4.2 節のハードウェアの遮断を加えた。過電流が 3 周期続くまで待つようにした（ADR-10）後は、ソフトウェアの遮断がさらに 2 周期（20 ms）遅れる（仮想評価ボードの VB-05 は 50 ms 以内を合格とする）。U-V 間の短絡では、15 A を超えてから 0.02 ms 以内に遮断し、電流は 50 A を超えない（平均電圧による目安）。
 
@@ -906,7 +921,7 @@ embedded-inverter-blueprint-c/
 ├── library/             include/lib_math.h       src/lib_math.c
 ├── app_main/main.c                 # DI とシナリオ（PC 用。--control で V/f 制御とベクトル制御を選ぶ）
 ├── scenarios/                      # sim_inv --commands 用の指令ファイル
-├── firmware/                       # NUCLEO-G474RE 用の main.c・inverter_app.c（本体）・リンカスクリプト
+├── firmware/                       # NUCLEO-G474RE 用の main.c・inverter_app.c（本体）・inverter_tune.c（調整用だけ）・リンカスクリプト
 ├── rtos/                           # リアルタイム OS（ASP3）を使うファームウェア。本体は inverter_app.c を使う
 ├── tests/                          # GoogleTest。テストレベルごとのフォルダ（テスト設計書 2 章を参照）
 ├── cmake/check_layer_dependencies.cmake・check_layer_includes.cmake   # 層の検査

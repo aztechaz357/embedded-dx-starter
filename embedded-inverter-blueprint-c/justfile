@@ -50,7 +50,7 @@ test-acceptance: build
 stm32:
     cmake -S . -B build-stm32 -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake
     cmake --build build-stm32 -j
-    arm-none-eabi-size build-stm32/bin/stm32_link_check build-stm32/bin/nucleo_g474re.elf
+    arm-none-eabi-size build-stm32/bin/stm32_link_check build-stm32/bin/nucleo_g474re.elf build-stm32/bin/nucleo_g474re_tune.elf
 
 # TOPPERS/ASP3 のタスクでモータを制御するファームウェアをビルド（Python 3 も必要。build-asp3/bin/nucleo_g474re_asp3.elf・.bin）
 asp3:

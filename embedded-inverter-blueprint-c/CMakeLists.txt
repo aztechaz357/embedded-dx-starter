@@ -177,14 +177,21 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     target_link_libraries(layer_hal_board PUBLIC layer_hal_stm32)
     target_compile_options(layer_hal_board PRIVATE ${LAYER_WARNINGS})
 
-    add_executable(nucleo_g474re firmware/main.c firmware/inverter_app.c app_main/sim_command.c
-                   ${CMSIS_TEMPLATES}/system_stm32g4xx.c ${CMSIS_TEMPLATES}/gcc/startup_stm32g474xx.s)
-    set_target_properties(nucleo_g474re PROPERTIES SUFFIX .elf LINK_DEPENDS ${FIRMWARE_LD})
-    target_include_directories(nucleo_g474re PRIVATE app_main)
-    target_link_libraries(nucleo_g474re PRIVATE layer_app layer_hal_board layer_hal_sim m)
-    set_source_files_properties(firmware/main.c firmware/inverter_app.c PROPERTIES COMPILE_OPTIONS "${LAYER_WARNINGS}")
-    target_link_options(nucleo_g474re PRIVATE -T${FIRMWARE_LD} --specs=nosys.specs
-                        -Wl,-Map=${CMAKE_BINARY_DIR}/bin/nucleo_g474re.map)
+    set_source_files_properties(firmware/main.c firmware/inverter_app.c firmware/inverter_tune.c
+                                PROPERTIES COMPILE_OPTIONS "${LAYER_WARNINGS}")
+    # nucleo_g474re_tune は、設定値を動作中に変える指令を足した調整用。仮想評価ボードだけで使う
+    foreach(firmware nucleo_g474re nucleo_g474re_tune)
+        add_executable(${firmware} firmware/main.c firmware/inverter_app.c app_main/sim_command.c
+                       ${CMSIS_TEMPLATES}/system_stm32g4xx.c ${CMSIS_TEMPLATES}/gcc/startup_stm32g474xx.s)
+        set_target_properties(${firmware} PROPERTIES SUFFIX .elf LINK_DEPENDS ${FIRMWARE_LD})
+        target_include_directories(${firmware} PRIVATE app_main)
+        target_link_libraries(${firmware} PRIVATE layer_app layer_hal_board layer_hal_sim m)
+        target_link_options(${firmware} PRIVATE -T${FIRMWARE_LD} --specs=nosys.specs
+                            -Wl,-Map=${CMAKE_BINARY_DIR}/bin/${firmware}.map)
+    endforeach()
+    target_sources(nucleo_g474re_tune PRIVATE firmware/inverter_tune.c)
+    target_compile_definitions(nucleo_g474re_tune PRIVATE INVERTER_TUNE)
+    # 実機に書き込む .bin は、調整用では作らない
     add_custom_command(TARGET nucleo_g474re POST_BUILD
         COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:nucleo_g474re> ${CMAKE_BINARY_DIR}/bin/nucleo_g474re.bin)
 
@@ -275,6 +282,10 @@ if(BUILD_TESTING)
     add_level_test(integration test_sim_debug LIBS sim_options)
     add_level_test(integration test_sim_watch LIBS sim_options)
     add_level_test(integration test_app_stm32 LIBS layer_app layer_hal_stm32)
+    # 調整用のファームウェアの指令（マイコンに依存しない部分）を、シミュレータの返事と比べる
+    add_level_test(integration test_inverter_tune LIBS sim_options)
+    target_sources(test_inverter_tune PRIVATE firmware/inverter_tune.c)
+    target_include_directories(test_inverter_tune PRIVATE firmware)
 
     # ---- システムテスト・受け入れテスト ----
     # ビルドした sim_inv を別プロセスとして動かす

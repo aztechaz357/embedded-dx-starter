@@ -45,10 +45,13 @@ typedef struct ControlTiming {
 
 /** @brief ある 1 つの制御周期の状態（値どうしは必ず同じ周期のもの） */
 typedef struct ControlStatus {
-    InvState state;  /**< 状態 */
-    float freq_hz;   /**< 出力周波数 [Hz] */
-    float voltage_v; /**< 出力電圧指令 [V] */
-    float current_a; /**< 計測電流 [A] */
+    InvState state;        /**< 状態 */
+    float freq_hz;         /**< 出力周波数 [Hz] */
+    float voltage_v;       /**< 出力電圧指令 [V] */
+    float current_a;       /**< 計測電流 [A] */
+    float target_hz;       /**< 目標周波数 [Hz] */
+    bool run_cmd;          /**< 運転指令があるか */
+    unsigned int oc_count; /**< 過電流の判定が続いた回数 */
 } ControlStatus;
 
 /** @brief 制御周期の処理と、割り込みとメイン処理で共有するデータ（メンバーを直接触らないこと） */
@@ -139,9 +142,40 @@ void control_task_stop(ControlTask *task);
 void control_task_reset_fault(ControlTask *task);
 
 /**
+ * @brief 制御パラメータを 1 つ変える（app_set_param を参照）
+ *
+ * 検査と反映を同じ割り込み禁止区間で行うので、STOP かを調べてから反映するまでの間に、RUN に変わることはない。
+ *
+ * @param task  制御周期の処理
+ * @param id    制御パラメータ
+ * @param value 新しい値
+ * @return 受け付けたら PARAM_OK、だめなら理由（何も変えない）
+ * @trace SPEC-PARAM-001 SPEC-PARAM-002 SPEC-PARAM-003 SPEC-TASK-003
+ */
+ParamResult control_task_set_param(ControlTask *task, VfParam id, float value);
+
+/**
+ * @brief 制御パラメータの今の値を読む（app_get_param を参照）
+ * @param task 制御周期の処理
+ * @param id   制御パラメータ
+ * @return 今の値
+ * @trace SPEC-PARAM-001 SPEC-TASK-003
+ */
+float control_task_get_param(const ControlTask *task, VfParam id);
+
+/**
+ * @brief 制御パラメータを変えてよい範囲と条件を読む（app_get_param_range を参照）
+ * @param task 制御周期の処理
+ * @param id   制御パラメータ
+ * @return 範囲と条件
+ * @trace SPEC-PARAM-002 SPEC-PARAM-003 SPEC-TASK-003
+ */
+ParamRange control_task_get_param_range(const ControlTask *task, VfParam id);
+
+/**
  * @brief 状態をまとめて読む
  * @param task 制御周期の処理
- * @return 同じ制御周期の状態・周波数・電圧・電流
+ * @return 同じ制御周期の状態と変数
  * @trace SPEC-TASK-003
  */
 ControlStatus control_task_get_status(const ControlTask *task);

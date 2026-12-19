@@ -165,11 +165,16 @@ jobs:
         working-directory: tools/virtual-board
         run: just test
 
+      # 設定値を動作中に変えられる、調整用のファームウェア（実機には書き込まない）
+      - name: 仮想評価ボードのテスト（調整用のファームウェア）
+        working-directory: tools/virtual-board
+        run: just test-tune
+
       - name: システム統合テスト（波形表示ツール ⇔ ファームウェア）
         working-directory: tools/virtual-board
-        run: just test-integration
+        run: just test-integration && just test-integration-tune
 
-      # TOPPERS/ASP3 のタスクでモータを制御するファームウェア（同じ 15 件のテストと、タスクの周期のテスト）
+      # TOPPERS/ASP3 のタスクでモータを制御するファームウェア（同じ 16 件のテストと、タスクの周期のテスト）
       - name: ASP3 を使うファームウェアのクロスビルド
         run: just asp3
 
@@ -185,6 +190,10 @@ jobs:
           path: |
             tools/virtual-board/build/*.html
             tools/virtual-board/build/*.csv
+            tools/virtual-board/build-tune/*.html
+            tools/virtual-board/build-tune/*.csv
+            tools/virtual-board/build-tune-control/*.html
+            tools/virtual-board/build-tune-control/*.csv
             tools/virtual-board/build-asp3/*.html
             tools/virtual-board/build-asp3/*.csv
             tools/virtual-board/build-asp3-tasks/*.html
