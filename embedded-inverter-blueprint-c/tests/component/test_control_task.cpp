@@ -35,7 +35,7 @@ constexpr float kDt = 0.01f;              ///< 制御周期 [s]
 constexpr unsigned int kPeriod = 1000U;   ///< 制御周期 [カウント]
 constexpr unsigned int kUnmasked = 0U;    ///< 割り込みを許可している状態
 constexpr unsigned int kMasked = 1U;      ///< 割り込みを禁止している状態
-const VfConfig kVf = {4.0f, 200.0f, 50.0f, 15.0f}; ///< 標準パラメータ
+const VfConfig kVf = {4.0f, 200.0f, 50.0f, 15.0f, OC_TRIP_COUNT}; ///< 標準パラメータ
 
 // ---- Fake の割り込み禁止・カウンタ・HAL ----
 

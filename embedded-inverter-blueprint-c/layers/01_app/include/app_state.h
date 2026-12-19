@@ -12,8 +12,8 @@
  *     STOP --> RUN : app_start() 運転指令
  *     RUN --> RUN : ランプ加減速 / V/f 出力
  *     RUN --> STOP : 停止指令後 周波数 0 Hz 到達 / gate_shutdown()
- *     STOP --> FAULT : 過電流が OC_TRIP_COUNT 周期連続 またはハードウェア遮断 / gate_shutdown()
- *     RUN --> FAULT : 過電流が OC_TRIP_COUNT 周期連続 またはハードウェア遮断（最優先）/ gate_shutdown()
+ *     STOP --> FAULT : 過電流が oc_trip_count 周期連続 またはハードウェア遮断 / gate_shutdown()
+ *     RUN --> FAULT : 過電流が oc_trip_count 周期連続 またはハードウェア遮断（最優先）/ gate_shutdown()
  *     FAULT --> STOP : app_reset_fault()
  * @endmermaid
  */
@@ -79,7 +79,27 @@ void app_stop(AppContext *app);
 void app_reset_fault(AppContext *app);
 
 /**
- * @brief 制御周期ごとの処理（電流計測 → 過電流（連続 N 回）とハードウェア遮断の判定 → 状態別処理）
+ * @brief 電流を計測し、過電流（連続 N 回）とハードウェア遮断を判定する。異常なら FAULT にしてゲートを遮断する
+ *
+ * N は VfConfig::oc_trip_count。電圧は指令しない。app_control より短い間隔で呼んでよい。
+ * 別々のタスクから呼ぶときは、app_protect と app_control のそれぞれ全体を排他する。app_control の途中で
+ * app_protect が割り込むと、遮断したゲートを app_control の続きが有効に戻してしまうため。
+ *
+ * @param app アプリケーションコンテキスト
+ * @trace SPEC-PROT-001 SPEC-PROT-003 SPEC-PROT-005 SPEC-PROT-009 SPEC-PROT-011 SPEC-PROT-012
+ */
+void app_protect(AppContext *app);
+
+/**
+ * @brief 状態ごとの処理（STOP・RUN の遷移 → ランプ → 電圧の指令）を 1 回行う。FAULT の間は何もしない
+ * @param app  アプリケーションコンテキスト
+ * @param dt_s app_control を呼ぶ周期 [s]
+ * @trace SPEC-CMD-002 SPEC-CMD-003 SPEC-CMD-004 SPEC-PROT-007
+ */
+void app_control(AppContext *app, float dt_s);
+
+/**
+ * @brief 制御周期ごとの処理（app_protect と app_control を順に呼ぶ。電流計測 → 過電流（連続 N 回）とハードウェア遮断の判定 → 状態別処理）
  * @param app  アプリケーションコンテキスト
  * @param dt_s 制御周期 [s]
  *
@@ -97,7 +117,7 @@ void app_reset_fault(AppContext *app);
  *     IO-->>App: current_a, hw_tripped
  *     App->>VF: vf_is_overcurrent(current_a)
  *     App->>VF: oc_filter_update(過電流か)
- *     VF-->>App: oc_tripped（OC_TRIP_COUNT 周期連続で true）
+ *     VF-->>App: oc_tripped（oc_trip_count 周期連続で true）
  *     alt oc_tripped またはハードウェア遮断 (最優先)
  *         App->>VF: oc_filter_reset()
  *         App->>IO: inverter_io_shutdown() → HAL gate_shutdown()

@@ -130,6 +130,7 @@ protected:
         ramp.max_voltage_v = 200.0f;
         ramp.accel_rate_hz_s = 50.0f;
         ramp.oc_threshold_a = 15.0f;
+        ramp.oc_trip_count = OC_TRIP_COUNT;
         VecConfig vec{};
         vec.current_kp = 6.0f;
         vec.current_ki = 600.0f;

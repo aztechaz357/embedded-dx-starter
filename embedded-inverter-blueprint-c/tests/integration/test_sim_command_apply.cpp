@@ -40,7 +40,7 @@ namespace {
  */
 TEST(SimCommandApplyTest, AppliesCommandsToAppAndMotor)
 {
-    const VfConfig cfg = {4.0f, 200.0f, 50.0f, 15.0f};
+    const VfConfig cfg = {4.0f, 200.0f, 50.0f, 15.0f, OC_TRIP_COUNT};
     SimInverter motor;
     sim_inverter_init(&motor, 20.0f, 0.5f);
     const HalInverter hal = sim_inverter_as_hal(&motor);
@@ -102,7 +102,7 @@ TEST(SimCommandApplyTest, AppliesCommandsToAppAndMotor)
  */
 TEST(SimCommandApplyTest, AppliesCommandsToVectorAppAndPmsm)
 {
-    const VfConfig cfg = {4.0f, 200.0f, 50.0f, 15.0f};
+    const VfConfig cfg = {4.0f, 200.0f, 50.0f, 15.0f, OC_TRIP_COUNT};
     const VecConfig vcfg = {6.0f, 600.0f, 0.8f, 5.0f, 10.0f, 200.0f, 0.005f, 0.2f, 2.0f};
     const SimVecInverterConfig pcfg = {0.5f, 0.005f, 0.2f, 0.005f, 0.001f, 2.0f};
     SimVecInverter pmsm;

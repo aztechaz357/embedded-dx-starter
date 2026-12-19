@@ -20,17 +20,19 @@ typedef struct VfConfig {
     float max_voltage_v;   /**< 出力電圧上限 [V] */
     float accel_rate_hz_s; /**< 加減速レート [Hz/s]（加速・減速共通） */
     float oc_threshold_a;  /**< 過電流しきい値 [A]（絶対値で判定） */
+    /** 過電流でトリップするのに要る、過電流の判定が連続した回数（0 なら、安全のため必ずトリップする） */
+    unsigned int oc_trip_count;
 } VfConfig;
 
 /**
- * @brief 過電流でトリップするのに要る、過電流の判定が連続した制御周期の数（oc_trip_count）
+ * @brief 10 ms ごとに判定するときの VfConfig::oc_trip_count の標準の値（要求仕様の oc_trip_count）
  * @trace SPEC-PROT-011
  */
 #define OC_TRIP_COUNT 3U
 
-/** @brief 過電流の連続 N 回判定器（N = OC_TRIP_COUNT） */
+/** @brief 過電流の連続 N 回判定器（N は oc_filter_update に渡す） */
 typedef struct OcFilter {
-    unsigned int count; /**< 過電流の判定が連続した制御周期の数（OC_TRIP_COUNT で飽和する） */
+    unsigned int count; /**< 過電流の判定が連続した制御周期の数（N で飽和する） */
 } OcFilter;
 
 /** @brief V/f 制御器の状態 */
@@ -102,20 +104,21 @@ bool vf_is_overcurrent(const VfConfig *cfg, float current_a);
 void oc_filter_reset(OcFilter *filter);
 
 /**
- * @brief 1 制御周期分の過電流の判定を入れ、トリップするかを返す
+ * @brief 1 回分の過電流の判定を入れ、トリップするかを返す
  *
- * 過電流なら連続の数を 1 増やし（OC_TRIP_COUNT で飽和）、過電流でなければ 0 に戻す。
+ * 過電流なら連続の数を 1 増やし（trip_count で飽和）、過電流でなければ 0 に戻す。
  * @param filter      判定器
+ * @param trip_count  トリップするのに要る連続の回数（0 なら必ず true を返す）
  * @param overcurrent この周期の過電流の判定（vf_is_overcurrent の結果）
- * @return 連続の数が OC_TRIP_COUNT に達したら true
+ * @return 連続の数が trip_count に達したら true
  * @trace SPEC-PROT-011 SPEC-PROT-012
  */
-bool oc_filter_update(OcFilter *filter, bool overcurrent);
+bool oc_filter_update(OcFilter *filter, unsigned int trip_count, bool overcurrent);
 
 /**
  * @brief 判定器の連続の数を取得する
  * @param filter 判定器
- * @return 過電流の判定が連続した制御周期の数（0〜OC_TRIP_COUNT）
+ * @return 過電流の判定が連続した制御周期の数（0〜oc_filter_update に渡した trip_count）
  * @trace SPEC-PROT-011
  */
 unsigned int oc_filter_get_count(const OcFilter *filter);

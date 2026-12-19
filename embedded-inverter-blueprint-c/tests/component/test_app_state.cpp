@@ -1,6 +1,6 @@
 /**
  * @file test_app_state.cpp
- * @brief Application 層（app_state）のコンポーネントテスト（UT-APP-01〜22）
+ * @brief Application 層（app_state）のコンポーネントテスト（UT-APP-01〜24）
  *
  * @par テスト対象
  * app_state.h の状態遷移（STOP / RUN / FAULT）と制御周期処理 app_tick。
@@ -122,6 +122,7 @@ protected:
         cfg_.max_voltage_v = 200.0f;
         cfg_.accel_rate_hz_s = 50.0f;
         cfg_.oc_threshold_a = 15.0f;
+        cfg_.oc_trip_count = OC_TRIP_COUNT;
         inverter_io_init(&io_, &hal_);
         app_init(&app_, &io_, &cfg_);
     }
@@ -809,6 +810,73 @@ TEST_F(AppStateTest, FaultTransitionClearsOvercurrentCount)
     Tick(1);
     EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
     EXPECT_EQ(fake_.shutdown_calls, 2);
+}
+
+/**
+ * @test UT-APP-23 保護の判定（app_protect）だけを呼ぶと、電圧を指令せず、設定した回数でトリップする
+ * @par 目的
+ * app_protect を app_control より短い間隔で呼べるように、計測と判定だけを行うことを確認する。
+ * @verifies SPEC-PROT-001 SPEC-PROT-003 SPEC-PROT-011
+ * @par 技法
+ * 境界値分析（oc_trip_count = 5 に対する 4・5 回）
+ * @pre oc_trip_count = 5 で初期化し、app_start(50 Hz) で 10 周期運転（5 Hz）
+ * @par 手順
+ * -# 20 A にして app_protect を 4 回呼ぶ
+ * -# もう 1 回呼ぶ
+ * @par 期待値
+ * - 手順 1 の後: 状態 = RUN、計測電流 = 20 A、周波数 = 5 Hz のまま、set_pwm_voltage は増えない、遮断 0 回
+ * - 手順 2 の後: 状態 = FAULT、gate_shutdown の呼び出し 1 回
+ */
+TEST_F(AppStateTest, ProtectOnlyMeasuresAndTripsAtConfiguredCount)
+{
+    cfg_.oc_trip_count = 5U;
+    app_init(&app_, &io_, &cfg_);
+    app_start(&app_, 50.0f);
+    Tick(10);
+
+    fake_.current_a = 20.0f;
+    for (int k = 0; k < 4; ++k) {
+        app_protect(&app_);
+    }
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_RUN);
+    EXPECT_FLOAT_EQ(app_get_current_a(&app_), 20.0f);
+    EXPECT_FLOAT_EQ(app_get_freq_hz(&app_), 5.0f);
+    EXPECT_EQ(fake_.pwm_calls, 10);
+    EXPECT_EQ(fake_.shutdown_calls, 0);
+
+    app_protect(&app_);
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+    EXPECT_EQ(fake_.shutdown_calls, 1);
+}
+
+/**
+ * @test UT-APP-24 FAULT の間は、出力の処理（app_control）を呼んでも電圧を指令しない
+ * @par 目的
+ * 保護が止めた出力を、別の周期で動く app_control が入れ直さないことを確認する。
+ * @verifies SPEC-PROT-004 SPEC-PROT-007
+ * @par 技法
+ * 状態遷移テスト（FAULT での無効遷移）
+ * @pre app_start(50 Hz) で 10 周期運転し、遮断の記録を付けて app_protect を 1 回呼んだ FAULT
+ * @par 手順
+ * -# app_start(50 Hz) で指令してから、app_control だけを 20 回呼ぶ
+ * @par 期待値
+ * - 状態 = FAULT のまま、set_pwm_voltage は増えない、出力電圧 = 0 V
+ */
+TEST_F(AppStateTest, ControlNeverReenablesOutputInFault)
+{
+    app_start(&app_, 50.0f);
+    Tick(10);
+    fake_.hw_latched = true;
+    app_protect(&app_);
+    ASSERT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+
+    app_start(&app_, 50.0f);
+    for (int k = 0; k < 20; ++k) {
+        app_control(&app_, kDt);
+    }
+    EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
+    EXPECT_EQ(fake_.pwm_calls, 10);
+    EXPECT_FLOAT_EQ(app_get_voltage_v(&app_), 0.0f);
 }
 
 }  // namespace

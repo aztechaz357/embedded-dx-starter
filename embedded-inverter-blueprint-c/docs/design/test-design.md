@@ -49,7 +49,7 @@ flowchart TB
 <!-- usdm:test-levels:c:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 122 | UT-APP 22、UT-AVEC 8、UT-DRV 3、UT-IO 4、UT-LIB 5、UT-MW 19、UT-OPT 10、UT-PMSM 7、UT-SCMD 7、UT-STM 14、UT-TASK 7、UT-VEC 16 |
+| コンポーネントテスト | `UT-` | 125 | UT-APP 24、UT-AVEC 8、UT-DRV 3、UT-IO 4、UT-LIB 5、UT-MW 20、UT-OPT 10、UT-PMSM 7、UT-SCMD 7、UT-STM 14、UT-TASK 7、UT-VEC 16 |
 | コンポーネント統合テスト | `IT-` | 14 | IT-CTRL 5、IT-HSIM 4、IT-SCMD 2、IT-STM 3 |
 | システムテスト | `ST-`・`VB-` | 32 | ST 11、ST-RT 6、VB 15 |
 | システム統合テスト | `SIT-` | 5 | SIT-TOOL 5 |
@@ -261,6 +261,7 @@ stateDiagram-v2
 | UT-MW-17 | `TripsOnNConsecutiveAndSaturates`<br>過電流が N 回連続したらトリップし、続けて入れてもトリップを保つ | 前提: oc_filter_reset 直後（連続の数 0）<br>1. oc_filter_update(過電流) を 3 回呼ぶ<br>2. さらに 1 回呼ぶ | ・手順 1: 3 回目の戻り値 = true、連続の数 = 3<br>・手順 2: 戻り値 = true、連続の数 = 3 のまま（飽和） | SPEC-PROT-011 |
 | UT-MW-18 | `NormalSampleResetsCount`<br>途中で正常値に戻ると連続の数が 0 に戻る | 前提: oc_filter_reset 直後（連続の数 0）<br>1. 過電流を 2 回、正常を 1 回入れる<br>2. 過電流を 2 回入れる<br>3. 過電流を 1 回入れる | ・手順 1: 戻り値 = false、連続の数 = 0<br>・手順 2: 戻り値 = false、連続の数 = 2（過電流は計 4 回でも、連続していない）<br>・手順 3: 戻り値 = true | SPEC-PROT-011<br>SPEC-PROT-012 |
 | UT-MW-19 | `ResetClearsCount`<br>リセットで連続の数が 0 に戻り、数え直す | 前提: 過電流を 3 回入れてトリップした状態<br>1. oc_filter_reset を呼ぶ<br>2. 過電流を 1 回入れる | ・手順 1: 連続の数 = 0<br>・手順 2: 戻り値 = false、連続の数 = 1 | SPEC-PROT-012 |
+| UT-MW-20 | `TripCountIsConfigurableAndZeroAlwaysTrips`<br>トリップに要る連続の回数を指定でき、0 なら必ずトリップする | 前提: oc_filter_reset 直後（連続の数 0）<br>1. N = 5 で、過電流を 4 回入れる<br>2. もう 1 回入れる<br>3. リセットし、N = 0 で、過電流でない判定を 1 回入れる | ・手順 1: 戻り値はすべて false<br>・手順 2: 戻り値 = true、連続の数 = 5<br>・手順 3: 戻り値 = true | SPEC-PROT-011 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-MW:end -->
@@ -336,6 +337,8 @@ HAL に、呼ばれた順番と引数を記録する Fake を注入し、HAL の
 | UT-APP-20 | `NanCurrentCausesFaultAndCanRecover`<br>電流が NaN の状態が N 周期続いたら FAULT になり、測れるようになれば復帰できる | 前提: app_start(50 Hz) で 10 周期運転、電流 0 A<br>1. Fake の電流を NaN にして N = 3 周期進める<br>2. 異常リセットだけを出して N = 3 周期進める<br>3. 電流を 0 A に戻し、異常リセットと運転指令を出して 1 周期進める | ・手順 1: 状態 = FAULT、0 Hz・0 V、gate_shutdown の呼び出し 1 回、set_pwm_voltage は N − 1 = 2 周期分だけ増える（12 回）<br>・手順 2: 状態 = FAULT（STOP でも検出する）<br>・手順 3: 状態 = RUN、周波数 = 0.5 Hz | SPEC-PROT-010<br>SPEC-PROT-008 |
 | UT-APP-21 | `IntermittentOvercurrentDoesNotTrip`<br>途切れ途切れの過電流ではトリップしない | 前提: app_start(50 Hz) で 10 周期運転（5 Hz）<br>1. 20 A で N − 1 = 2 周期、0 A で 1 周期、20 A で N − 1 = 2 周期進める<br>2. 20 A のまま 1 周期進める | ・手順 1 の後: 状態 = RUN のまま、gate_shutdown の呼び出し 0 回、set_pwm_voltage は毎周期呼ばれる（計 15 回）<br>・手順 2 の後: 状態 = FAULT、gate_shutdown の呼び出し 1 回 | SPEC-PROT-011<br>SPEC-PROT-012 |
 | UT-APP-22 | `FaultTransitionClearsOvercurrentCount`<br>FAULT への遷移で連続の数を 0 に戻し、リセット後は数え直す | 前提: app_start(50 Hz) で 10 周期運転（5 Hz）<br>1. 20 A で N − 1 = 2 周期進め、遮断の記録を付けて 1 周期進める<br>2. 異常リセットし、20 A のまま N − 1 = 2 周期進める<br>3. 1 周期進める | ・手順 1 の後: 状態 = FAULT（ハードウェアの遮断は連続を待たない）、gate_shutdown の呼び出し 1 回<br>・手順 2 の後: 状態 = STOP のまま（連続の数は 0 から数え直している）<br>・手順 3 の後: 状態 = FAULT、gate_shutdown の呼び出し 2 回 | SPEC-PROT-012<br>SPEC-PROT-009 |
+| UT-APP-23 | `ProtectOnlyMeasuresAndTripsAtConfiguredCount`<br>保護の判定（app_protect）だけを呼ぶと、電圧を指令せず、設定した回数でトリップする | 前提: oc_trip_count = 5 で初期化し、app_start(50 Hz) で 10 周期運転（5 Hz）<br>1. 20 A にして app_protect を 4 回呼ぶ<br>2. もう 1 回呼ぶ | ・手順 1 の後: 状態 = RUN、計測電流 = 20 A、周波数 = 5 Hz のまま、set_pwm_voltage は増えない、遮断 0 回<br>・手順 2 の後: 状態 = FAULT、gate_shutdown の呼び出し 1 回 | SPEC-PROT-001<br>SPEC-PROT-003<br>SPEC-PROT-011 |
+| UT-APP-24 | `ControlNeverReenablesOutputInFault`<br>FAULT の間は、出力の処理（app_control）を呼んでも電圧を指令しない | 前提: app_start(50 Hz) で 10 周期運転し、遮断の記録を付けて app_protect を 1 回呼んだ FAULT<br>1. app_start(50 Hz) で指令してから、app_control だけを 20 回呼ぶ | ・状態 = FAULT のまま、set_pwm_voltage は増えない、出力電圧 = 0 V | SPEC-PROT-004<br>SPEC-PROT-007 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-APP:end -->
@@ -669,7 +672,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | ctest 161 件（コンポーネント 122 ＋ コンポーネント統合 14 ＋ システム 15 ＋ 受け入れ 6 ＋ 静的な検査 4）がすべて成功 | ✅ 161/161 |
+| テスト結果 | ctest 164 件（コンポーネント 125 ＋ コンポーネント統合 14 ＋ システム 15 ＋ 受け入れ 6 ＋ 静的な検査 4）がすべて成功 | ✅ 164/164 |
 | カバレッジ（library ＋ app ＋ middleware ＋ HAL の実装、gcovr） | 行・関数・分岐すべて 100%（行か分岐が届かなければ `just cov` が失敗） | ✅ 行 723/723、関数 107/107、分岐 226/226 |
 | 仮想評価ボードのテスト | 15 件がすべて成功 | ✅ 15/15 |
 | システム統合テスト | C 言語版を相手に、5 件がすべて成功 | ✅ 5/5 |
@@ -688,9 +691,9 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | 要求 | 仕様 | 実装 | 検証 | 判定 |
 |---|---|---|---|---|
 | REQ-CMD-01-01 | SPEC-CMD-001 起動直後の状態は STOP とし、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V とする | `app_init`, `vec_app_init`, `vf_init` | ST-01, UT-APP-01, UT-AVEC-01, UT-MW-01 | ✅ |
-| REQ-CMD-01-01 | SPEC-CMD-002 STOP 中に運転指令（目標周波数）を受けたら、次の制御周期で RUN に遷移する | `app_start`, `app_tick`, `vec_app_start`, `vec_app_tick`, `vf_set_target` | AT-01, ST-02, UT-APP-03, UT-APP-07, UT-AVEC-02 | ✅ |
-| REQ-CMD-01-01 | SPEC-CMD-003 STOP から RUN に遷移した制御周期のうちに、加減速ランプの計算と出力指令まで実行する | `app_handle_run`, `app_tick`, `vec_app_handle_run`, `vec_app_tick` | ST-02, UT-APP-03 | ✅ |
-| REQ-CMD-01-01 | SPEC-CMD-004 運転指令がない間は STOP を維持し、PWM 出力を指令しない | `app_tick`, `vec_app_tick` | UT-APP-02, UT-APP-16 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-002 STOP 中に運転指令（目標周波数）を受けたら、次の制御周期で RUN に遷移する | `app_control`, `app_start`, `app_tick`, `vec_app_start`, `vec_app_tick`, `vf_set_target` | AT-01, ST-02, UT-APP-03, UT-APP-07, UT-AVEC-02 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-003 STOP から RUN に遷移した制御周期のうちに、加減速ランプの計算と出力指令まで実行する | `app_control`, `app_handle_run`, `app_tick`, `vec_app_handle_run`, `vec_app_tick` | ST-02, UT-APP-03 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-004 運転指令がない間は STOP を維持し、PWM 出力を指令しない | `app_control`, `app_tick`, `vec_app_tick` | UT-APP-02, UT-APP-16 | ✅ |
 | REQ-CMD-01-02 | SPEC-CMD-005 停止指令を受けたら目標周波数を 0 Hz とし、RUN のまま減速する | `app_stop`, `vec_app_stop`, `vf_set_target` | AT-01, UT-APP-06, UT-AVEC-06 | ✅ |
 | REQ-CMD-01-02 | SPEC-CMD-006 停止指令後に出力周波数が 0 Hz 以下になった制御周期で STOP に遷移し、ゲートを遮断して出力電圧を 0 V とする | `app_handle_run`, `app_shutdown_output`, `vec_app_handle_run`, `vec_app_shutdown_output` | AT-01, ST-09, UT-APP-06, UT-APP-07, UT-AVEC-06 | ✅ |
 | REQ-CMD-02 | SPEC-CMD-007 状態・出力周波数 [Hz]・出力電圧指令 [V]・直近の計測電流 [A] を取得できる | `app_get_current_a`, `app_get_freq_hz`, `app_get_state`, `app_get_voltage_v`, `vec_app_get_current_a`, `vec_app_get_freq_hz`, `vec_app_get_state`, `vec_app_get_voltage_v`, `vf_get_freq_hz` | AT-06, UT-APP-03, UT-APP-05 | ✅ |
@@ -727,18 +730,18 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-VEC-05 | SPEC-VEC-019 ゲート遮断中は電流を 0 A とし、モータは摩擦と負荷で減速する（還流ダイオードを通る電流は扱わない） | `sim_pmsm_open_gate`, `sim_pmsm_step`, `vec_gate_shutdown` | IT-CTRL-04, IT-HSIM-03, ST-09, UT-PMSM-06 | ✅ |
 | REQ-VEC-05 | SPEC-VEC-020 仮想 PMSM の負荷トルクは、正の向きに回っている間だけ回転を妨げる向きに働く（止まっているモータを逆向きに回さない） | `sim_pmsm_set_load_torque`, `sim_pmsm_step`, `sim_vec_inverter_set_load_torque` | IT-HSIM-04, ST-08, UT-PMSM-06, UT-PMSM-07 | ✅ |
 | REQ-VEC-05 | SPEC-VEC-021 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる | — | IT-CTRL-03, ST-08, UT-PMSM-05 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-001 出力電流を制御周期ごとに（状態によらず）計測する | `app_tick`, `vec_app_tick` | IT-CTRL-01, UT-APP-05, UT-AVEC-04 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-001 出力電流を制御周期ごとに（状態によらず）計測する | `app_protect`, `app_tick`, `vec_app_tick` | IT-CTRL-01, UT-APP-05, UT-APP-23, UT-AVEC-04 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-002 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | `vf_is_overcurrent` | ST-04, ST-05, UT-APP-09, UT-APP-17, UT-MW-12, UT-MW-13, UT-MW-14 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流でトリップする（SPEC-PROT-011）制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `app_shutdown_output`, `app_tick`, `inverter_io_shutdown`, `vec_app_shutdown_output`, `vec_app_tick`, `vec_inverter_io_shutdown` | AT-02, IT-CTRL-02, ST-05, UT-APP-08, UT-APP-09, UT-APP-10, UT-AVEC-04, UT-IO-02, UT-IO-04 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流でトリップする制御周期には PWM 出力を指令しない | `app_tick`, `vec_app_tick` | UT-APP-08 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `app_tick`, `vec_app_tick`, `vf_reset` | AT-02, ST-05, UT-APP-08, UT-MW-08 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-009 ハードウェアがゲートを遮断したかを制御周期ごとに確かめ、STOP・RUN のどちらでも、遮断していれば 電流の計測値によらず過電流と同じ処理で FAULT へ遷移する。原因が続いている間は、異常リセットをしても FAULT に戻る | `app_tick`, `inverter_io_measure`, `vec_app_tick`, `vec_inverter_io_measure` | IT-STM-02, UT-APP-18, UT-APP-19, UT-APP-22, UT-AVEC-05, UT-IO-01, UT-IO-03 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流でトリップする（SPEC-PROT-011）制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `app_protect`, `app_shutdown_output`, `app_tick`, `inverter_io_shutdown`, `vec_app_shutdown_output`, `vec_app_tick`, `vec_inverter_io_shutdown` | AT-02, IT-CTRL-02, ST-05, UT-APP-08, UT-APP-09, UT-APP-10, UT-APP-23, UT-AVEC-04, UT-IO-02, UT-IO-04 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流でトリップする制御周期には PWM 出力を指令しない | `app_tick`, `vec_app_tick` | UT-APP-08, UT-APP-24 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `app_protect`, `app_tick`, `vec_app_tick`, `vf_reset` | AT-02, ST-05, UT-APP-08, UT-MW-08 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-009 ハードウェアがゲートを遮断したかを制御周期ごとに確かめ、STOP・RUN のどちらでも、遮断していれば 電流の計測値によらず過電流と同じ処理で FAULT へ遷移する。原因が続いている間は、異常リセットをしても FAULT に戻る | `app_protect`, `app_tick`, `inverter_io_measure`, `vec_app_tick`, `vec_inverter_io_measure` | IT-STM-02, UT-APP-18, UT-APP-19, UT-APP-22, UT-AVEC-05, UT-IO-01, UT-IO-03 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-010 計測電流が数値でない（NaN）ときは、過電流と判定する | `lib_absf`, `vf_is_overcurrent` | UT-APP-20, UT-AVEC-04, UT-LIB-01, UT-MW-15 | ✅ |
 | REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `app_start`, `vec_app_start` | AT-02, UT-APP-11, UT-AVEC-07 | ✅ |
-| REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `app_tick`, `vec_app_tick` | AT-02, ST-06, UT-APP-11 | ✅ |
+| REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `app_control`, `app_tick`, `vec_app_tick` | AT-02, ST-06, UT-APP-11, UT-APP-24 | ✅ |
 | REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `app_reset_fault`, `vec_app_reset_fault` | AT-02, IT-CTRL-02, UT-APP-12, UT-APP-13, UT-APP-15, UT-APP-19, UT-APP-20, UT-AVEC-07 | ✅ |
-| REQ-PROT-03 | SPEC-PROT-011 過電流の判定（SPEC-PROT-002・SPEC-PROT-010）が oc_trip_count 周期連続したときにトリップする。連続が oc_trip_count − 1 周期まではトリップせず、過電流でないときと同じく運転を続ける | `OcFilter`, `app_tick`, `oc_filter_get_count`, `oc_filter_update`, `vec_app_tick` | AT-02, AT-03, IT-CTRL-02, ST-04, ST-05, UT-APP-08, UT-APP-21, UT-AVEC-04, UT-MW-16, UT-MW-17, UT-MW-18 | ✅ |
-| REQ-PROT-03 | SPEC-PROT-012 過電流でない周期があれば、連続の数を 0 に戻す。初期化のときと、FAULT へ遷移するとき（ハードウェアの遮断によるものを含む）にも 0 に戻す | `app_init`, `app_tick`, `oc_filter_reset`, `oc_filter_update`, `vec_app_init`, `vec_app_tick` | AT-03, UT-APP-21, UT-APP-22, UT-MW-18, UT-MW-19 | ✅ |
+| REQ-PROT-03 | SPEC-PROT-011 過電流の判定（SPEC-PROT-002・SPEC-PROT-010）が oc_trip_count 周期連続したときにトリップする。連続が oc_trip_count − 1 周期まではトリップせず、過電流でないときと同じく運転を続ける | `OcFilter`, `app_protect`, `app_tick`, `oc_filter_get_count`, `oc_filter_update`, `vec_app_tick` | AT-02, AT-03, IT-CTRL-02, ST-04, ST-05, UT-APP-08, UT-APP-21, UT-APP-23, UT-AVEC-04, UT-MW-16, UT-MW-17, UT-MW-18, UT-MW-20 | ✅ |
+| REQ-PROT-03 | SPEC-PROT-012 過電流でない周期があれば、連続の数を 0 に戻す。初期化のときと、FAULT へ遷移するとき（ハードウェアの遮断によるものを含む）にも 0 に戻す | `app_init`, `app_protect`, `app_tick`, `oc_filter_reset`, `oc_filter_update`, `vec_app_init`, `vec_app_tick` | AT-03, UT-APP-21, UT-APP-22, UT-MW-18, UT-MW-19 | ✅ |
 | REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る | `HalInverter`, `HalVectorInverter`, `inverter_io_measure`, `inverter_io_output`, `inverter_io_shutdown`, `sim_inverter_as_hal`, `sim_vec_inverter_as_hal`, `vec_inverter_io_measure`, `vec_inverter_io_output`, `vec_inverter_io_shutdown` | IT-CTRL-01, IT-CTRL-05, IT-HSIM-01, IT-HSIM-03, IT-HSIM-04, UT-IO-01, UT-IO-02, UT-IO-03, UT-IO-04, テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-002 層はすぐ下の層だけを使い（app → middleware → hal → hardware）、main は app・middleware・hal だけを、 library は app・middleware・hal だけから使う。これ以外の依存は、ビルドエラーか自動テストの失敗にする | `CMakeLists.txt` | check_layer_dependencies.cmake, テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-003 app・middleware・library と hal のインタフェースは、OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std） | — | check_layer_includes.cmake | ✅ |

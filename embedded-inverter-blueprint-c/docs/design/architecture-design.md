@@ -342,6 +342,8 @@ classDiagram
         +app_start(target_hz) void
         +app_stop() void
         +app_reset_fault() void
+        +app_protect() void
+        +app_control(dt_s) void
         +app_tick(dt_s) void
         +app_get_state() InvState
         +app_get_freq_hz() float
@@ -371,6 +373,7 @@ classDiagram
         +float max_voltage_v
         +float accel_rate_hz_s
         +float oc_threshold_a
+        +unsigned int oc_trip_count
         +vf_calc_voltage(freq_hz) float
         +vf_is_overcurrent(current_a) bool
     }
@@ -378,7 +381,7 @@ classDiagram
         <<struct / 02_middleware>>
         +unsigned int count
         +oc_filter_reset() void
-        +oc_filter_update(overcurrent) bool
+        +oc_filter_update(trip_count, overcurrent) bool
         +oc_filter_get_count() unsigned int
     }
     class InverterIo {
@@ -436,7 +439,7 @@ classDiagram
 | `HalInverter` | 関数ポインタ 4 本と `void *ctx` を持つ。C で「インタフェース」を表す定石。`ctx` が実装ごとの状態（`SimInverter *` など）を指す |
 | `AppContext` | アプリが持つ状態をすべて集約したもの。グローバル変数を使わないので、テストごとに新しい状態を作れる |
 | `VfController` / `VfConfig` | 状態を持つランプ処理と、状態を持たない計算（`vf_calc_voltage`・`vf_is_overcurrent`）に分けている |
-| `OcFilter` | 過電流の判定が連続した周期の数を持ち、`OC_TRIP_COUNT`（3）回続いたらトリップを返す。V/f 制御とベクトル制御の Application 層が 1 つずつ持つ（ADR-10） |
+| `OcFilter` | 過電流の判定が連続した周期の数を持ち、`VfConfig` の `oc_trip_count`（3）回続いたらトリップを返す。V/f 制御とベクトル制御の Application 層が 1 つずつ持つ（ADR-10） |
 | `SimInverter` | 模擬モータ `SimMotor` を HAL として使えるようにする。`sim_inverter_as_hal()` で自分を `ctx` に入れた `HalInverter` を返す |
 
 ## 6. 状態遷移図
@@ -480,6 +483,8 @@ stateDiagram-v2
 ## 7. アクティビティ図
 
 ### 7.1 制御周期処理 `app_tick`
+
+計測と判定（下の図の `state ?` より前）は `app_protect`、その後は `app_control` が行う。`app_tick` は 2 つを順に呼ぶ。FAULT にした周期は、`app_control` が何もしないので電圧を指令しない。
 
 ```mermaid
 flowchart TD
@@ -919,7 +924,7 @@ embedded-inverter-blueprint-c/
 | `max_voltage_v` | 200.0 | V | 同上 |
 | `accel_rate_hz_s` | 50.0 | Hz/s | 同上 |
 | `oc_threshold_a` | 15.0 | A | 同上 |
-| `OC_TRIP_COUNT`（`oc_trip_count`） | 3 | 周期 | `control_vf.h` |
+| `oc_trip_count` | 3（`OC_TRIP_COUNT`） | 周期 | `main.c`（`VfConfig`）。値は `control_vf.h` |
 | 制御周期 `SIM_DT_S` | 0.01 | s | `main.c` |
 | 模擬モータ R / L | 20 → 5 / 0.5 | Ω / H | `main.c` |
 | ベクトル制御の制御周期 `SIM_VEC_DT_S` | 1e-4（CSV の 1 行に 100 回） | s | `sim_options.h` |

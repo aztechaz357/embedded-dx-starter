@@ -68,16 +68,16 @@ void oc_filter_reset(OcFilter *filter)
     filter->count = 0U;
 }
 
-bool oc_filter_update(OcFilter *filter, bool overcurrent)
+bool oc_filter_update(OcFilter *filter, unsigned int trip_count, bool overcurrent)
 {
     if (!overcurrent) {
         filter->count = 0U;
-    } else if (filter->count < OC_TRIP_COUNT) {
+    } else if (filter->count < trip_count) {
         filter->count += 1U;
     } else {
-        /* OC_TRIP_COUNT で飽和させ、呼び続けても桁あふれしないようにする */
+        /* trip_count で飽和させ、呼び続けても桁あふれしないようにする */
     }
-    return filter->count >= OC_TRIP_COUNT;
+    return filter->count >= trip_count;
 }
 
 unsigned int oc_filter_get_count(const OcFilter *filter)

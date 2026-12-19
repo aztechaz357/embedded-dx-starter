@@ -39,7 +39,7 @@ using Stm32AppTest = Stm32Test;
 TEST_F(Stm32AppTest, WorksWithAppLayer)
 {
     Init();
-    const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f};
+    const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f, OC_TRIP_COUNT};
     AppContext app;
     InverterIo io;
     inverter_io_init(&io, &hal_);
@@ -75,7 +75,7 @@ TEST_F(Stm32AppTest, WorksWithAppLayer)
 TEST_F(Stm32AppTest, HardwareBreakCausesFaultAndCanRecover)
 {
     Init();
-    const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f};
+    const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f, OC_TRIP_COUNT};
     AppContext app;
     InverterIo io;
     inverter_io_init(&io, &hal_);
@@ -118,7 +118,7 @@ TEST_F(Stm32AppTest, HardwareBreakCausesFaultAndCanRecover)
 TEST_F(Stm32AppTest, StoppedAdcCausesFaultAndCanRecover)
 {
     Init();
-    const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f};
+    const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f, OC_TRIP_COUNT};
     AppContext app;
     InverterIo io;
     inverter_io_init(&io, &hal_);
