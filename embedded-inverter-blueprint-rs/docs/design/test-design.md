@@ -44,11 +44,11 @@ flowchart TB
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
 | コンポーネントテスト | `UT-` | 143 | UT-APP 25、UT-AVEC 10、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MW 23、UT-OPT 10、UT-PBT 6、UT-PMSM 8、UT-SCMD 9、UT-SDBG 1、UT-STM 13、UT-TASK 7、UT-VEC 18 |
-| コンポーネント統合テスト | `IT-` | 27 | IT-CTRL 5、IT-HSIM 6、IT-SCMD 3、IT-SDBG 5、IT-STM 3、IT-SWCH 5 |
-| システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 36 | ST 11、ST-RT 9、VB 16 |
+| コンポーネント統合テスト | `IT-` | 33 | IT-CTRL 5、IT-HSIM 6、IT-SCMD 3、IT-SDBG 5、IT-STM 3、IT-SWCH 5、IT-TUNE 6 |
+| システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 42 | ST 11、ST-RT 9、TN 6、VB 16 |
 | システム統合テスト | `SIT-` | 9 | SIT-TOOL 9 |
 | 受け入れテスト | `AT-` | 6 | AT 6 |
-| 静的な検査（テストレベルではない） | `SA-` | 7 | SA 5、SA-ARCH 2 |
+| 静的な検査（テストレベルではない） | `SA-` | 8 | SA 5、SA-ARCH 3 |
 
 この表はテストコードの ID から `spec/tools/trace.py` が数えている。どのレベルにも属さない ID や、置き場所とレベルが違うテストがあると、生成と CI が失敗する。
 <!-- usdm:test-levels:rs:end -->
@@ -588,6 +588,23 @@ HAL のトレイトを通して模擬モータ・仮想 PMSM を動かし、つ�
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:IT-SWCH:end -->
 
+#### 5.2.7 調整用のファームウェアの指令 ＋ Application 層 `crates/tune/tests/integration_tune.rs`
+
+C 言語版と同じケースを確かめる。返事の期待値は、シミュレータの返事と同じ文にしてある。IT-TUNE-06 は Rust 版だけ（指令の見分け方。C 言語版では指令の解析が行う）。
+
+<!-- usdm:test-cases:rs:IT-TUNE:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| IT-TUNE-01 | `lists_parameters_and_variables`<br>設定値と変数の一覧を返す | 1. params と vars を実行する | ・設定値 5 つと "# end params"、変数 6 つと "# max 4" と "# end vars"。モータの定数はない | SPEC-FW-012<br>SPEC-FW-014 |
+| IT-TUNE-02 | `set_replies_like_simulator`<br>set の返事が、シミュレータと同じ文になる | 1. STOP で、範囲の端・その外・小数・数でない値・知らない名前・値の数の違う指令を実行する<br>2. RUN にして、いつでも変えられる値と、STOP だけの値を変える | ・手順 1・2: シミュレータと同じ返事になり、断った値は反映されない | SPEC-FW-012<br>SPEC-FW-013 |
+| IT-TUNE-03 | `protection_only_gets_stricter`<br>保護の値は、STOP のときだけ、安全な側にだけ変わる | 1. STOP で、しきい値を 16 A、次に 2 A にする<br>2. 50 Hz で運転して RUN にし、しきい値を 15 A に戻す指令を出す<br>3. FAULT になるまで、100 周期を上限に続ける | ・手順 1: 16 A は断り、2 A は受け付ける<br>・手順 2: 断り、しきい値は 2 A のまま<br>・手順 3: FAULT になる。そのときの電流は 2 A を超え、標準の 15 A より小さい | SPEC-FW-013 |
+| IT-TUNE-04 | `selects_up_to_four_variables`<br>変数を 4 個まで選び、断ったときは前の選択を残す | 1. RUN にして、変数を 4 個選び、値の行を作る<br>2. 5 個・知らない名前・重複・名前なし・空白で区切った名前を指定する<br>3. watch off、period 10・1・値なしを実行する | ・手順 1: 選んだ順に値が並ぶ<br>・手順 2: 理由を返し、選択は変わらない<br>・手順 3: 選択が空になり、行を書かない。間隔は 10 だけ受け付ける | SPEC-FW-014 |
+| IT-TUNE-05 | `row_is_always_numeric_and_short`<br>どの値も数として送り、1 行の長さが UART で送れる量に収まる | 1. 電流センサが読めない状態で制御周期の処理を 1 回行い、電流の行を作る<br>2. 変数を 4 個選び、時刻 99999.99 s の行の長さを、CSV の行（最大 48 文字）に足す | ・手順 1: 電流は 999.9990<br>・手順 2: 10 ms に送れる 115 文字より短い | SPEC-FW-014 |
+| IT-TUNE-06 | `recognizes_only_tuning_commands`<br>この部品が扱う指令だけを見分ける | 1. 設定値と変数の指令、運転の指令、似た語、空の行を調べる | ・設定値と変数の指令だけが当てはまる | SPEC-FW-012 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:rs:IT-TUNE:end -->
+
 ### 5.3 システムテスト（ST・VB）
 
 `sim_inv` のテストは `app_main/tests/system_*.rs` に置く。
@@ -660,6 +677,7 @@ sequenceDiagram
 
 実機に書き込むのと同じファームウェア（`nucleo_g474re`）を動かし、UART の指令で操作する（`just stm32` の後、`tools/virtual-board` で `just test-rs`）。
 C 言語版と同じテストで、内容は [C 言語版のテスト設計書](../../../embedded-inverter-blueprint-c/docs/design/test-design.md) 5.3.3 節にある。
+調整用のファームウェア（`nucleo_g474re_tune`）は、VB-16 を除く 15 件と TN-01〜05 で確かめる（`just test-rs-tune`）。TN-06 は ASP3 を使う C 言語版だけのテストである。
 
 ### 5.4 システム統合テスト（SIT）
 
@@ -667,7 +685,7 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 
 - SIT-TOOL-01〜03: `sim_inv` とつなぐ。CI の `tool` ジョブ（Linux）で実行する
 - SIT-TOOL-04・05: 仮想評価ボードで動くファームウェアの UART とつなぐ。CI の `stm32` ジョブ（C 言語版）と `rust` ジョブ（Rust 版）で実行する
-- SIT-TOOL-09: 仮想評価ボードで動く、C 言語版の調整用のファームウェアとつなぐ。CI の `stm32` ジョブで実行する
+- SIT-TOOL-09: 仮想評価ボードで動く調整用のファームウェアとつなぐ。CI の `stm32` ジョブ（C 言語版）と `rust` ジョブ（Rust 版）で実行する
 - 相手が用意されていなければ飛ばす。CI では環境変数 `SIT_REQUIRED` を設定し、飛ばさずに失敗にする
 
 <!-- usdm:test-cases:tool:SIT:start -->
@@ -710,9 +728,9 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 
 | ID | 名前 | 手順 | 期待結果 | 仕様 |
 |---|---|---|---|---|
-| SA-01 | `just nostd`（CI） | `cargo build -p inv_app -p inv_middleware -p inv_hal -p inv_library -p inv_command --target thumbv7em-none-eabihf` | ビルドが成功する（`std` に依存していない） | SPEC-ARCH-003 |
+| SA-01 | `just nostd`（CI） | `cargo build -p inv_app -p inv_middleware -p inv_hal -p inv_library -p inv_command -p inv_tune --target thumbv7em-none-eabihf` | ビルドが成功する（`std` に依存していない） | SPEC-ARCH-003 |
 | SA-02a | 宣言していないクレートの `use`（Cargo の仕組み） | `inv_app` に `use inv_hal::HalInverter;` を追加して `cargo check`（手動の確認手順） | `error[E0432]: unresolved import` | SPEC-ARCH-002 |
-| SA-02b | `tests/static_architecture.rs`（SA-ARCH-01・02、`just test`） | 全クレートの `Cargo.toml` の `[dependencies]` を調べる（下の表） | アーキテクチャ設計書 4 章の図にない依存が 0 件 | SPEC-ARCH-002 |
+| SA-02b | `tests/static_architecture.rs`（SA-ARCH-01〜03、`just test`） | 全クレートの `Cargo.toml` の `[dependencies]` を調べる（下の表） | アーキテクチャ設計書 4 章の図にない依存が 0 件 | SPEC-ARCH-002 |
 | SA-03 | unsafe の禁止 | workspace lint の `unsafe_code = "forbid"` | `unsafe` ブロックを書くとコンパイルエラーになる（`inv_hal_nucleo_g474re` と `inv_firmware` を除く） | SPEC-ARCH-002 |
 | SA-04 | `just stm32`（CI） | `inv_app` と HAL 層の実機の実装を、NUCLEO-G474RE のファームウェア（`crates/firmware`）に組み立て、`thumbv7em-none-eabihf` 向けにリンクする | clippy の警告 0 でリンクが成功する | SPEC-HW-001 |
 
@@ -723,6 +741,7 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 |---|---|---|---|---|
 | SA-ARCH-01 | `crate_dependencies_follow_the_component_diagram`<br>クレートどうしの依存は、コンポーネント図の矢印だけにする | 1. `crates/` の全クレートの `Cargo.toml` から、`path` で指定した依存を読む | ・どのクレートも、フォルダ名から層が決まる<br>・依存先の層が、依存元の層から使ってよい層に入っている<br>・6 つの層（main・Application・Middleware・HAL の実装・Hardware・Library）のクレートがすべてある | SPEC-ARCH-002 |
 | SA-ARCH-02 | `only_hardware_layer_uses_register_crates`<br>マイコンのレジスタと CPU の周辺回路のクレートは、Hardware 層だけが使う | 1. `crates/` の全クレートの `Cargo.toml` から、`stm32g4xx-hal` と `cortex-m` への依存を探す | ・依存しているのは Hardware 層のクレートだけ（起動処理の `cortex-m-rt` は main が使ってよい） | SPEC-ARCH-002 |
+| SA-ARCH-03 | `only_tuning_firmware_uses_tuning_commands`<br>設定値を変える指令の部品は、調整用のファームウェアだけが使う | 1. `crates/` の全クレートの `Cargo.toml` から、`inv_tune` への依存を探す | ・依存しているのは `firmware_tune` だけ | SPEC-FW-015 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:SA-ARCH:end -->
@@ -735,6 +754,7 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 |---|---|---|
 | テスト結果 | 165 件（コンポーネント 128 ＋ コンポーネント統合 14 ＋ システム 15 ＋ 受け入れ 6 ＋ 静的な検査 2）がすべて成功 | ✅ 165/165 |
 | ファームウェア | 仮想評価ボードのテスト 16 件がすべて成功（実機は未確認） | ✅ 16/16 |
+| 調整用のファームウェア | 仮想評価ボードのテスト（VB-16 を除く 15 件と、TN の 5 件）がすべて成功 | ✅ 20/20 |
 | システム統合テスト | Rust 版を相手に、5 件がすべて成功 | ✅ 5/5 |
 | カバレッジ（inv_library ＋ inv_app ＋ inv_middleware ＋ inv_hal_sim ＋ inv_hal_stm32、cargo-llvm-cov） | リージョン・関数・行すべて 100%（行が届かなければ `just cov` が失敗） | ✅ リージョン 2991/2991、関数 292/292、行 2094/2094 |
 | 分岐カバレッジ（同じ範囲、nightly の cargo-llvm-cov） | 100%（CI の `rust-branch-cov` ジョブで、届かなければ失敗） | ✅ 166/166 |
@@ -851,13 +871,16 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 | REQ-PARAM-04 | SPEC-PARAM-011 ベクトル制御では、選んだ変数を出す間隔に 10 ms（既定）か 1 ms を選べる。V/f 制御の 1 ms と、ほかの間隔は、理由を返して断る | `Target::run_row`, `Watch::fast`, `Watch::print`, `execute`, `list_vars`, `set_period` | IT-SWCH-04, IT-SWCH-05, ST-RT-09 | ✅ |
 | REQ-PARAM-04 | SPEC-PARAM-012 設定値と変数の指令の形式と返事は C 版と Rust 版で同じとし、C 版の scenarios/ にある指令ファイルからは、 返事と変数の行を含めて、バイト単位で同じ出力を出す | — | just parity | ✅ |
 | REQ-FW-01 | SPEC-FW-001 電源を入れると、マイコンを 170 MHz で動かし、キャリア周波数 10 kHz の PWM と 0.01 s の制御周期を始め、STOP で待つ | `Interrupts::start`, `InverterParts::build`, `SysTick`, `init`, `main`, `take` | テスト | ✅ |
-| REQ-FW-01 | SPEC-FW-002 UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | `LineBuffer::push`, `Uart::start`, `handle_line`, `main`, `parse_command`, `send_row` | UT-SCMD-08, テスト | ✅ |
-| REQ-FW-01 | SPEC-FW-003 UART の指令で、制御周期の間隔・ジッタ・処理時間（SPEC-TASK-002）を出力し、計測をやり直せる | `handle_line`, `send_timing` | テスト | ✅ |
+| REQ-FW-01 | SPEC-FW-002 UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | `Console::handle_line`, `Console::report`, `LineBuffer::push`, `Uart::start`, `main`, `parse_command`, `send_row` | UT-SCMD-08, テスト | ✅ |
+| REQ-FW-01 | SPEC-FW-003 UART の指令で、制御周期の間隔・ジッタ・処理時間（SPEC-TASK-002）を出力し、計測をやり直せる | `Console::handle_line`, `send_timing` | テスト | ✅ |
 | REQ-FW-01 | SPEC-FW-004 実機インバータの初期化に失敗したときと、CPU の異常（HardFault）が起きたときは、ゲートを遮断し、電源を入れ直すまで運転しない | `HardFault`, `halt`, `main`, `panic`, `shutdown` | テスト | ✅ |
 | REQ-FW-01 | SPEC-FW-007 遮断信号（SPEC-HW-015）は PB12 で受ける。配線が外れているときは遮断する | `init` | テスト | ✅ |
 | REQ-FW-02 | SPEC-FW-005 仮想評価ボードは、実機に書き込むものと同じファームウェアを動かす。PWM のデューティ比・出力の許可・ピンの設定から モータに加わる電圧を決め、誘導電動機の電流と回転速度を計算して、電流を AD 変換値として返す | — | テスト | ✅ |
 | REQ-FW-02 | SPEC-FW-006 運転・停止・過電流トリップ・異常リセットを、仮想評価ボードで自動的に確かめる | — | テスト | ✅ |
-| REQ-FW-04 | SPEC-FW-015 調整用でないファームウェア（実機に書き込むもの）は、設定値を変える指令と変数を選ぶ指令を断り、動作を変えない | — | テスト | ✅ |
+| REQ-FW-04 | SPEC-FW-012 調整用のファームウェアは、UART の指令で、V/f 比・加減速レート・出力電圧上限・過電流しきい値・過電流の判定回数の 一覧を返し、1 つずつ変える。範囲・断る理由・返事の形式は、シミュレータ（SPEC-PARAM-001・002）と同じとする | `Console::tune`, `List::write_line`, `execute`, `set_param` | IT-TUNE-01, IT-TUNE-02, IT-TUNE-06 | ✅ |
+| REQ-FW-04 | SPEC-FW-013 調整用のファームウェアでも、過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、 起動したときの値より大きくできない（SPEC-PARAM-003 と同じ）。ハードウェアの遮断（SPEC-HW-015）の電流は変えられない | `execute`, `set_param` | IT-TUNE-02, IT-TUNE-03 | ✅ |
+| REQ-FW-04 | SPEC-FW-014 調整用のファームウェアは、名前で選んだ変数（出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数のうち 4 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として送る。4 個選んでも CSV の行は抜けない | `Console::tune`, `List::write_line`, `Values::of`, `Watch::write_row`, `execute`, `select` | IT-TUNE-01, IT-TUNE-04, IT-TUNE-05 | ✅ |
+| REQ-FW-04 | SPEC-FW-015 調整用でないファームウェア（実機に書き込むもの）は、設定値を変える指令と変数を選ぶ指令を断り、動作を変えない | — | SA-ARCH-03, テスト | ✅ |
 
 全実装の対応と XDDP 形式のマトリクスは [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` とソースのタグから自動生成している。
 <!-- usdm:spec-trace:rs:end -->

@@ -13,6 +13,8 @@
 just install   # Renode 1.17.1 を ~/.local/opt に入れる（約 70 MB。RENODE_HOME で場所を変えられる）
 just test      # C 版の自動テスト 16 件（約 50 秒）。結果は build/report.html、UART の記録は build/VB-*.csv
 just test-tune # 設定値を動作中に変えられる、調整用のファームウェアの自動テスト（20 件。結果は build-tune/ と build-tune-control/）
+just test-rs-tune # Rust 版の、調整用のファームウェアの自動テスト（同じ 20 件）
+just test-integration-rs-tune # 波形表示ツールから、その設定値を変えるテスト（1 件）
 just test-rs   # Rust 版の自動テスト（同じ 16 件）。結果は build-rs/ に出る
 just test-integration      # 波形表示ツールと C 版のファームウェアをつなぐシステム統合テスト（2 件）
 just test-integration-tune # 波形表示ツールから、調整用のファームウェアの設定値を変えるテスト（1 件）
@@ -34,7 +36,7 @@ uv run waveform-viewer --serial socket://localhost:3456
 
 ### 波形を見ながら設定値を変える
 
-`just run` の代わりに `just run-tune` で、調整用のファームウェア（C 版）を動かします（ASP3 を使う版は `just run-asp3-tune`）。波形表示ツールを同じようにつなぐと、左に変数の一覧（4 個まで選べます）、右に設定値の表が出ます。
+`just run` の代わりに `just run-tune` で、調整用のファームウェア（C 版）を動かします（ASP3 を使う版は `just run-asp3-tune`、Rust 版は `just run-rs-tune`）。波形表示ツールを同じようにつなぐと、左に変数の一覧（4 個まで選べます）、右に設定値の表が出ます。
 
 - 変えられる値: V/f 比・加減速レート・電圧の上限・過電流しきい値・過電流の判定回数
 - 過電流しきい値・判定回数・電圧の上限は、STOP のときだけ、起動したときの値より小さくできます

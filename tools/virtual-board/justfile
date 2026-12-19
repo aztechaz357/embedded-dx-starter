@@ -5,6 +5,7 @@ firmware := justfile_directory() / "../../embedded-inverter-blueprint-c/build-st
 firmware_tune := justfile_directory() / "../../embedded-inverter-blueprint-c/build-stm32/bin/nucleo_g474re_tune.elf"
 firmware_asp3 := justfile_directory() / "../../embedded-inverter-blueprint-c/build-asp3/bin/nucleo_g474re_asp3.elf"
 firmware_asp3_tune := justfile_directory() / "../../embedded-inverter-blueprint-c/build-asp3-tune/bin/nucleo_g474re_asp3_tune.elf"
+firmware_rs_tune := justfile_directory() / "../../embedded-inverter-blueprint-rs/target/thumbv7em-none-eabihf/release/nucleo_g474re_tune"
 firmware_rs := justfile_directory() / "../../embedded-inverter-blueprint-rs/target/thumbv7em-none-eabihf/release/nucleo_g474re"
 
 default:
@@ -28,6 +29,15 @@ test-tune-commands: (_test firmware_tune "build-tune" "tuning" "nucleo_g474re" "
 
 # Rust 版のファームウェアの自動テスト（結果は build-rs/ に出る）
 test-rs: (_test firmware_rs "build-rs" "nucleo_g474re")
+
+# Rust 版の、調整用のファームウェアの自動テスト
+test-rs-tune: test-rs-tune-control test-rs-tune-commands
+
+# Rust 版の、調整用のファームウェアの運転と保護を確かめる（結果は build-rs-tune-control/ に出る）
+test-rs-tune-control: (_test firmware_rs_tune "build-rs-tune-control" "nucleo_g474re" "nucleo_g474re" "--exclude not_tuning")
+
+# Rust 版の、調整用のファームウェアの、設定値と変数の指令を確かめる（結果は build-rs-tune/ に出る）
+test-rs-tune-commands: (_test firmware_rs_tune "build-rs-tune" "tuning" "nucleo_g474re" "--exclude asp3_only")
 
 # TOPPERS/ASP3 を使うファームウェアの自動テスト（先に C 版のフォルダで just asp3）
 test-asp3: test-asp3-control test-asp3-tasks
@@ -66,6 +76,9 @@ test-integration-tune: (_test_integration firmware_tune "on_board")
 # ASP3 を使う、調整用のファームウェアで、同じテストを行う
 test-integration-asp3-tune: (_test_integration firmware_asp3_tune "on_board" "nucleo_g474re_asp3")
 
+# Rust 版の、調整用のファームウェアで、同じテストを行う
+test-integration-rs-tune: (_test_integration firmware_rs_tune "on_board")
+
 _test_integration elf select="firmware" board="nucleo_g474re":
     cd ../waveform-viewer && SIT_REQUIRED=board SIT_BOARD={{board}} SIT_RENODE="{{renode}}/renode" SIT_FIRMWARE="$(realpath "{{elf}}")" \
         uv run --frozen pytest tests/test_system_integration.py -k {{select}}
@@ -81,6 +94,9 @@ run-asp3-tune: (_run firmware_asp3_tune "nucleo_g474re_asp3")
 
 # Rust 版を実時間で動かす
 run-rs: (_run firmware_rs)
+
+# Rust 版の、調整用のファームウェアを実時間で動かす
+run-rs-tune: (_run firmware_rs_tune)
 
 _run elf board="nucleo_g474re":
     {{renode}}/renode --console --disable-gui \

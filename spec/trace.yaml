@@ -26,7 +26,7 @@ test_levels:
 # ソースコードのコメント以外に書いてあるテストの一覧（件数だけを数える）
 test_lists:
   - {file: tools/virtual-board/tests/nucleo_g474re.robot, pattern: '^(VB-\d+) ', targets: [c, rs]}
-  - {file: tools/virtual-board/tests/tuning.robot, pattern: '^(TN-\d+) ', targets: [c]}
+  - {file: tools/virtual-board/tests/tuning.robot, pattern: '^(TN-\d+) ', targets: [c, rs]}
   - {file: tools/virtual-board/tests/asp3_tasks.robot, pattern: '^(RT-\d+) ', targets: [c]}
   # 設計書に手で書いた表（CI の比較 ST-10・11 と、静的な検査 SA-*）
   - {file: embedded-inverter-blueprint-c/docs/design/test-design.md, pattern: '^\| ((?:SA|ST)-\d+[a-z]?) \|', targets: [c]}

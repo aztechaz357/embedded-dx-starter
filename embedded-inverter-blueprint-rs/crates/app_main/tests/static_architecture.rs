@@ -1,11 +1,11 @@
-//! アーキテクチャの静的な検査（SA-ARCH-01〜02。ソフトウェアを動かさないので、テストレベルとは分ける）: クレートの依存が、コンポーネント図の矢印だけになっていること
+//! アーキテクチャの静的な検査（SA-ARCH-01〜03。ソフトウェアを動かさないので、テストレベルとは分ける）: クレートの依存が、コンポーネント図の矢印だけになっていること
 //!
 //! Cargo は、`[dependencies]` に書いていないクレートの `use` をコンパイルエラーにする。
 //! ここでは、その `[dependencies]` 自体が図から外れていないかを調べる（C 言語版の `check_layer_dependencies.cmake` に当たる）。
 //!
 //! ```mermaid
 //! flowchart TB
-//!     MAIN["main: app_main / firmware"] --> APP["01_app"]
+//!     MAIN["main: app_main / firmware / firmware_tune"] --> APP["01_app"]
 //!     MAIN --> MW["02_middleware"]
 //!     MAIN --> HAL["03_hal*"]
 //!     APP --> MW
@@ -27,6 +27,8 @@ enum Layer {
     Main,
     /// 組み立て側だけが使う部品（指令の解析）
     MainPart,
+    /// 調整用のファームウェアだけが使う部品（設定値と変数の指令）
+    TunePart,
     /// Application 層
     App,
     /// Middleware 層
@@ -45,8 +47,9 @@ impl Layer {
     /// `crates/` の中のフォルダ名から層を決める（どの層でもなければ `None`）
     fn of(dir: &str) -> Option<Self> {
         Some(match dir {
-            "app_main" | "firmware" => Self::Main,
+            "app_main" | "firmware" | "firmware_tune" => Self::Main,
             "command" => Self::MainPart,
+            "tune" => Self::TunePart,
             "01_app" => Self::App,
             "02_middleware" => Self::Middleware,
             "03_hal" => Self::Hal,
@@ -62,11 +65,13 @@ impl Layer {
         match self {
             Self::Main => &[
                 Self::MainPart,
+                Self::TunePart,
                 Self::App,
                 Self::Middleware,
                 Self::Hal,
                 Self::HalImpl,
             ],
+            Self::TunePart => &[Self::App, Self::Middleware],
             Self::App => &[Self::Middleware, Self::Library],
             Self::Middleware => &[Self::Hal, Self::Library],
             Self::HalImpl => &[Self::Hal, Self::HalImpl, Self::Hardware, Self::Library],
@@ -147,6 +152,25 @@ fn crate_dependencies_follow_the_component_diagram() {
         }
     }
     assert!(violations.is_empty(), "\n{}", violations.join("\n"));
+}
+
+/// SA-ARCH-03 設定値を変える指令の部品は、調整用のファームウェアだけが使う
+///
+/// - **目的**: 実機に書き込むファームウェアに、設定値を変える指令の処理が入らないことを確認する。
+/// - **技法**: 全クレートの網羅
+/// - **手順**:
+///   1. `crates/` の全クレートの `Cargo.toml` から、`inv_tune` への依存を探す
+/// - **期待値**:
+///   - 依存しているのは `firmware_tune` だけ
+/// - **Verifies**: SPEC-FW-015
+#[test]
+fn only_tuning_firmware_uses_tuning_commands() {
+    let users: Vec<_> = manifests()
+        .into_iter()
+        .filter(|(_, manifest)| dependencies(manifest).iter().any(|(n, _)| n == "inv_tune"))
+        .map(|(dir, _)| dir)
+        .collect();
+    assert_eq!(users, ["firmware_tune"]);
 }
 
 /// SA-ARCH-02 マイコンのレジスタと CPU の周辺回路のクレートは、Hardware 層だけが使う

@@ -656,7 +656,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 #### 5.3.3 仮想評価ボード `tools/virtual-board`
 
-実機と同じファームウェア（`nucleo_g474re.elf`）を動かし、UART の指令で操作する。結果は、UART の記録と、仮想モータの電流・回転速度で確かめる。テストコードは [nucleo_g474re.robot](../../../tools/virtual-board/tests/nucleo_g474re.robot)（この表は手で書いているので、テストを変えたら直す）。リアルタイム OS の ASP3 を使うファームウェア（`nucleo_g474re_asp3.elf`）も、同じ 16 件で確かめる。調整用のファームウェア（`nucleo_g474re_tune.elf`）は、VB-16 を除く 15 件と TN-01〜05（[tuning.robot](../../../tools/virtual-board/tests/tuning.robot)）で確かめる。ASP3 を使う調整用のファームウェア（`nucleo_g474re_asp3_tune.elf`）は、同じ 20 件と TN-06 で確かめる。タスクの周期のテスト（RT-01〜07）は [rtos/README.md](../../rtos/README.md) にある。
+実機と同じファームウェア（`nucleo_g474re.elf`）を動かし、UART の指令で操作する。結果は、UART の記録と、仮想モータの電流・回転速度で確かめる。テストコードは [nucleo_g474re.robot](../../../tools/virtual-board/tests/nucleo_g474re.robot)（この表は手で書いているので、テストを変えたら直す）。リアルタイム OS の ASP3 を使うファームウェア（`nucleo_g474re_asp3.elf`）も、同じ 16 件で確かめる。調整用のファームウェア（`nucleo_g474re_tune.elf`）は、VB-16 を除く 15 件と TN-01〜05（[tuning.robot](../../../tools/virtual-board/tests/tuning.robot)）で確かめる。Rust 版の調整用も同じ 20 件である。ASP3 を使う調整用のファームウェア（`nucleo_g474re_asp3_tune.elf`）は、同じ 20 件と TN-06 で確かめる。タスクの周期のテスト（RT-01〜07）は [rtos/README.md](../../rtos/README.md) にある。
 
 | ID | 目的 | 手順 | 期待値 | 検証する仕様 |
 |---|---|---|---|---|
@@ -689,7 +689,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 - SIT-TOOL-01〜03: `sim_inv` とつなぐ。CI の `tool` ジョブ（Linux）で実行する
 - SIT-TOOL-04・05: 仮想評価ボードで動くファームウェアの UART とつなぐ。CI の `stm32` ジョブ（C 言語版）と `rust` ジョブ（Rust 版）で実行する
-- SIT-TOOL-09: 仮想評価ボードで動く調整用のファームウェアとつなぐ。CI の `stm32` ジョブで実行する
+- SIT-TOOL-09: 仮想評価ボードで動く調整用のファームウェアとつなぐ。CI の `stm32` ジョブ（C 言語版）と `rust` ジョブ（Rust 版）で実行する
 - 相手が用意されていなければ飛ばす。CI では環境変数 `SIT_REQUIRED` を設定し、飛ばさずに失敗にする
 
 <!-- usdm:test-cases:tool:SIT:start -->

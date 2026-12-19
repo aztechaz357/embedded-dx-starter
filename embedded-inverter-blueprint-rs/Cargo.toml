@@ -4,8 +4,9 @@
 # 宣言していないクレートは `use` できない（コンパイルエラー）= 依存ルールの機械的な強制。
 # [dependencies] 自体が図から外れていないかは crates/app_main/tests/static_architecture.rs で検査する。
 #
-#   main（app_main・firmware）──▶ 01_app ──▶ 02_middleware ──▶ 03_hal
+#   main（app_main・firmware・firmware_tune）──▶ 01_app ──▶ 02_middleware ──▶ 03_hal
 #   main ──▶ 02_middleware・03_hal_*
+#   firmware_tune        ──▶ tune ──▶ 01_app・02_middleware
 #   03_hal_sim           ──▶ 03_hal・04_hardware_sim
 #   03_hal_stm32         ──▶ 03_hal
 #   03_hal_nucleo_g474re ──▶ 03_hal_stm32・04_hardware_stm32
@@ -25,7 +26,9 @@ members = [
     "crates/app_main",
     "crates/command",
     "crates/firmware",
+    "crates/firmware_tune",
     "crates/library",
+    "crates/tune",
 ]
 
 [workspace.package]

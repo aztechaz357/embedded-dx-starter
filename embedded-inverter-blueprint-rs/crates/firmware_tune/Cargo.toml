@@ -1,0 +1,42 @@
+[package]
+name = "inv_firmware_tune"
+description = "NUCLEO-G474RE firmware with tuning commands, for the virtual board only (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+# ソースとメモリの配置は、調整用でないファームウェア（firmware）と同じものを使う
+build = "../firmware/build.rs"
+
+# 実機には書き込まない。別のパッケージにして、調整用でないファームウェアに指令の処理が入らないようにする
+[[bin]]
+name = "nucleo_g474re_tune"
+path = "../firmware/src/main.rs"
+required-features = ["stm32g474"]
+test = false
+
+[dependencies]
+inv_app = { path = "../01_app" }
+inv_middleware = { path = "../02_middleware" }
+inv_hal_stm32 = { path = "../03_hal_stm32" }
+inv_hal_nucleo_g474re = { path = "../03_hal_nucleo_g474re" }
+inv_command = { path = "../command" }
+inv_tune = { path = "../tune" }
+critical-section = "1.2"
+# 起動処理と割り込みベクタ
+cortex-m-rt = { version = "0.7", optional = true }
+
+[features]
+default = ["tune"]
+# 設定値と変数の指令を受け付ける
+tune = []
+# STM32G474 向けにビルドする
+stm32g474 = ["dep:cortex-m-rt", "inv_hal_nucleo_g474re/stm32g474"]
+
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"

@@ -266,9 +266,13 @@ jobs:
         working-directory: tools/virtual-board
         run: just test-rs
 
+      - name: 仮想評価ボードのテスト（調整用のファームウェア）
+        working-directory: tools/virtual-board
+        run: just test-rs-tune
+
       - name: システム統合テスト（波形表示ツール ⇔ ファームウェア）
         working-directory: tools/virtual-board
-        run: just test-integration-rs
+        run: just test-integration-rs && just test-integration-rs-tune
 
       - name: Upload virtual board results
         if: always()
@@ -276,6 +280,10 @@ jobs:
         with:
           name: rust-virtual-board-results
           path: |
+            tools/virtual-board/build-rs-tune/*.html
+            tools/virtual-board/build-rs-tune/*.csv
+            tools/virtual-board/build-rs-tune-control/*.html
+            tools/virtual-board/build-rs-tune-control/*.csv
             tools/virtual-board/build-rs/*.html
             tools/virtual-board/build-rs/*.csv
           if-no-files-found: ignore

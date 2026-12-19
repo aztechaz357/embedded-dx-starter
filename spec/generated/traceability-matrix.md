@@ -13,7 +13,7 @@
 | 実装 | 対象の仕様（実装済） | 実装へのトレースあり | 検証ありの仕様 | 未トレース |
 |---|---:|---:|---:|---:|
 | C 言語版 | 108 | 97 / 97 | 108 / 108 | ✅ 0 |
-| Rust 版 | 103 | 92 / 92 | 103 / 103 | ✅ 0 |
+| Rust 版 | 106 | 95 / 95 | 106 / 106 | ✅ 0 |
 | 波形表示ツール（Python） | 22 | 20 / 20 | 22 / 22 | ✅ 0 |
 
 計画中（未実装）の仕様: 0 件。
@@ -197,8 +197,8 @@
 | 要求 | 仕様 | C 言語版 実装 | C 言語版 検証 | Rust 版 実装 | Rust 版 検証 | 波形表示ツール（Python） 実装 | 波形表示ツール（Python） 検証 | 判定 |
 |---|---|---|---|---|---|---|---|---|
 | REQ-FW-01 | **SPEC-FW-001** 電源を入れると、マイコンを 170 MHz で動かし、キャリア周波数 10 kHz の PWM と 0.01 s の制御周期を始め、STOP で待つ | [inverter_app_init](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[inverter_app_on_control_period](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[SysTick_Handler](../../embedded-inverter-blueprint-c/firmware/main.c)<br>[main](../../embedded-inverter-blueprint-c/firmware/main.c)<br>[board_init](../../embedded-inverter-blueprint-c/layers/03_hal/nucleo_g474re/include/board.h)<br>[board_inverter_init](../../embedded-inverter-blueprint-c/layers/03_hal/nucleo_g474re/include/board.h)<br>[board_start_interrupts](../../embedded-inverter-blueprint-c/layers/03_hal/nucleo_g474re/include/board.h) | テスト | [InverterParts::build](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/board.rs)<br>[take](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/board.rs)<br>[init](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/board.rs)<br>[Interrupts::start](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/board.rs)<br>[SysTick](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[main](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | テスト | 対象外 | 対象外 | ✅ |
-| REQ-FW-01 | **SPEC-FW-002** UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | [send_row](../../embedded-inverter-blueprint-c/firmware/inverter_app.c)<br>[inverter_app_on_record](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[inverter_app_report](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[inverter_app_execute](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[main](../../embedded-inverter-blueprint-c/firmware/main.c) | テスト | [Uart::start](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/uart.rs)<br>[parse_command](../../embedded-inverter-blueprint-rs/crates/command/src/lib.rs)<br>[LineBuffer::push](../../embedded-inverter-blueprint-rs/crates/command/src/lib.rs)<br>[send_row](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[handle_line](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[main](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | [UT-SCMD-08](../../embedded-inverter-blueprint-rs/crates/command/src/lib.rs)<br>テスト | 対象外 | 対象外 | ✅ |
-| REQ-FW-01 | **SPEC-FW-003** UART の指令で、制御周期の間隔・ジッタ・処理時間（SPEC-TASK-002）を出力し、計測をやり直せる | [send_timing](../../embedded-inverter-blueprint-c/firmware/inverter_app.c)<br>[inverter_app_execute](../../embedded-inverter-blueprint-c/firmware/inverter_app.h) | テスト | [send_timing](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[handle_line](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | テスト | 対象外 | 対象外 | ✅ |
+| REQ-FW-01 | **SPEC-FW-002** UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | [send_row](../../embedded-inverter-blueprint-c/firmware/inverter_app.c)<br>[inverter_app_on_record](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[inverter_app_report](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[inverter_app_execute](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[main](../../embedded-inverter-blueprint-c/firmware/main.c) | テスト | [Uart::start](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/uart.rs)<br>[parse_command](../../embedded-inverter-blueprint-rs/crates/command/src/lib.rs)<br>[LineBuffer::push](../../embedded-inverter-blueprint-rs/crates/command/src/lib.rs)<br>[send_row](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[Console::report](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[Console::handle_line](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[main](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | [UT-SCMD-08](../../embedded-inverter-blueprint-rs/crates/command/src/lib.rs)<br>テスト | 対象外 | 対象外 | ✅ |
+| REQ-FW-01 | **SPEC-FW-003** UART の指令で、制御周期の間隔・ジッタ・処理時間（SPEC-TASK-002）を出力し、計測をやり直せる | [send_timing](../../embedded-inverter-blueprint-c/firmware/inverter_app.c)<br>[inverter_app_execute](../../embedded-inverter-blueprint-c/firmware/inverter_app.h) | テスト | [send_timing](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[Console::handle_line](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | テスト | 対象外 | 対象外 | ✅ |
 | REQ-FW-01 | **SPEC-FW-004** 実機インバータの初期化に失敗したときと、CPU の異常（HardFault）が起きたときは、ゲートを遮断し、電源を入れ直すまで運転しない | [inverter_app_init](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[inverter_app_on_cpu_fault](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[HardFault_Handler](../../embedded-inverter-blueprint-c/firmware/main.c)<br>[board_force_pwm_off](../../embedded-inverter-blueprint-c/layers/03_hal/nucleo_g474re/include/board.h) | テスト | [halt](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/board.rs)<br>[shutdown](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/tim1.rs)<br>[HardFault](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[panic](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[main](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | テスト | 対象外 | 対象外 | ✅ |
 | REQ-FW-01 | **SPEC-FW-007** 遮断信号（SPEC-HW-015）は PB12 で受ける。配線が外れているときは遮断する | [board_init](../../embedded-inverter-blueprint-c/layers/03_hal/nucleo_g474re/include/board.h) | テスト | [init](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/board.rs) | テスト | 対象外 | 対象外 | ✅ |
 | REQ-FW-02 | **SPEC-FW-005** 仮想評価ボードは、実機に書き込むものと同じファームウェアを動かす。PWM のデューティ比・出力の許可・ピンの設定から モータに加わる電圧を決め、誘導電動機の電流と回転速度を計算して、電流を AD 変換値として返す | — | テスト | — | テスト | 対象外 | 対象外 | ✅ |
@@ -207,10 +207,10 @@
 | REQ-FW-03 | **SPEC-FW-009** 5 ms ごとに、状態の切り替え・加減速ランプ・出力電圧の計算を行い、PWM へ指令する | [inverter_app_on_output](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[control_task_on_control](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[periodic_task](../../embedded-inverter-blueprint-c/rtos/app/periodic_tasks.h) | [UT-TASK-08](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>テスト | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
 | REQ-FW-03 | **SPEC-FW-010** 保護の判定と出力の処理は、互いに割り込ませない。異常で遮断したゲートを、ほかのタスクの処理で有効に戻さない | [control_task_on_protect](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[control_task_on_control](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h)<br>[periodic_task](../../embedded-inverter-blueprint-c/rtos/app/periodic_tasks.h) | [UT-TASK-08](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>[UT-TASK-09](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp)<br>テスト | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
 | REQ-FW-03 | **SPEC-FW-011** 10 ms ごとの処理が間に合わないときも、過電流の遮断と、運転・停止の指令の受け付けを続ける | [periodic_task](../../embedded-inverter-blueprint-c/rtos/app/periodic_tasks.h)<br>[command_task](../../embedded-inverter-blueprint-c/rtos/app/periodic_tasks.h) | テスト | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
-| REQ-FW-04 | **SPEC-FW-012** 調整用のファームウェアは、UART の指令で、V/f 比・加減速レート・出力電圧上限・過電流しきい値・過電流の判定回数の 一覧を返し、1 つずつ変える。範囲・断る理由・返事の形式は、シミュレータ（SPEC-PARAM-001・002）と同じとする | [ParamEntry](../../embedded-inverter-blueprint-c/firmware/inverter_tune.c)<br>[inverter_tune_execute](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h)<br>[inverter_tune_list_line](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h) | [IT-TUNE-01](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-02](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
-| REQ-FW-04 | **SPEC-FW-013** 調整用のファームウェアでも、過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、 起動したときの値より大きくできない（SPEC-PARAM-003 と同じ）。ハードウェアの遮断（SPEC-HW-015）の電流は変えられない | [ParamEntry](../../embedded-inverter-blueprint-c/firmware/inverter_tune.c)<br>[inverter_tune_execute](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h) | [IT-TUNE-02](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-03](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
-| REQ-FW-04 | **SPEC-FW-014** 調整用のファームウェアは、名前で選んだ変数（出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数のうち 4 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として送る。4 個選んでも CSV の行は抜けない | [ParamEntry](../../embedded-inverter-blueprint-c/firmware/inverter_tune.c)<br>[inverter_tune_execute](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h)<br>[inverter_tune_list_line](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h)<br>[inverter_tune_row](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h) | [IT-TUNE-01](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-04](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-05](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
-| REQ-FW-04 | **SPEC-FW-015** 調整用でないファームウェア（実機に書き込むもの）は、設定値を変える指令と変数を選ぶ指令を断り、動作を変えない | — | テスト | — | テスト | 対象外 | 対象外 | ✅ |
+| REQ-FW-04 | **SPEC-FW-012** 調整用のファームウェアは、UART の指令で、V/f 比・加減速レート・出力電圧上限・過電流しきい値・過電流の判定回数の 一覧を返し、1 つずつ変える。範囲・断る理由・返事の形式は、シミュレータ（SPEC-PARAM-001・002）と同じとする | [ParamEntry](../../embedded-inverter-blueprint-c/firmware/inverter_tune.c)<br>[inverter_tune_execute](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h)<br>[inverter_tune_list_line](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h) | [IT-TUNE-01](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-02](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | [Console::tune](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[List::write_line](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[set_param](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[execute](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs) | [IT-TUNE-01](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs)<br>[IT-TUNE-02](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs)<br>[IT-TUNE-06](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | 対象外 | 対象外 | ✅ |
+| REQ-FW-04 | **SPEC-FW-013** 調整用のファームウェアでも、過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、 起動したときの値より大きくできない（SPEC-PARAM-003 と同じ）。ハードウェアの遮断（SPEC-HW-015）の電流は変えられない | [ParamEntry](../../embedded-inverter-blueprint-c/firmware/inverter_tune.c)<br>[inverter_tune_execute](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h) | [IT-TUNE-02](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-03](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | [set_param](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[execute](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs) | [IT-TUNE-02](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs)<br>[IT-TUNE-03](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | 対象外 | 対象外 | ✅ |
+| REQ-FW-04 | **SPEC-FW-014** 調整用のファームウェアは、名前で選んだ変数（出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数のうち 4 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として送る。4 個選んでも CSV の行は抜けない | [ParamEntry](../../embedded-inverter-blueprint-c/firmware/inverter_tune.c)<br>[inverter_tune_execute](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h)<br>[inverter_tune_list_line](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h)<br>[inverter_tune_row](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h) | [IT-TUNE-01](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-04](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-05](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | [Console::tune](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[Values::of](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[Watch::write_row](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[List::write_line](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[select](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[execute](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs) | [IT-TUNE-01](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs)<br>[IT-TUNE-04](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs)<br>[IT-TUNE-05](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | 対象外 | 対象外 | ✅ |
+| REQ-FW-04 | **SPEC-FW-015** 調整用でないファームウェア（実機に書き込むもの）は、設定値を変える指令と変数を選ぶ指令を断り、動作を変えない | — | テスト | — | [SA-ARCH-03](../../embedded-inverter-blueprint-rs/crates/app_main/tests/static_architecture.rs)<br>テスト | 対象外 | 対象外 | ✅ |
 
 ## 3. XDDP トレーサビリティマトリクス（仕様 × モジュール）
 
@@ -335,111 +335,114 @@
 
 ### Rust 版
 
-| 仕様 | 01_app | 02_middleware | 03_hal | 03_hal_nucleo_g474re | 03_hal_sim | 03_hal_stm32 | 04_hardware_sim | 04_hardware_stm32 | app_main | build | command | firmware | library |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| SPEC-CMD-001 | ●2 ○2 | ●1 ○1 |  |  |  |  |  |  | ○1 |  |  |  |  |
-| SPEC-CMD-002 | ●4 ○3 | ●1 |  |  |  |  |  |  | ○2 |  |  |  |  |
-| SPEC-CMD-003 | ●4 ○1 |  |  |  |  |  |  |  | ○1 |  |  |  |  |
-| SPEC-CMD-004 | ●2 ○2 |  |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-CMD-005 | ●2 ○2 | ●1 |  |  |  |  |  |  | ○1 |  |  |  |  |
-| SPEC-CMD-006 | ●4 ○3 |  |  |  |  |  |  |  | ○2 |  |  |  |  |
-| SPEC-CMD-007 | ●8 ○2 | ●1 |  |  |  |  |  |  | ○1 |  |  |  |  |
-| SPEC-CMD-008 | ●1 ○1 |  |  |  |  |  |  |  | ○1 |  |  |  |  |
-| SPEC-VF-001 |  | ●1 ○2 |  |  |  |  |  |  | ○2 |  |  |  |  |
-| SPEC-VF-002 | ○1 | ●1 ○3 |  |  |  |  |  |  | ○1 |  |  |  |  |
-| SPEC-VF-003 |  | ●1 ○2 |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-VF-004 | ●1 ○2 | ●1 ○1 |  |  |  |  |  |  | ○1 |  |  |  |  |
-| SPEC-VF-005 | ○1 | ●1 ○3 |  |  |  |  |  |  | ○2 |  |  |  |  |
-| SPEC-VF-006 |  | ●1 ○2 |  |  |  |  |  |  | ○1 |  |  |  |  |
-| SPEC-VF-007 |  | ●1 ○5 |  |  |  |  |  |  | ○1 |  |  |  |  |
-| SPEC-VF-008 |  | ●1 ○3 |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-001 |  | ●1 ○2 |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-002 |  | ●1 ○2 |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-003 |  | ●2 ○3 |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-004 |  | ●2 ○3 |  |  |  |  |  |  |  |  |  |  | ●4 ○5 |
-| SPEC-VEC-005 | ●1 ○1 | ●3 ○3 |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-006 |  | ●1 ○1 |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-007 | ○1 | ●1 ○1 |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-008 |  | ●1 ○1 |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-011 | ○1 | ●1 ○1 |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-013 |  | ●1 ○1 |  |  |  |  |  |  | ○3 |  |  |  |  |
-| SPEC-VEC-009 | ●2 ○1 |  |  |  |  |  |  |  | ○2 |  |  |  |  |
-| SPEC-VEC-010 | ●2 ○3 | ●2 ○2 |  |  |  |  |  |  | ●1 ○1 |  |  |  |  |
-| SPEC-VEC-012 | ●3 ○1 |  |  |  |  |  |  |  | ○2 |  |  |  |  |
-| SPEC-VEC-014 | ●2 ○1 |  |  |  |  |  |  |  | ○3 |  |  |  |  |
-| SPEC-VEC-015 |  |  |  |  |  |  |  |  | ●2 ○3 |  |  |  |  |
-| SPEC-VEC-016 | ●1 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-VEC-017 | ●5 ○1 |  |  |  |  |  |  |  | ●2 ○1 |  |  |  |  |
-| SPEC-VEC-023 |  |  |  |  |  |  |  |  | ●2 ○4 |  | ●1 ○1 |  |  |
-| SPEC-VEC-022 |  |  |  |  |  |  |  |  |  | ○1 |  |  |  |
-| SPEC-VEC-018 |  |  |  |  | ●3 ○2 |  | ●6 ○4 |  | ●1 |  |  |  |  |
-| SPEC-VEC-019 |  |  |  |  | ●1 ○1 |  | ●2 ○1 |  | ○2 |  |  |  |  |
-| SPEC-VEC-020 |  |  |  |  | ●1 ○1 |  | ●2 ○2 |  | ○1 |  |  |  |  |
-| SPEC-VEC-021 |  |  |  |  |  |  | ○1 |  | ○2 |  |  |  |  |
-| SPEC-PROT-001 | ●2 ○2 |  |  |  |  |  |  |  | ○1 |  |  |  |  |
-| SPEC-PROT-002 | ○2 | ●1 ○4 |  |  |  |  |  |  | ○2 |  |  |  |  |
-| SPEC-PROT-003 | ●4 ○4 | ●2 ○2 |  |  |  |  |  |  | ○3 |  |  |  |  |
-| SPEC-PROT-004 | ●2 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-PROT-005 | ●2 ○1 | ●1 ○1 |  |  |  |  |  |  | ○2 |  |  |  |  |
-| SPEC-PROT-009 | ●2 ○4 | ●2 ○2 | ●1 |  |  | ○1 |  |  |  |  |  |  |  |
-| SPEC-PROT-010 | ○2 | ●1 ○1 |  |  |  |  |  |  |  |  |  |  | ●2 ○1 |
-| SPEC-PROT-006 | ●2 ○2 |  |  |  |  |  |  |  | ○1 |  |  |  |  |
-| SPEC-PROT-007 | ●2 ○1 |  |  |  |  |  |  |  | ○2 |  |  |  |  |
-| SPEC-PROT-008 | ●2 ○5 |  |  |  |  |  |  |  | ○2 |  |  |  |  |
-| SPEC-PROT-011 | ●2 ○4 | ●2 ○3 |  |  |  |  |  |  | ○5 |  |  |  |  |
-| SPEC-PROT-012 | ●4 ○2 | ●3 ○2 |  |  |  |  |  |  | ○1 |  |  |  |  |
-| SPEC-ARCH-001 |  | ●2 ○4 | ●2 |  | ●2 ○3 |  |  |  | ○2 |  |  |  |  |
-| SPEC-ARCH-002 | ●1 | ●3 |  | ●1 | ●1 | ●1 |  | ●1 | ○2 | ●1 |  |  |  |
-| SPEC-ARCH-003 | ●1 | ●1 | ●1 |  |  |  |  |  |  | ○1 |  |  | ●1 |
-| SPEC-SIM-001 |  |  |  |  | ●1 ○1 |  | ●4 ○2 |  | ○4 |  |  |  |  |
-| SPEC-SIM-002 |  |  |  |  | ●1 ○1 |  | ●1 ○1 |  | ●2 ○4 | ○1 |  |  |  |
-| SPEC-SIM-003 |  |  |  |  |  |  |  |  | ●2 ○2 | ○1 |  |  |  |
-| SPEC-SIM-004 |  |  |  |  |  |  |  |  |  | ○1 |  |  |  |
-| SPEC-SIM-005 |  |  |  |  |  |  |  |  | ●2 ○6 |  |  |  |  |
-| SPEC-SIM-006 |  |  |  |  |  |  |  |  | ●3 ○7 |  |  |  |  |
-| SPEC-SIM-007 |  |  |  |  |  |  |  |  | ●9 ○6 |  | ●1 ○3 |  |  |
-| SPEC-SIM-008 |  |  |  |  |  |  |  |  | ●4 ○6 | ○1 | ●1 ○1 |  |  |
-| SPEC-HW-001 |  |  |  |  |  | ●2 ○1 |  |  |  | ○1 |  |  |  |
-| SPEC-HW-002 |  |  |  |  |  | ●4 ○2 |  |  |  |  |  |  |  |
-| SPEC-HW-003 |  |  |  | ●1 |  |  |  |  |  |  |  | ●1 |  |
-| SPEC-HW-004 |  |  |  | ●1 |  | ●1 ○1 |  |  |  |  |  |  |  |
-| SPEC-HW-005 |  |  |  |  |  | ●1 ○1 |  |  |  |  |  |  |  |
-| SPEC-HW-012 |  |  |  |  |  | ●2 ○1 |  |  |  |  |  |  |  |
-| SPEC-HW-006 |  |  |  | ●2 |  |  |  |  |  |  |  |  |  |
-| SPEC-HW-007 |  |  |  |  |  | ●2 ○2 |  |  |  |  |  |  |  |
-| SPEC-HW-008 |  |  |  | ●1 |  | ●2 ○2 |  |  |  |  |  |  |  |
-| SPEC-HW-009 |  |  |  | ●1 |  | ●1 ○1 |  |  |  |  |  |  |  |
-| SPEC-HW-011 |  |  |  |  |  | ●2 ○1 |  |  |  |  |  |  |  |
-| SPEC-HW-013 |  |  |  | ●1 |  | ●2 ○1 |  |  |  |  |  |  |  |
-| SPEC-HW-014 |  |  |  | ●1 |  | ●1 ○1 |  |  |  |  |  |  |  |
-| SPEC-HW-017 |  |  |  |  |  | ●4 ○2 |  |  |  |  |  |  |  |
-| SPEC-HW-015 |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |
-| SPEC-HW-016 |  |  |  | ●1 |  | ●2 ○2 |  |  |  |  |  |  |  |
-| SPEC-TASK-001 | ●1 ○1 |  |  |  |  |  |  |  | ○1 |  |  |  |  |
-| SPEC-TASK-002 | ●5 ○3 |  |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-TASK-003 | ●5 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-TASK-004 | ●1 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-TASK-005 | ●3 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-PARAM-001 | ●5 ○1 | ●5 ○1 |  |  | ●1 ○1 |  |  |  | ●7 ○6 |  |  |  |  |
-| SPEC-PARAM-002 | ●1 | ●6 ○2 |  |  |  |  |  |  | ●3 ○1 |  |  |  |  |
-| SPEC-PARAM-003 | ●7 ○4 | ●7 ○2 |  |  |  |  |  |  | ●2 ○2 |  |  |  |  |
-| SPEC-PARAM-008 | ●7 ○1 | ●3 ○2 |  |  |  |  |  |  | ●1 ○1 |  |  |  |  |
-| SPEC-PARAM-004 |  |  |  |  | ●1 ○1 |  | ●1 ○1 |  | ●1 ○1 |  |  |  |  |
-| SPEC-PARAM-005 |  |  |  |  | ●2 ○1 |  | ●2 ○1 |  | ●3 ○2 |  |  |  |  |
-| SPEC-PARAM-010 |  |  |  |  | ●2 ○1 |  | ●2 ○1 |  | ●1 ○2 |  |  |  |  |
-| SPEC-PARAM-006 | ●3 ○1 |  |  |  | ●1 ○1 |  |  |  | ●6 ○3 |  |  |  |  |
-| SPEC-PARAM-007 |  |  |  |  |  |  |  |  | ●4 ○3 |  |  |  |  |
-| SPEC-PARAM-009 | ●6 ○1 | ●2 |  |  | ●1 ○1 |  |  |  | ●1 ○2 |  |  |  |  |
-| SPEC-PARAM-011 |  |  |  |  |  |  |  |  | ●6 ○3 |  |  |  |  |
-| SPEC-PARAM-012 |  |  |  |  |  |  |  |  |  | ○1 |  |  |  |
-| SPEC-FW-001 |  |  |  | ●4 |  |  |  |  |  |  |  | ●2 |  |
-| SPEC-FW-002 |  |  |  | ●1 |  |  |  |  |  |  | ●2 ○1 | ●3 |  |
-| SPEC-FW-003 |  |  |  |  |  |  |  |  |  |  |  | ●2 |  |
-| SPEC-FW-004 |  |  |  | ●2 |  |  |  |  |  |  |  | ●3 |  |
-| SPEC-FW-007 |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |
-| SPEC-FW-005 |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-FW-006 |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| SPEC-FW-015 |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 仕様 | 01_app | 02_middleware | 03_hal | 03_hal_nucleo_g474re | 03_hal_sim | 03_hal_stm32 | 04_hardware_sim | 04_hardware_stm32 | app_main | build | command | firmware | library | tune |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| SPEC-CMD-001 | ●2 ○2 | ●1 ○1 |  |  |  |  |  |  | ○1 |  |  |  |  |  |
+| SPEC-CMD-002 | ●4 ○3 | ●1 |  |  |  |  |  |  | ○2 |  |  |  |  |  |
+| SPEC-CMD-003 | ●4 ○1 |  |  |  |  |  |  |  | ○1 |  |  |  |  |  |
+| SPEC-CMD-004 | ●2 ○2 |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-CMD-005 | ●2 ○2 | ●1 |  |  |  |  |  |  | ○1 |  |  |  |  |  |
+| SPEC-CMD-006 | ●4 ○3 |  |  |  |  |  |  |  | ○2 |  |  |  |  |  |
+| SPEC-CMD-007 | ●8 ○2 | ●1 |  |  |  |  |  |  | ○1 |  |  |  |  |  |
+| SPEC-CMD-008 | ●1 ○1 |  |  |  |  |  |  |  | ○1 |  |  |  |  |  |
+| SPEC-VF-001 |  | ●1 ○2 |  |  |  |  |  |  | ○2 |  |  |  |  |  |
+| SPEC-VF-002 | ○1 | ●1 ○3 |  |  |  |  |  |  | ○1 |  |  |  |  |  |
+| SPEC-VF-003 |  | ●1 ○2 |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-VF-004 | ●1 ○2 | ●1 ○1 |  |  |  |  |  |  | ○1 |  |  |  |  |  |
+| SPEC-VF-005 | ○1 | ●1 ○3 |  |  |  |  |  |  | ○2 |  |  |  |  |  |
+| SPEC-VF-006 |  | ●1 ○2 |  |  |  |  |  |  | ○1 |  |  |  |  |  |
+| SPEC-VF-007 |  | ●1 ○5 |  |  |  |  |  |  | ○1 |  |  |  |  |  |
+| SPEC-VF-008 |  | ●1 ○3 |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-001 |  | ●1 ○2 |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-002 |  | ●1 ○2 |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-003 |  | ●2 ○3 |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-004 |  | ●2 ○3 |  |  |  |  |  |  |  |  |  |  | ●4 ○5 |  |
+| SPEC-VEC-005 | ●1 ○1 | ●3 ○3 |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-006 |  | ●1 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-007 | ○1 | ●1 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-008 |  | ●1 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-011 | ○1 | ●1 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-013 |  | ●1 ○1 |  |  |  |  |  |  | ○3 |  |  |  |  |  |
+| SPEC-VEC-009 | ●2 ○1 |  |  |  |  |  |  |  | ○2 |  |  |  |  |  |
+| SPEC-VEC-010 | ●2 ○3 | ●2 ○2 |  |  |  |  |  |  | ●1 ○1 |  |  |  |  |  |
+| SPEC-VEC-012 | ●3 ○1 |  |  |  |  |  |  |  | ○2 |  |  |  |  |  |
+| SPEC-VEC-014 | ●2 ○1 |  |  |  |  |  |  |  | ○3 |  |  |  |  |  |
+| SPEC-VEC-015 |  |  |  |  |  |  |  |  | ●2 ○3 |  |  |  |  |  |
+| SPEC-VEC-016 | ●1 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-VEC-017 | ●5 ○1 |  |  |  |  |  |  |  | ●2 ○1 |  |  |  |  |  |
+| SPEC-VEC-023 |  |  |  |  |  |  |  |  | ●2 ○4 |  | ●1 ○1 |  |  |  |
+| SPEC-VEC-022 |  |  |  |  |  |  |  |  |  | ○1 |  |  |  |  |
+| SPEC-VEC-018 |  |  |  |  | ●3 ○2 |  | ●6 ○4 |  | ●1 |  |  |  |  |  |
+| SPEC-VEC-019 |  |  |  |  | ●1 ○1 |  | ●2 ○1 |  | ○2 |  |  |  |  |  |
+| SPEC-VEC-020 |  |  |  |  | ●1 ○1 |  | ●2 ○2 |  | ○1 |  |  |  |  |  |
+| SPEC-VEC-021 |  |  |  |  |  |  | ○1 |  | ○2 |  |  |  |  |  |
+| SPEC-PROT-001 | ●2 ○2 |  |  |  |  |  |  |  | ○1 |  |  |  |  |  |
+| SPEC-PROT-002 | ○2 | ●1 ○4 |  |  |  |  |  |  | ○2 |  |  |  |  |  |
+| SPEC-PROT-003 | ●4 ○4 | ●2 ○2 |  |  |  |  |  |  | ○3 |  |  |  |  |  |
+| SPEC-PROT-004 | ●2 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-PROT-005 | ●2 ○1 | ●1 ○1 |  |  |  |  |  |  | ○2 |  |  |  |  |  |
+| SPEC-PROT-009 | ●2 ○4 | ●2 ○2 | ●1 |  |  | ○1 |  |  |  |  |  |  |  |  |
+| SPEC-PROT-010 | ○2 | ●1 ○1 |  |  |  |  |  |  |  |  |  |  | ●2 ○1 |  |
+| SPEC-PROT-006 | ●2 ○2 |  |  |  |  |  |  |  | ○1 |  |  |  |  |  |
+| SPEC-PROT-007 | ●2 ○1 |  |  |  |  |  |  |  | ○2 |  |  |  |  |  |
+| SPEC-PROT-008 | ●2 ○5 |  |  |  |  |  |  |  | ○2 |  |  |  |  |  |
+| SPEC-PROT-011 | ●2 ○4 | ●2 ○3 |  |  |  |  |  |  | ○5 |  |  |  |  |  |
+| SPEC-PROT-012 | ●4 ○2 | ●3 ○2 |  |  |  |  |  |  | ○1 |  |  |  |  |  |
+| SPEC-ARCH-001 |  | ●2 ○4 | ●2 |  | ●2 ○3 |  |  |  | ○2 |  |  |  |  |  |
+| SPEC-ARCH-002 | ●1 | ●3 |  | ●1 | ●1 | ●1 |  | ●1 | ○2 | ●1 |  |  |  |  |
+| SPEC-ARCH-003 | ●1 | ●1 | ●1 |  |  |  |  |  |  | ○1 |  |  | ●1 |  |
+| SPEC-SIM-001 |  |  |  |  | ●1 ○1 |  | ●4 ○2 |  | ○4 |  |  |  |  |  |
+| SPEC-SIM-002 |  |  |  |  | ●1 ○1 |  | ●1 ○1 |  | ●2 ○4 | ○1 |  |  |  |  |
+| SPEC-SIM-003 |  |  |  |  |  |  |  |  | ●2 ○2 | ○1 |  |  |  |  |
+| SPEC-SIM-004 |  |  |  |  |  |  |  |  |  | ○1 |  |  |  |  |
+| SPEC-SIM-005 |  |  |  |  |  |  |  |  | ●2 ○6 |  |  |  |  |  |
+| SPEC-SIM-006 |  |  |  |  |  |  |  |  | ●3 ○7 |  |  |  |  |  |
+| SPEC-SIM-007 |  |  |  |  |  |  |  |  | ●9 ○6 |  | ●1 ○3 |  |  |  |
+| SPEC-SIM-008 |  |  |  |  |  |  |  |  | ●4 ○6 | ○1 | ●1 ○1 |  |  |  |
+| SPEC-HW-001 |  |  |  |  |  | ●2 ○1 |  |  |  | ○1 |  |  |  |  |
+| SPEC-HW-002 |  |  |  |  |  | ●4 ○2 |  |  |  |  |  |  |  |  |
+| SPEC-HW-003 |  |  |  | ●1 |  |  |  |  |  |  |  | ●1 |  |  |
+| SPEC-HW-004 |  |  |  | ●1 |  | ●1 ○1 |  |  |  |  |  |  |  |  |
+| SPEC-HW-005 |  |  |  |  |  | ●1 ○1 |  |  |  |  |  |  |  |  |
+| SPEC-HW-012 |  |  |  |  |  | ●2 ○1 |  |  |  |  |  |  |  |  |
+| SPEC-HW-006 |  |  |  | ●2 |  |  |  |  |  |  |  |  |  |  |
+| SPEC-HW-007 |  |  |  |  |  | ●2 ○2 |  |  |  |  |  |  |  |  |
+| SPEC-HW-008 |  |  |  | ●1 |  | ●2 ○2 |  |  |  |  |  |  |  |  |
+| SPEC-HW-009 |  |  |  | ●1 |  | ●1 ○1 |  |  |  |  |  |  |  |  |
+| SPEC-HW-011 |  |  |  |  |  | ●2 ○1 |  |  |  |  |  |  |  |  |
+| SPEC-HW-013 |  |  |  | ●1 |  | ●2 ○1 |  |  |  |  |  |  |  |  |
+| SPEC-HW-014 |  |  |  | ●1 |  | ●1 ○1 |  |  |  |  |  |  |  |  |
+| SPEC-HW-017 |  |  |  |  |  | ●4 ○2 |  |  |  |  |  |  |  |  |
+| SPEC-HW-015 |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |  |
+| SPEC-HW-016 |  |  |  | ●1 |  | ●2 ○2 |  |  |  |  |  |  |  |  |
+| SPEC-TASK-001 | ●1 ○1 |  |  |  |  |  |  |  | ○1 |  |  |  |  |  |
+| SPEC-TASK-002 | ●5 ○3 |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-TASK-003 | ●5 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-TASK-004 | ●1 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-TASK-005 | ●3 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-PARAM-001 | ●5 ○1 | ●5 ○1 |  |  | ●1 ○1 |  |  |  | ●7 ○6 |  |  |  |  |  |
+| SPEC-PARAM-002 | ●1 | ●6 ○2 |  |  |  |  |  |  | ●3 ○1 |  |  |  |  |  |
+| SPEC-PARAM-003 | ●7 ○4 | ●7 ○2 |  |  |  |  |  |  | ●2 ○2 |  |  |  |  |  |
+| SPEC-PARAM-008 | ●7 ○1 | ●3 ○2 |  |  |  |  |  |  | ●1 ○1 |  |  |  |  |  |
+| SPEC-PARAM-004 |  |  |  |  | ●1 ○1 |  | ●1 ○1 |  | ●1 ○1 |  |  |  |  |  |
+| SPEC-PARAM-005 |  |  |  |  | ●2 ○1 |  | ●2 ○1 |  | ●3 ○2 |  |  |  |  |  |
+| SPEC-PARAM-010 |  |  |  |  | ●2 ○1 |  | ●2 ○1 |  | ●1 ○2 |  |  |  |  |  |
+| SPEC-PARAM-006 | ●3 ○1 |  |  |  | ●1 ○1 |  |  |  | ●6 ○3 |  |  |  |  |  |
+| SPEC-PARAM-007 |  |  |  |  |  |  |  |  | ●4 ○3 |  |  |  |  |  |
+| SPEC-PARAM-009 | ●6 ○1 | ●2 |  |  | ●1 ○1 |  |  |  | ●1 ○2 |  |  |  |  |  |
+| SPEC-PARAM-011 |  |  |  |  |  |  |  |  | ●6 ○3 |  |  |  |  |  |
+| SPEC-PARAM-012 |  |  |  |  |  |  |  |  |  | ○1 |  |  |  |  |
+| SPEC-FW-001 |  |  |  | ●4 |  |  |  |  |  |  |  | ●2 |  |  |
+| SPEC-FW-002 |  |  |  | ●1 |  |  |  |  |  |  | ●2 ○1 | ●4 |  |  |
+| SPEC-FW-003 |  |  |  |  |  |  |  |  |  |  |  | ●2 |  |  |
+| SPEC-FW-004 |  |  |  | ●2 |  |  |  |  |  |  |  | ●3 |  |  |
+| SPEC-FW-007 |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |  |
+| SPEC-FW-005 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-FW-006 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| SPEC-FW-012 |  |  |  |  |  |  |  |  |  |  |  | ●1 |  | ●3 ○3 |
+| SPEC-FW-013 |  |  |  |  |  |  |  |  |  |  |  |  |  | ●2 ○2 |
+| SPEC-FW-014 |  |  |  |  |  |  |  |  |  |  |  | ●1 |  | ●5 ○3 |
+| SPEC-FW-015 |  |  |  |  |  |  |  |  | ○1 |  |  |  |  |  |
 
 ### 波形表示ツール（Python）
 
@@ -1235,6 +1238,7 @@
 | app_main | [crates/app_main/tests/integration_control.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/integration_control.rs) | IT-CTRL-04 | 検証 | SPEC-VEC-014, SPEC-VEC-019 |
 | app_main | [crates/app_main/tests/integration_control.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/integration_control.rs) | IT-CTRL-05 | 検証 | SPEC-TASK-001, SPEC-ARCH-001 |
 | app_main | [crates/app_main/tests/static_architecture.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/static_architecture.rs) | SA-ARCH-01 | 検証 | SPEC-ARCH-002 |
+| app_main | [crates/app_main/tests/static_architecture.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/static_architecture.rs) | SA-ARCH-03 | 検証 | SPEC-FW-015 |
 | app_main | [crates/app_main/tests/static_architecture.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/static_architecture.rs) | SA-ARCH-02 | 検証 | SPEC-ARCH-002 |
 | app_main | [crates/app_main/tests/system_realtime.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/system_realtime.rs) | ST-RT-01 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
 | app_main | [crates/app_main/tests/system_realtime.rs](../../embedded-inverter-blueprint-rs/crates/app_main/tests/system_realtime.rs) | ST-RT-02 | 検証 | SPEC-SIM-005 |
@@ -1271,7 +1275,9 @@
 | firmware | [crates/firmware/src/main.rs](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | panic | 実装 | SPEC-FW-004 |
 | firmware | [crates/firmware/src/main.rs](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | send_row | 実装 | SPEC-FW-002 |
 | firmware | [crates/firmware/src/main.rs](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | send_timing | 実装 | SPEC-FW-003 |
-| firmware | [crates/firmware/src/main.rs](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | handle_line | 実装 | SPEC-FW-002, SPEC-FW-003 |
+| firmware | [crates/firmware/src/main.rs](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | Console::report | 実装 | SPEC-FW-002 |
+| firmware | [crates/firmware/src/main.rs](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | Console::tune | 実装 | SPEC-FW-012, SPEC-FW-014 |
+| firmware | [crates/firmware/src/main.rs](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | Console::handle_line | 実装 | SPEC-FW-002, SPEC-FW-003 |
 | firmware | [crates/firmware/src/main.rs](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs) | main | 実装 | SPEC-FW-001, SPEC-FW-002, SPEC-FW-004 |
 | library | [crates/library/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/library/src/lib.rs) | library (crate) | 実装 | SPEC-ARCH-003 |
 | library | [crates/library/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/library/src/lib.rs) | abs_f64 | 実装 | SPEC-PROT-010 |
@@ -1284,6 +1290,18 @@
 | library | [crates/library/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/library/src/lib.rs) | UT-LIB-03 | 検証 | SPEC-VEC-004 |
 | library | [crates/library/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/library/src/lib.rs) | UT-LIB-04 | 検証 | SPEC-VEC-004 |
 | library | [crates/library/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/library/src/lib.rs) | UT-LIB-05 | 検証 | SPEC-VEC-004 |
+| tune | [crates/tune/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs) | Values::of | 実装 | SPEC-FW-014 |
+| tune | [crates/tune/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs) | Watch::write_row | 実装 | SPEC-FW-014 |
+| tune | [crates/tune/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs) | List::write_line | 実装 | SPEC-FW-012, SPEC-FW-014 |
+| tune | [crates/tune/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs) | set_param | 実装 | SPEC-FW-012, SPEC-FW-013 |
+| tune | [crates/tune/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs) | select | 実装 | SPEC-FW-014 |
+| tune | [crates/tune/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs) | execute | 実装 | SPEC-FW-012, SPEC-FW-013, SPEC-FW-014 |
+| tune | [crates/tune/tests/integration_tune.rs](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | IT-TUNE-01 | 検証 | SPEC-FW-012, SPEC-FW-014 |
+| tune | [crates/tune/tests/integration_tune.rs](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | IT-TUNE-02 | 検証 | SPEC-FW-012, SPEC-FW-013 |
+| tune | [crates/tune/tests/integration_tune.rs](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | IT-TUNE-03 | 検証 | SPEC-FW-013 |
+| tune | [crates/tune/tests/integration_tune.rs](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | IT-TUNE-04 | 検証 | SPEC-FW-014 |
+| tune | [crates/tune/tests/integration_tune.rs](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | IT-TUNE-05 | 検証 | SPEC-FW-014 |
+| tune | [crates/tune/tests/integration_tune.rs](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | IT-TUNE-06 | 検証 | SPEC-FW-012 |
 
 ### 波形表示ツール（Python）
 
