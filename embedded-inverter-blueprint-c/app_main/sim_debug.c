@@ -1,6 +1,7 @@
 /**
  * @file sim_debug.c
  * @brief sim_inv の設定値を、動作中に見る・変える指令の実装（sim_debug.h を参照）
+ * @trace SPEC-PARAM-001 SPEC-PARAM-002 SPEC-PARAM-003 SPEC-PARAM-004 SPEC-PARAM-005
  */
 #include "sim_debug.h"
 

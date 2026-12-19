@@ -1,4 +1,4 @@
-"""システム統合テスト（SIT-TOOL-01〜06）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
+"""システム統合テスト（SIT-TOOL-01〜07）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
 
 テスト対象はツールと相手の間のインタフェース（標準入出力・CSV ファイル・UART）で、相手は本物を動かす。
 
@@ -150,6 +150,50 @@ def test_changes_parameters_of_built_sim_inv():
         assert acq.stats().rejected == 0
     finally:
         acq.stop()
+
+
+# SIT-TOOL-07 ビルド済みの sim_inv の変数を選んで受け取る
+#
+# - **目的**: ツールが読む変数の形式と、C 版の sim_inv が実際に出す行が合っていることを確認する。
+# - **技法**: システム統合テスト（実物の sim_inv の標準入出力、標準シナリオなし）
+# - **前提**: C 版だけ（Rust 版はまだ対応していない）
+# - **手順**:
+#   1. 取得を始めて vars を送り、一覧が届くまで待つ
+#   2. 一覧の 8 つすべてを選び、run 50 で 20 Hz を超えるまで待つ
+# - **期待値**:
+#   - 手順 1: 8 つの変数が届く
+#   - 手順 2: 同じ時刻の出力周波数・電圧・電流は、波形の行の値と一致する。目標周波数は 50 Hz になる。捨てた行はない
+# - **Verifies**: SPEC-TOOL-018 SPEC-TOOL-019
+def test_watches_variables_of_built_sim_inv():
+    path = built_sim_inv("c")
+    if path is None:
+        missing_peer("c", "sim_inv がビルドされていない（C 版の just build）")
+    acq = Acquisition(
+        ProcessSource([str(path), "--realtime", "--manual", "--duration", "0"]), SampleBuffer()
+    )
+    store = acq.variables
+    acq.start()
+    try:
+        acq.request_variables()
+        wait_until(acq, "一覧の受信", lambda _: bool(store.variables))
+        names = [v.name for v in store.variables]
+        assert len(names) == 8
+        acq.send(commands.watch(names))
+        wait_until(acq, "選択の返事", lambda _: store.selected == tuple(names))
+        acq.send(commands.run(50))
+        wait_until(acq, "20 Hz", lambda s: s.freq_hz > 20.0)
+    finally:
+        acq.stop()
+    traces = store.traces(0.0, 60.0)
+    samples = {s.time_s: s for s in acq.buffer.snapshot()}
+    assert len(traces.time_s) > 30
+    for k, t in enumerate(traces.time_s[:-1]):
+        s = samples[float(t)]
+        assert traces.column("freq_hz")[k] == pytest.approx(s.freq_hz, abs=0.0051)
+        assert traces.column("voltage_v")[k] == pytest.approx(s.voltage_v, abs=0.0051)
+        assert traces.column("current_a")[k] == pytest.approx(s.current_a, abs=0.00051)
+    assert traces.column("target_hz")[-1] == 50.0
+    assert acq.stats().rejected <= 1  # 止めた瞬間に切れた行だけ
 
 
 # SIT-TOOL-03 ビルド済みの sim_inv の出力を読み込み、そのまま保存し直す

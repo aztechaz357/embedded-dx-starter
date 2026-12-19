@@ -201,22 +201,26 @@ cd ../tools/virtual-board && just test-asp3    # 仮想評価ボードで、制�
 Rust 版も同じ指令ファイルから同じ CSV を出します（`just parity` で確かめます）。
 要求・仕様は SPEC-SIM-007 / 008、実装は `app_main/sim_command.c`（解析・反映・指令ファイル）と `app_main/sim_input.c`（標準入力を読むスレッド）、テストは `tests/component/test_sim_command.cpp`・`tests/integration/test_sim_command_apply.cpp`・`tests/system/test_sim_realtime.cpp` です。
 
-### 設定値を動作中に変える
+### 設定値と変数を動作中に扱う
 
-指令の `params` と `set` で、シミュレーションを止めずに設定値を見たり変えたりできます（V/f 制御のとき。ベクトル制御と Rust 版は、まだ使えません）。返事は `#` で始まる行で、標準出力の CSV の行の間に出ます。
+指令の `params` と `set` で設定値を、`vars` と `watch` で変数を、シミュレーションを止めずに見たり変えたりできます（V/f 制御のとき。ベクトル制御と Rust 版は、まだ使えません）。返事は `#` で始まる行で、標準出力の CSV の行の間に出ます。
 
 | 指令 | 返事 |
 |---|---|
 | `params` | `# param <名前> <今の値> <最小> <最大> <単位> <any か stop>` を設定値の数だけ、最後に `# end params`。`stop` は STOP のときだけ変えられる値 |
 | `set <名前> <値>` | `# ok set <名前> <新しい値> <時刻 s>`、断ったときは `# error set <名前> <理由>` |
+| `vars` | `# var <名前> <単位>` を変数の数だけ、最後に `# end vars` |
+| `watch <名前>,<名前>,…` | `# ok watch …`。以後、CSV の行の次に `@<時刻 s>,<値>,<値>,…` を出す（8 個まで）。断ったときは `# error watch <理由>` |
+| `watch off` | `# ok watch off`。`@` の行を止める |
 
 過電流しきい値（`oc_threshold_a`）・判定回数（`oc_trip_count`）・電圧の上限（`max_voltage_v`）は、STOP のときだけ、起動したときの値より安全な側にだけ変えられます。変えた値は保存されず、起動し直すと元に戻ります。
 
 ```sh
 ./build/bin/sim_inv --commands scenarios/tune-accel.txt --duration 1   # 加速の途中で加減速レートを変える
+./build/bin/sim_inv --commands scenarios/watch-vars.txt --duration 1   # 目標周波数などを CSV と一緒に出す
 ```
 
-要求・仕様は SPEC-PARAM-001〜005、実装は `app_main/sim_debug.c` と `layers/02_middleware/src/control_param.c`、テストは `tests/integration/test_sim_debug.cpp` などです。設計は [docs/design/debug-tool.md](docs/design/debug-tool.md) にあります。
+要求・仕様は SPEC-PARAM-001〜007、実装は `app_main/sim_debug.c`・`app_main/sim_watch.c` と `layers/02_middleware/src/control_param.c`、テストは `tests/integration/test_sim_debug.cpp`・`test_sim_watch.cpp` などです。設計は [docs/design/debug-tool.md](docs/design/debug-tool.md) にあります。
 
 ## シミュレーション波形（過電流トリップ検証）
 

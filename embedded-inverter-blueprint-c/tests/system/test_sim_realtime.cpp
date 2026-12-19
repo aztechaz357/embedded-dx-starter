@@ -1,6 +1,6 @@
 /**
  * @file test_sim_realtime.cpp
- * @brief sim_inv の実時間モードと指令のシステムテスト（ST-RT-01〜07）
+ * @brief sim_inv の実時間モードと指令のシステムテスト（ST-RT-01〜08）
  *
  * @par テスト対象
  * ビルドした sim_inv を別プロセスとして起動し、標準出力を 1 行ずつ読む（波形表示ツールと同じつなぎ方）。
@@ -352,6 +352,41 @@ TEST(SimRealtimeTest, AccelRateChangesWhileRunning)
         prev = r.text;
     }
     EXPECT_EQ(checked, 4);
+}
+
+/**
+ * @test ST-RT-08 選んだ変数を、CSV の行の次に出す
+ * @par 目的
+ * 変数の行が CSV の行と同じ時刻・同じ値になることと、止めれば出なくなることを確認する。
+ * @verifies SPEC-PARAM-007
+ * @par 技法
+ * システムテスト（CSV の値との比較）
+ * @par 手順
+ * -# sim_inv --commands scenarios/watch-vars.txt --duration 0.5 を起動する
+ *    （0.05 s に watch freq_hz,target_hz,run_cmd、0.10 s に run 50、0.40 s に watch off）
+ * @par 期待値
+ * - "@" の行は 0.05〜0.39 s の 35 行だけで、どれも同じ時刻の CSV の行の次にある
+ * - 出力周波数は CSV と同じ（小数点以下 2 桁まで）。目標周波数と運転指令は 0.10 s から 50 と 1
+ */
+TEST(SimRealtimeTest, WatchedVariablesFollowCsvRows)
+{
+    const auto rows =
+        RunSim(std::string("--commands \"") + SIM_SCENARIO_DIR + "/watch-vars.txt\" --duration 0.5");
+    std::string prev;
+    int count = 0;
+    for (const auto &r : rows) {
+        if (r.text.rfind("@", 0) == 0) {
+            const std::string time = Field(r.text, 0).substr(1);
+            const bool running = std::stod(time) > 0.095;
+            EXPECT_EQ(time, Field(prev, 0));
+            EXPECT_NEAR(std::stod(Field(r.text, 1)), std::stod(Field(prev, 2)), 0.0051) << r.text;
+            EXPECT_EQ(Field(r.text, 2), running ? "50.0000" : "0.0000") << r.text;
+            EXPECT_EQ(Field(r.text, 3), running ? "1.0000" : "0.0000") << r.text;
+            ++count;
+        }
+        prev = r.text;
+    }
+    EXPECT_EQ(count, 35);
 }
 
 }  // namespace

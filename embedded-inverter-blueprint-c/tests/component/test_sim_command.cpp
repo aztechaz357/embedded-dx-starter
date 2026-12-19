@@ -285,11 +285,11 @@ TEST(SimCommandTest, ParsesTorqueWithinRange)
  * @test UT-SCMD-11 設定値の指令は、行をそのまま取り出す
  * @par 目的
  * 指令ファイルと標準入力のどちらからでも、設定値の指令を同じように渡せることを確認する。
- * @verifies SPEC-PARAM-001
+ * @verifies SPEC-PARAM-001 SPEC-PARAM-006
  * @par 技法
- * 同値分割（params・set・ほかの指令）
+ * 同値分割（params・set・vars・watch・ほかの指令）
  * @par 手順
- * -# "params"、"set v_per_hz 5" を解析する
+ * -# "params"、"set v_per_hz 5"、"vars"、"watch freq_hz,run_cmd" を解析する
  * -# "stop" を解析する
  * @par 期待値
  * - 手順 1: 種類は SIM_CMD_DEBUG で、text は元の行と同じ
@@ -298,7 +298,7 @@ TEST(SimCommandTest, ParsesTorqueWithinRange)
 TEST(SimCommandTest, KeepsDebugCommandText)
 {
     SimCommand c{};
-    for (const char *line : {"params", "set v_per_hz 5"}) {
+    for (const char *line : {"params", "set v_per_hz 5", "vars", "watch freq_hz,run_cmd"}) {
         ASSERT_EQ(Parse(line, &c), SIM_CMD_PARSE_OK) << line;
         EXPECT_EQ(c.kind, SIM_CMD_DEBUG);
         EXPECT_STREQ(c.text, line);

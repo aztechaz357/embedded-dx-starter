@@ -163,6 +163,21 @@ float app_get_current_a(const AppContext *app)
     return app->current_a;
 }
 
+float app_get_target_hz(const AppContext *app)
+{
+    return vf_get_target_hz(&app->vf);
+}
+
+bool app_get_run_cmd(const AppContext *app)
+{
+    return app->run_cmd;
+}
+
+unsigned int app_get_oc_count(const AppContext *app)
+{
+    return oc_filter_get_count(&app->oc_filter);
+}
+
 const char *app_state_name(InvState state)
 {
     switch (state) {

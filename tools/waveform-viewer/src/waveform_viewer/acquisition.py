@@ -14,13 +14,14 @@ from waveform_viewer.buffer import SampleBuffer
 from waveform_viewer.parameters import ParameterStore
 from waveform_viewer.samples import CSV_HEADER, parse_line
 from waveform_viewer.sources import Source
+from waveform_viewer.variables import VariableStore
 
 
 @dataclass(frozen=True, slots=True)
 class AcquisitionStats:
     """取得の件数（画面の状態表示用）."""
 
-    received: int  #: 受信した行の数（ヘッダ行と設定値の返事を除く）
+    received: int  #: 受信した行の数（ヘッダ行と、設定値・変数の返事を除く）
     accepted: int  #: サンプルに変換できた数
     rejected: int  #: 形式の違う行・途中で切れた行として捨てた数
     dropped: int  #: バッファが一杯で捨てた古いサンプルの数
@@ -41,6 +42,7 @@ class Acquisition:
         self.source = source
         self.buffer = buffer
         self.parameters = ParameterStore()  #: 接続先の設定値と、変更の結果
+        self.variables = VariableStore()  #: 接続先の変数と、選んだ変数の波形
         self.error: BaseException | None = None  #: 取得中に起きた例外（なければ None）
         self._received = 0
         self._accepted = 0
@@ -86,6 +88,16 @@ class Acquisition:
         with contextlib.suppress(ConnectionError):
             self.send(commands.params())
 
+    # @trace SPEC-TOOL-018
+    def request_variables(self) -> None:
+        """変数の一覧を頼む（対応していない接続先は返事をしない）. 送れないときは何もしない."""
+        with contextlib.suppress(ConnectionError):
+            self.send(commands.variables())
+
+    def _feed_reply(self, line: str) -> bool:
+        """設定値か変数の返事なら読む（波形の行なら False）."""
+        return line[:1] in ("#", "@") and (self.parameters.feed(line) or self.variables.feed(line))
+
     def stop(self, timeout: float = 2.0) -> None:
         """取得元を止め、スレッドが終わるのを待つ.
 
@@ -110,7 +122,7 @@ class Acquisition:
         """取得スレッドの本体: 行を変換してバッファに入れる. 例外は ``error`` に残して終わる."""
         try:
             for line in self.source.lines():
-                if line.strip() == CSV_HEADER or self.parameters.feed(line):
+                if line.strip() == CSV_HEADER or self._feed_reply(line):
                     continue
                 sample = parse_line(line)
                 with self._lock:

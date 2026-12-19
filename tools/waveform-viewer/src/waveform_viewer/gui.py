@@ -1,4 +1,4 @@
-"""波形表示の画面（pyqtgraph + Qt）: 周波数・電圧・電流の 3 段グラフと状態の帯（SPEC-TOOL-001〜005）、操作パネル（SPEC-TOOL-009〜010）、記録と再生（SPEC-TOOL-011〜012）、設定値の表（SPEC-TOOL-015〜017）.
+"""波形表示の画面（pyqtgraph + Qt）: 周波数・電圧・電流の 3 段グラフと状態の帯（SPEC-TOOL-001〜005）、操作パネル（SPEC-TOOL-009〜010）、記録と再生（SPEC-TOOL-011〜012）、設定値の表（SPEC-TOOL-015〜017）、変数の選択（SPEC-TOOL-018〜020）.
 
 表示の判断はすべて :class:`waveform_viewer.display.DisplayController` が行い、この画面はその結果を描くだけにする。
 """
@@ -25,6 +25,7 @@ from waveform_viewer.display import (
 )
 from waveform_viewer.parameters import Change, Parameter
 from waveform_viewer.recording import DEFAULT_REPLAY_SPEED, FileSource, save_csv
+from waveform_viewer.variables import MAX_SELECTED, Traces, Variable, save_traces
 
 #: 状態の帯の色（RGBA）
 STATE_COLORS = {
@@ -48,6 +49,19 @@ PARAM_POLL_S = 1.0
 CHANGE_COLOR = (30, 130, 200)
 #: 縦線に添える文字の色（波形と重なっても読めるように、黒い背景を付ける）
 CHANGE_TEXT_COLOR = (150, 210, 255)
+#: 縦軸の幅 [画素]（すべての段でそろえ、同じ時刻が縦に並ぶようにする）
+AXIS_WIDTH = 64
+#: 選んだ変数の線の色（一覧の順に使う。3 段のグラフの線と重ならない色にする）
+TRACE_COLORS = (
+    (44, 200, 120),
+    (200, 120, 255),
+    (255, 220, 60),
+    (80, 220, 240),
+    (255, 130, 190),
+    (180, 180, 180),
+    (170, 220, 90),
+    (255, 170, 120),
+)
 #: ファイルの選択画面で使う絞り込み
 CSV_FILTER = "CSV (*.csv);;すべてのファイル (*)"
 PNG_FILTER = "PNG (*.png)"
@@ -338,6 +352,182 @@ class ParameterPanel(QtWidgets.QScrollArea):
                     w.setEnabled(can and (state == "STOP" or not p.stop_only))
 
 
+# @trace SPEC-TOOL-018
+class VariablePanel(QtWidgets.QScrollArea):
+    """変数の一覧: チェックした変数を接続先に伝える. 対応していない接続先では隠れる.
+
+    いつも 3 段のグラフに出ている変数は、チェックが付いたまま操作できない。
+    """
+
+    def __init__(self, acquisition: Acquisition | None) -> None:
+        """空の一覧を作る（欄は、一覧が届いてから作る）.
+
+        Args:
+            acquisition: 指令を送る取得スレッド（None なら隠したままにする）
+
+        """
+        super().__init__()
+        self.acquisition = acquisition
+        self.checks: dict[str, QtWidgets.QCheckBox] = {}
+        self._requested = False
+        self.setWidgetResizable(True)
+        self.setMinimumWidth(220)
+        body = QtWidgets.QWidget()
+        outer = QtWidgets.QVBoxLayout(body)
+        outer.addWidget(QtWidgets.QLabel(f"<b>変数</b>（{MAX_SELECTED} 個まで選べます）"))
+        self.box = QtWidgets.QVBoxLayout()
+        outer.addLayout(self.box)
+        self.save_button = QtWidgets.QPushButton("変数を CSV 保存")
+        self.save_button.setToolTip("選んだ変数の、表示中の範囲を保存する")
+        outer.addWidget(self.save_button)
+        self.message = QtWidgets.QLabel()
+        self.message.setWordWrap(True)
+        outer.addWidget(self.message)
+        outer.addStretch(1)
+        self.setWidget(body)
+        self.setVisible(False)
+
+    def set_acquisition(self, acquisition: Acquisition) -> None:
+        """接続先を替え、一覧を空に戻す.
+
+        Args:
+            acquisition: 新しい取得スレッド
+
+        """
+        self.acquisition = acquisition
+        self._requested = False
+        self.message.setText("")
+        self._build(())
+
+    def _build(self, variables: tuple[Variable, ...]) -> None:
+        """欄を作り直す."""
+        while (item := self.box.takeAt(0)) is not None:
+            item.widget().deleteLater()
+        self.checks = {}
+        always = {attr: label for attr, label, _, _ in PLOTS}
+        for v in variables:
+            unit = f" [{v.unit}]" if v.unit else ""
+            check = QtWidgets.QCheckBox(always.get(v.name, v.label) + unit)
+            check.setToolTip(v.name)
+            if v.name in always:
+                check.setChecked(True)
+                check.setEnabled(False)
+            else:
+                check.clicked.connect(self._send)
+            self.checks[v.name] = check
+            self.box.addWidget(check)
+
+    def _chosen(self) -> list[str]:
+        """チェックの付いた、選べる変数の名前."""
+        always = {attr for attr, *_ in PLOTS}
+        return [n for n, c in self.checks.items() if c.isChecked() and n not in always]
+
+    def _send(self) -> None:
+        """今のチェックを接続先に伝える."""
+        assert self.acquisition is not None
+        self.message.setText("")
+        try:
+            self.acquisition.send(commands.watch(self._chosen()))
+        except ConnectionError as e:
+            self.message.setText(str(e))
+
+    def update_list(self) -> None:
+        """一覧と、操作できるかを最新にする（再描画のたびに呼ぶ）."""
+        if self.acquisition is None:
+            return
+        source, store = self.acquisition.source, self.acquisition.variables
+        ready = source.simulation and source.can_send and self.acquisition.running
+        if ready and not self._requested:
+            self._requested = True
+            self.acquisition.request_variables()
+        variables = store.variables
+        if [v.name for v in variables] != list(self.checks):
+            self._build(variables)
+        self.setVisible(bool(variables))
+        if store.error:
+            self.message.setText(store.error)
+        chosen = self._chosen()
+        always = {attr for attr, *_ in PLOTS}
+        for name, check in self.checks.items():
+            if name not in always:
+                full = len(chosen) >= MAX_SELECTED and not check.isChecked()
+                check.setEnabled(source.can_send and not full)
+        self.save_button.setEnabled(bool(store.selected))
+
+
+# @trace SPEC-TOOL-019
+class TraceCurves:
+    """選んだ変数の線. 単位が同じグラフがあれば重ね、なければ下にグラフを足す."""
+
+    def __init__(self, graphics: pg.GraphicsLayoutWidget, plots: list[pg.PlotItem]) -> None:
+        """描く先を決める.
+
+        Args:
+            graphics: グラフを並べる部品
+            plots: いつも出ている 3 段のグラフ（PLOTS の順）
+
+        """
+        self._graphics = graphics
+        self._first = plots[0]
+        self._base = {unit: plot for (_, _, unit, _), plot in zip(PLOTS, plots, strict=True)}
+        self._layout: tuple[Variable, ...] = ()
+        self.extra: dict[str, pg.PlotItem] = {}  #: 足したグラフ（単位ごと）
+        self.curves: dict[str, pg.PlotDataItem] = {}  #: 変数の線（名前ごと）
+
+    def arrange(self, shown: tuple[Variable, ...], order: tuple[str, ...]) -> bool:
+        """選んだ変数に合わせて、グラフと線を作り直す（変わっていなければ何もしない）.
+
+        Args:
+            shown: 選んだ変数
+            order: 一覧にある変数の名前（色を決める。選び直しても色が変わらないようにする）
+
+        Returns:
+            作り直したか
+
+        """
+        if shown == self._layout:
+            return False
+        self._layout = shown
+        for plot in self._base.values():
+            for curve in self.curves.values():
+                if curve in plot.items:
+                    plot.removeItem(curve)
+            if plot.legend is not None:
+                plot.scene().removeItem(plot.legend)
+                plot.legend = None
+        for plot in self.extra.values():
+            self._graphics.removeItem(plot)
+        self.extra, self.curves = {}, {}
+        for v in shown:
+            plot = self._base.get(v.unit) or self.extra.get(v.unit) or self._add_plot(v.unit)
+            if plot.legend is None:
+                plot.addLegend(offset=(-10, 10))
+            color = TRACE_COLORS[order.index(v.name) % len(TRACE_COLORS)]
+            self.curves[v.name] = plot.plot(pen=pg.mkPen(color, width=2), name=v.label)
+        return True
+
+    def _add_plot(self, unit: str) -> pg.PlotItem:
+        """単位のグラフを、一番下に足す."""
+        plot = self._graphics.addPlot(row=len(self._base) + len(self.extra), col=0)
+        plot.setLabel("left", f"[{unit}]" if unit else "0 / 1")
+        plot.getAxis("left").setWidth(AXIS_WIDTH)
+        plot.showGrid(x=True, y=True, alpha=0.3)
+        plot.setXLink(self._first)
+        self.extra[unit] = plot
+        return plot
+
+    def show(self, traces: Traces) -> None:
+        """波形を描く.
+
+        Args:
+            traces: 選んだ変数の波形
+
+        """
+        for name, curve in self.curves.items():
+            if name in traces.names:
+                curve.setData(traces.time_s, traces.column(name), connect="finite")
+
+
 # @trace SPEC-TOOL-016
 class ChangeMarks:
     """設定値を変えた時刻に、すべてのグラフへ縦線を引く（1 段目に内容を書く）."""
@@ -352,6 +542,18 @@ class ChangeMarks:
         self._plots = plots
         self._shown: tuple[Change, ...] = ()
         self._lines: list[tuple[pg.PlotItem, pg.InfiniteLine]] = []
+
+    def set_plots(self, plots: list[pg.PlotItem]) -> None:
+        """線を引くグラフを替えるて、線を引き直す.
+
+        Args:
+            plots: グラフ（上から順。1 段目は替えない）
+
+        """
+        shown = self._shown
+        self.show(())
+        self._plots = plots
+        self.show(shown)
 
     def show(self, changes: tuple[Change, ...]) -> None:
         """変更の記録に合わせて、線を引き直す（変わっていなければ何もしない）.
@@ -426,9 +628,12 @@ class WaveformWindow(QtWidgets.QMainWindow):
         self.graphics = pg.GraphicsLayoutWidget()
         self.parameter_panel = ParameterPanel(acquisition)
         split = QtWidgets.QSplitter()
+        self.variable_panel = VariablePanel(acquisition)
+        self.variable_panel.save_button.clicked.connect(self._ask_save_variables)
+        split.addWidget(self.variable_panel)
         split.addWidget(self.graphics)
         split.addWidget(self.parameter_panel)
-        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 1)
         layout.addWidget(split, stretch=1)
         self.status = QtWidgets.QLabel()
         layout.addWidget(self.status)
@@ -440,6 +645,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
         for row, (attr, label, unit, color) in enumerate(PLOTS):
             plot = self.graphics.addPlot(row=row, col=0)
             plot.setLabel("left", label, units=unit)
+            plot.getAxis("left").setWidth(AXIS_WIDTH)
             plot.showGrid(x=True, y=True, alpha=0.3)
             plot.setClipToView(True)
             plot.setDownsampling(auto=True, mode="peak")
@@ -455,6 +661,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
             self.plots[-1].addItem(line)
         self._show_oc_threshold(OC_THRESHOLD_A)
         self.change_marks = ChangeMarks(self.plots)
+        self.trace_curves = TraceCurves(self.graphics, self.plots)
         self.trigger_lines: list[pg.InfiniteLine] = []  #: トリガ時刻の縦線（3 段それぞれ）
         for plot in self.plots:
             line = pg.InfiniteLine(angle=90, pen=pg.mkPen((230, 50, 50), width=2))
@@ -495,6 +702,20 @@ class WaveformWindow(QtWidgets.QMainWindow):
         self.change_marks.show(store.changes)
         threshold = store.get("oc_threshold_a")
         self._show_oc_threshold(OC_THRESHOLD_A if threshold is None else threshold.value)
+
+    # @trace SPEC-TOOL-018 SPEC-TOOL-019
+    def _show_variables(self) -> None:
+        """変数の一覧と、選んだ変数の線を最新にする."""
+        if self.acquisition is None:
+            return
+        self.variable_panel.update_list()
+        store = self.acquisition.variables
+        known = {v.name: v for v in store.variables}
+        traces = self._visible_traces()
+        shown = tuple(known[n] for n in traces.names if n in known)
+        if self.trace_curves.arrange(shown, tuple(known)):
+            self.change_marks.set_plots([*self.plots, *self.trace_curves.extra.values()])
+        self.trace_curves.show(traces)
 
     def _update_title(self) -> None:
         """ウィンドウの題名に接続先を出す."""
@@ -586,6 +807,28 @@ class WaveformWindow(QtWidgets.QMainWindow):
         self.record_message.setText(f"保存: {Path(path).name}（{count} 件）")
         return count
 
+    # @trace SPEC-TOOL-020
+    def save_variables(self, path: str | Path) -> int:
+        """選んだ変数の、表示中の範囲を CSV で保存する（今の CSV とは別のファイル）.
+
+        Args:
+            path: 保存先
+
+        Returns:
+            保存した行の数
+
+        """
+        count = save_traces(self._visible_traces(), path)
+        self.record_message.setText(f"保存: {Path(path).name}（{count} 件）")
+        return count
+
+    def _visible_traces(self) -> Traces:
+        """表示中の波形と同じ時刻の範囲の、選んだ変数の波形."""
+        assert self.acquisition is not None
+        t = self.last_frame.series.time_s if self.last_frame is not None else ()
+        lo, hi = (float(t[0]), float(t[-1])) if len(t) else (0.0, -1.0)
+        return self.acquisition.variables.traces(lo, hi)
+
     # @trace SPEC-TOOL-012
     def save_png(self, path: str | Path) -> bool:
         """表示中のグラフ（3 段）を PNG で保存する.
@@ -629,6 +872,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
         self.acquisition = acq
         self.control_panel.acquisition = acq
         self.parameter_panel.set_acquisition(acq)
+        self.variable_panel.set_acquisition(acq)
         self._update_title()
         self.record_message.setText(f"読込: {Path(path).name}")
         self.refresh()
@@ -640,6 +884,14 @@ class WaveformWindow(QtWidgets.QMainWindow):
         )
         if path:
             self.save_csv(path)
+
+    def _ask_save_variables(self) -> None:
+        """保存先を選ばせて、選んだ変数を CSV で保存する."""
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "選んだ変数を CSV で保存", "variables.csv", CSV_FILTER
+        )
+        if path:
+            self.save_variables(path)
 
     def _ask_save_png(self) -> None:
         """保存先を選ばせて PNG を保存する."""
@@ -690,6 +942,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
             line.setVisible(frame.trigger_s is not None)
             if frame.trigger_s is not None:
                 line.setValue(frame.trigger_s)
+        self._show_variables()
         self._apply_mode(frame.mode)
         self._show_status()
         self.control_panel.update_enabled()
@@ -709,7 +962,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
             self.mode_label.setText("トリガ: FAULT を検出、後ろの波形を待っています")
         else:
             self.mode_label.setText(text[mode])
-        for plot in self.plots:
+        for plot in (*self.plots, *self.trace_curves.extra.values()):
             plot.setMouseEnabled(x=not live, y=not live)
 
     def _show_status(self) -> None:

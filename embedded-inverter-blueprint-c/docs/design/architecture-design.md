@@ -64,6 +64,7 @@
 | REQ-TOOL-02 | シミュレータと実機を、同じツールで観測できること | SPEC-TOOL-006, SPEC-TOOL-007, SPEC-TOOL-008 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-03 | ツールの画面から運転を操作できること | SPEC-TOOL-009, SPEC-TOOL-010 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-06 | 波形を見ながら、動作中の設定値を調整できること | SPEC-TOOL-015, SPEC-TOOL-016, SPEC-TOOL-017 | ✅ 実装済 0.9.0 |
+| REQ-TOOL-07 | 見たい変数を画面で選んで、波形に出せること | SPEC-TOOL-018, SPEC-TOOL-019, SPEC-TOOL-020 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-04 | 観測した波形を残し、後から見直せること | SPEC-TOOL-011, SPEC-TOOL-012 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-05 | 開発者が手元ですぐに使え、品質を保ったまま改良できること | SPEC-TOOL-013, SPEC-TOOL-014 | ✅ 実装済 0.5.0 |
 | REQ-HW-01 | PC で確かめた制御ロジックで、三相モータを駆動できること | SPEC-HW-001, SPEC-HW-002, SPEC-HW-003, SPEC-HW-004, SPEC-HW-005, SPEC-HW-012 | ✅ 実装済 0.6.0 |
@@ -74,6 +75,7 @@
 | REQ-PARAM-01 | 動作中に、制御の設定値を変えられること | SPEC-PARAM-001, SPEC-PARAM-002 | ✅ 実装済 0.9.0 |
 | REQ-PARAM-02 | 設定値を変えても、保護が弱くならないこと | SPEC-PARAM-003 | ✅ 実装済 0.9.0 |
 | REQ-PARAM-03 | モータの条件を変えても、意味のある計算結果が得られること | SPEC-PARAM-004, SPEC-PARAM-005 | ✅ 実装済 0.9.0 |
+| REQ-PARAM-04 | 制御の内部の変数を選んで、動作中に計測できること | SPEC-PARAM-006, SPEC-PARAM-007 | ✅ 実装済 0.9.0 |
 | REQ-FW-01 | 評価ボードで、運転・停止・保護の動作を確かめられること | SPEC-FW-001, SPEC-FW-002, SPEC-FW-003, SPEC-FW-004, SPEC-FW-007 | ✅ 実装済 0.8.0 |
 | REQ-FW-02 | 実機とモータがなくても、ファームウェアの動作を確かめられること | SPEC-FW-005, SPEC-FW-006 | ✅ 実装済 0.8.0 |
 | REQ-FW-03 | リアルタイム OS を使うファームウェアで、過電流を 10 ms より早く見つけて止められること | SPEC-FW-008, SPEC-FW-009, SPEC-FW-010, SPEC-FW-011 | ✅ 実装済 0.9.0 |

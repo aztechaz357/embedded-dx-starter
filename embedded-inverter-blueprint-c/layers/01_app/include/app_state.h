@@ -196,6 +196,24 @@ float app_get_voltage_v(const AppContext *app);
 float app_get_current_a(const AppContext *app);
 
 /**
+ * @brief 目標周波数を取得する @param app コンテキスト @return 目標周波数 [Hz]
+ * @trace SPEC-PARAM-006
+ */
+float app_get_target_hz(const AppContext *app);
+
+/**
+ * @brief 運転指令があるかを取得する @param app コンテキスト @return true: 運転指令がある
+ * @trace SPEC-PARAM-006
+ */
+bool app_get_run_cmd(const AppContext *app);
+
+/**
+ * @brief 過電流の判定が続いた回数を取得する @param app コンテキスト @return 回数
+ * @trace SPEC-PARAM-006
+ */
+unsigned int app_get_oc_count(const AppContext *app);
+
+/**
  * @brief 状態名を文字列で取得する（ログ/CSV 用）
  * @param state 状態
  * @return "STOP" / "RUN" / "FAULT" / "UNKNOWN"

@@ -20,11 +20,7 @@
 
 #include <stdio.h>
 
-#include "app_state.h"
-#include "app_vec.h"
-#include "sim_inverter.h"
-#include "sim_options.h"
-#include "sim_vec_inverter.h"
+#include "sim_target.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,15 +28,6 @@ extern "C" {
 
 #define SIM_MIN_INDUCTANCE_H 0.05 /**< 模擬モータのインダクタンスの最小 [H] */
 #define SIM_MAX_INDUCTANCE_H 5.0  /**< 模擬モータのインダクタンスの最大 [H] */
-
-/** @brief 制御方式ごとの、指令を反映する先 */
-typedef struct {
-    SimControl control;   /**< 制御方式 */
-    AppContext *app;      /**< V/f 制御のソフト（SIM_CONTROL_VF のとき） */
-    SimInverter *motor;   /**< RL 一次遅れの模擬モータ（SIM_CONTROL_VF のとき） */
-    VecAppContext *vapp;  /**< ベクトル制御のソフト（SIM_CONTROL_VECTOR のとき） */
-    SimVecInverter *pmsm; /**< 仮想 PMSM（SIM_CONTROL_VECTOR のとき） */
-} SimTarget;
 
 /**
  * @brief 設定値の指令を 1 つ実行し、返事を書く

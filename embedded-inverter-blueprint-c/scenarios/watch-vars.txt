@@ -1,0 +1,4 @@
+# 変数を選んで出す例: 出力周波数・目標周波数・運転指令を 0.05〜0.39 s の間だけ出す
+0.05 watch freq_hz,target_hz,run_cmd
+0.10 run 50
+0.40 watch off

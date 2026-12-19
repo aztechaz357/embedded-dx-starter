@@ -82,6 +82,19 @@ uv run waveform-viewer --file result.csv --speed 0
 - 送り先は、シミュレータなら標準入力、UART ならそのポート、UDP なら最後にデータを送ってきた相手です。
 - 過電流で止まった直後は電流が大きく、すぐに異常リセットすると再び FAULT になります。負荷抵抗を戻し、電流が下がってからリセットします。
 
+### 変数の選択
+
+C 版の `sim_inv`（V/f 制御）につなぐと、グラフの左に変数の一覧が出ます。チェックを付けた変数（8 個まで）が波形に出ます。
+
+![変数を選んだ画面](docs/screenshot-variables.png)
+
+*目標周波数・運転指令・過電流の判定が続いた回数を選び、負荷抵抗を 5 Ω に下げて FAULT で止めた画面。判定が 2 回続き、3 回目で止まったことが分かる。*
+
+- 単位が同じグラフがあれば重ねて描き（例: 目標周波数は出力周波数のグラフ）、なければ下にグラフを足します。
+- 出力周波数・出力電圧・電流は、いつも 3 段のグラフに出ているので、外せません。
+- 選んだ時刻からの波形が出ます。後から別の変数を足しても、それまでの波形は残ります。
+- 「変数を CSV 保存」は、選んだ変数の表示中の範囲を、今までの CSV とは別のファイルに保存します（1 行目は `time_s` と変数の名前）。
+
 ### 設定値の表
 
 ![設定値の表と変更の縦線](docs/screenshot-parameters.png)
@@ -131,7 +144,8 @@ flowchart LR
 | `buffer.py` | スレッドから安全に使えるリングバッファ。一杯のときだけ古い順に捨てて数える | SPEC-TOOL-008 |
 | `acquisition.py` | 描画と別のスレッドで取得し、件数（受信・変換・破棄）を数える | SPEC-TOOL-007、008 |
 | `parameters.py` | 設定値の一覧・変更の記録・結果を、接続先の返事（`#` で始まる行）から作る | SPEC-TOOL-015〜017 |
-| `commands.py` | 指令（run / stop / reset / load / params / set / quit）の文字列を作り、範囲の外の値を送る前に止める | SPEC-TOOL-009、010 |
+| `variables.py` | 変数の一覧と、選んだ変数の波形（`@` で始まる行）。CSV の保存 | SPEC-TOOL-018〜020 |
+| `commands.py` | 指令（run / stop / reset / load / params / set / vars / watch / quit）の文字列を作り、範囲の外の値を送る前に止める | SPEC-TOOL-009、010 |
 | `recording.py` | CSV の保存（`save_csv`）と、記録を時刻に合わせて再生する取得元 `FileSource` | SPEC-TOOL-011 |
 | `display.py` | 表示の判断（GUI に依存しない）: 表示範囲・状態の区間・一時停止・FAULT トリガ・全体表示。画面なしでテストできる | SPEC-TOOL-001、003〜005、011 |
 | `gui.py` | pyqtgraph（Qt）の画面。`display.py` が決めた内容を 50 ms ごとに描くだけ。操作パネル `ControlPanel`、記録の保存・読み込み | SPEC-TOOL-001〜005、009〜012 |
@@ -159,10 +173,10 @@ uv run ruff format .       # 整形（CI は --check で検査）
 <!-- usdm:test-levels:tool:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 64 | UT-ACQ 3、UT-BUF 5、UT-CLI 1、UT-DSP 11、UT-GUI 8、UT-PNL 5、UT-PRM 5、UT-REC 5、UT-SMP 7、UT-SND 3、UT-SRC 8、UT-TCMD 3 |
+| コンポーネントテスト | `UT-` | 70 | UT-ACQ 3、UT-BUF 5、UT-CLI 1、UT-DSP 11、UT-GUI 9、UT-PNL 6、UT-PRM 5、UT-REC 5、UT-SMP 7、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 4 |
 | コンポーネント統合テスト | `IT-` | 4 | IT-ACQ 2、IT-GUI 2 |
 | システムテスト | `ST-`・`VB-`・`RT-` | 3 | ST-CLI 3 |
-| システム統合テスト | `SIT-` | 6 | SIT-TOOL 6 |
+| システム統合テスト | `SIT-` | 7 | SIT-TOOL 7 |
 | 受け入れテスト | `AT-` | 1 | AT-TOOL 1 |
 | 静的な検査（テストレベルではない） | `SA-` | 0 | — |
 
