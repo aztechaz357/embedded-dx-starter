@@ -57,8 +57,19 @@ use inv_middleware::{calc_voltage, is_overcurrent, ControlVf, OcFilter};
 /// 制御パラメータ（`app_main` が middleware に直接依存せずに済むよう Application 層の公開 API として再エクスポート）
 pub use inv_middleware::ControlConfig;
 
+/// 動作中に変える設定値（`app_main` が middleware に直接依存せずに済むよう再エクスポート）
+pub use inv_middleware::param::{ParamError, ParamRange};
+pub use inv_middleware::VfParam;
+
 /// 過電流でトリップするのに要る連続の周期数（テストや上位から middleware に直接依存せずに参照できるよう再エクスポート）
 pub use inv_middleware::OC_TRIP_COUNT;
+
+/// 過電流でトリップするのに要る、判定の連続の数を変えてよい範囲
+///
+/// Trace: SPEC-PARAM-003
+pub fn oc_trip_count_range() -> ParamRange {
+    OcFilter::trip_count_range()
+}
 
 /// インバータ状態
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -271,6 +282,70 @@ impl<P: InverterPort> InverterApp<P> {
         self.current_a
     }
 
+    /// 目標周波数 \[Hz\]
+    ///
+    /// Trace: SPEC-PARAM-006
+    pub const fn target_hz(&self) -> f64 {
+        self.vf.target_hz()
+    }
+
+    /// 運転指令中か
+    ///
+    /// Trace: SPEC-PARAM-006
+    pub const fn run_cmd(&self) -> bool {
+        self.run_cmd
+    }
+
+    /// 過電流の判定が続いた回数
+    ///
+    /// Trace: SPEC-PARAM-006
+    pub const fn oc_count(&self) -> u32 {
+        self.oc_filter.count()
+    }
+
+    /// 制御パラメータの今の値
+    ///
+    /// Trace: SPEC-PARAM-001
+    pub const fn param(&self, id: VfParam) -> f64 {
+        self.vf.config().param(id)
+    }
+
+    /// 制御パラメータを変えてよい範囲と条件
+    ///
+    /// Trace: SPEC-PARAM-001, SPEC-PARAM-003
+    pub const fn param_range(&self, id: VfParam) -> ParamRange {
+        self.vf.param_range(id)
+    }
+
+    /// 制御パラメータを 1 つ変える（`Stop` のときだけの値は、`Run` と `Fault` の間は断る）
+    ///
+    /// # Errors
+    /// 受け付けないとき、理由を返す（何も変えない）。
+    ///
+    /// Trace: SPEC-PARAM-001, SPEC-PARAM-002, SPEC-PARAM-003
+    pub fn set_param(&mut self, id: VfParam, value: f64) -> Result<(), ParamError> {
+        let stopped = self.state == InverterState::Stop;
+        self.vf.set_param(id, value, stopped)
+    }
+
+    /// 過電流でトリップするのに要る、判定の連続の数
+    ///
+    /// Trace: SPEC-PARAM-001
+    pub const fn oc_trip_count(&self) -> u32 {
+        self.oc_filter.trip_count()
+    }
+
+    /// 過電流でトリップするのに要る、判定の連続の数を変える（`Stop` のときだけ）
+    ///
+    /// # Errors
+    /// 受け付けないとき、理由を返す（何も変えない）。
+    ///
+    /// Trace: SPEC-PARAM-001, SPEC-PARAM-003
+    pub fn set_oc_trip_count(&mut self, value: f64) -> Result<(), ParamError> {
+        let stopped = self.state == InverterState::Stop;
+        self.oc_filter.set_trip_count(value, stopped)
+    }
+
     /// 注入した入出力への参照
     pub const fn io(&self) -> &P {
         &self.io
@@ -284,7 +359,7 @@ impl<P: InverterPort> InverterApp<P> {
 
 #[cfg(test)]
 mod tests {
-    //! Application 層のコンポーネントテスト（UT-APP-01〜22）
+    //! Application 層のコンポーネントテスト（UT-APP-01〜27）
     //!
     //! - テスト構成: HAL の実装の代わりに [`FakeHal`] を注入し、HAL の呼び出し回数と最後の引数まで検証する
     //! - 共通の前提: 標準パラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s、開始時は `Stop`・電流 0 A、
@@ -953,5 +1028,101 @@ mod tests {
         tick(&mut a, 1);
         assert_eq!(a.state(), InverterState::Fault);
         assert_eq!(a.io().hal().shutdown_calls, 2);
+    }
+    /// UT-APP-25 下げた過電流しきい値と判定回数で Fault になる
+    ///
+    /// - **目的**: 変えた保護の値が、実際の判定に使われることを確認する。
+    /// - **技法**: 境界値分析（下げたしきい値 10 A に対する 10・11 A）
+    /// - **前提**: `Stop`、電流 0 A
+    /// - **手順**:
+    ///   1. `Stop` のまま、しきい値を 10 A、判定回数を 2 回にする
+    ///   2. 50 Hz で運転し、10 A を 5 周期流す
+    ///   3. 11 A を 1 周期流し、もう 1 周期流す
+    /// - **期待値**:
+    ///   - 手順 1: どちらも受け付け、読み出した値も同じ
+    ///   - 手順 2: `Run` のまま。目標は 50 Hz、運転指令あり
+    ///   - 手順 3: 1 周期目は `Run`、2 周期目で `Fault` になりゲートを遮断する
+    /// - **Verifies**: SPEC-PARAM-001, SPEC-PARAM-003, SPEC-PARAM-006
+    #[test]
+    fn trips_with_tightened_protection() {
+        let mut a = app();
+        assert_eq!(a.set_param(VfParam::OcThreshold, 10.0), Ok(()));
+        assert_eq!(a.set_oc_trip_count(2.0), Ok(()));
+        assert_close(a.param(VfParam::OcThreshold), 10.0);
+        assert_eq!(a.oc_trip_count(), 2);
+        a.start(50.0);
+        a.io_mut().hal_mut().current_a = 10.0;
+        tick(&mut a, 5);
+        assert_eq!(a.state(), InverterState::Run);
+        assert_close(a.target_hz(), 50.0);
+        assert!(a.run_cmd());
+        a.io_mut().hal_mut().current_a = 11.0;
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Run);
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Fault);
+        assert_eq!(a.io().hal().shutdown_calls, 1);
+    }
+
+    /// UT-APP-26 Run と Fault の間は保護の値を変えられず、状態も変わらない
+    ///
+    /// - **目的**: 設定値の操作で、運転中の保護の条件が変わったり、`Fault` が解除されたりしないことを確認する。
+    /// - **技法**: 状態遷移テスト（`Run`・`Fault` での無効な操作）
+    /// - **前提**: 50 Hz で運転中
+    /// - **手順**:
+    ///   1. しきい値 10 A と判定回数 2 回を指定する
+    ///   2. 20 A を N = 3 周期流して `Fault` にし、しきい値 10 A と、加減速 100 Hz/s を指定する
+    /// - **期待値**:
+    ///   - 手順 1: `NotStopped`。範囲には「`Stop` のときだけ」の印が付いている
+    ///   - 手順 2: しきい値は `NotStopped`、加減速は受け付ける。状態は `Fault` のまま、PWM は出ない
+    /// - **Verifies**: SPEC-PARAM-003
+    #[test]
+    fn protection_is_locked_while_running_and_faulted() {
+        let locked = Err(ParamError::NotStopped);
+        let mut a = app();
+        a.start(50.0);
+        tick(&mut a, 1);
+        assert!(a.param_range(VfParam::OcThreshold).stop_only);
+        assert!(oc_trip_count_range().stop_only);
+        assert_eq!(a.set_param(VfParam::OcThreshold, 10.0), locked);
+        assert_eq!(a.set_oc_trip_count(2.0), locked);
+
+        a.io_mut().hal_mut().current_a = 20.0;
+        tick(&mut a, N);
+        assert_eq!(a.state(), InverterState::Fault);
+        let pwm = a.io().hal().pwm_calls;
+        assert_eq!(a.set_param(VfParam::OcThreshold, 10.0), locked);
+        assert_eq!(a.set_param(VfParam::AccelRate, 100.0), Ok(()));
+        tick(&mut a, 3);
+        assert_eq!(a.state(), InverterState::Fault);
+        assert_eq!(a.io().hal().pwm_calls, pwm);
+    }
+
+    /// UT-APP-27 設定値を変え続けても、過電流のトリップは遅れない
+    ///
+    /// - **目的**: 判定が続いた回数が変更で 0 に戻らず、判定回数を途中で下げれば早く止まることを確認する。
+    /// - **技法**: 状態遷移テスト
+    /// - **前提**: `Stop`（`Stop` でも過電流の判定は行う）
+    /// - **手順**:
+    ///   1. 20 A を 2 周期流す間、周期ごとにしきい値 15 A と判定回数 3 回を指定し直す
+    ///   2. 判定回数を 1 回に下げ、もう 1 周期流す
+    /// - **期待値**:
+    ///   - 手順 1: `Stop` のまま、判定が続いた回数は 2
+    ///   - 手順 2: `Fault`
+    /// - **Verifies**: SPEC-PARAM-003, SPEC-PROT-011
+    #[test]
+    fn changing_parameters_does_not_delay_trip() {
+        let mut a = app();
+        a.io_mut().hal_mut().current_a = 20.0;
+        for _ in 0..2 {
+            tick(&mut a, 1);
+            assert_eq!(a.set_param(VfParam::OcThreshold, 15.0), Ok(()));
+            assert_eq!(a.set_oc_trip_count(3.0), Ok(()));
+        }
+        assert_eq!(a.state(), InverterState::Stop);
+        assert_eq!(a.oc_count(), 2);
+        assert_eq!(a.set_oc_trip_count(1.0), Ok(()));
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Fault);
     }
 }

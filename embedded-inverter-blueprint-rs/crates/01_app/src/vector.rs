@@ -39,10 +39,10 @@ use inv_middleware::vector::{
 };
 use inv_middleware::{is_overcurrent, OcFilter};
 
-use crate::{ControlConfig, InverterState};
+use crate::{ControlConfig, InverterState, ParamError, ParamRange, VfParam};
 
 /// 電流制御・速度制御のパラメータ（`app_main` が middleware に直接依存せずに済むよう再エクスポート）
-pub use inv_middleware::vector::VecConfig;
+pub use inv_middleware::vector::{VecConfig, VecParam};
 
 /// 速度の目標のランプ（C 言語版の `vf_ramp_step` と同じ手順の単精度版）
 #[derive(Debug, Clone, PartialEq)]
@@ -95,6 +95,8 @@ pub struct VectorApp<P: VecInverterPort> {
     io: P,
     /// 過電流しきい値（V/f 制御と共通。`v_per_hz` は使わない）
     cfg: ControlConfig,
+    /// 起動したときの値（過電流しきい値は、これより大きくできない）
+    base: ControlConfig,
     /// 速度の目標のランプ
     ramp: SpeedRamp,
     /// 過電流の連続 N 回判定器（V/f 制御と共通）
@@ -109,6 +111,10 @@ pub struct VectorApp<P: VecInverterPort> {
     speed_hz: f32,
     /// 直近に計測した dq 軸の電流 \[A\]
     current_dq: Dq,
+    /// 直近の dq 軸の電流の目標 \[A\]（`Run` 以外は 0）
+    ref_dq: Dq,
+    /// 直近の dq 軸の電圧指令 \[V\]（`Run` 以外は 0）
+    voltage_dq: Dq,
     /// 直近に計測した電流ベクトルの大きさ \[A\]
     current_a: f32,
     /// 直近に出力した電圧ベクトルの大きさ \[V\]
@@ -131,11 +137,14 @@ impl<P: VecInverterPort> VectorApp<P> {
             },
             oc_filter: OcFilter::new(),
             cfg,
+            base: cfg,
             vec: VectorController::new(vec_cfg),
             state: InverterState::Stop,
             run_cmd: false,
             speed_hz: 0.0,
             current_dq: Dq { d: 0.0, q: 0.0 },
+            ref_dq: Dq { d: 0.0, q: 0.0 },
+            voltage_dq: Dq { d: 0.0, q: 0.0 },
             current_a: 0.0,
             voltage_v: 0.0,
         }
@@ -244,6 +253,8 @@ impl<P: VecInverterPort> VectorApp<P> {
         let v_dq = self
             .vec
             .current_pi(&reference, &self.current_dq, TWO_PI * self.speed_hz, dt_s);
+        self.ref_dq = reference;
+        self.voltage_dq = v_dq;
         self.voltage_v = magnitude(&v_dq);
         self.io.output(&inv_clarke(&inv_park(&v_dq, sc)));
     }
@@ -253,6 +264,8 @@ impl<P: VecInverterPort> VectorApp<P> {
     /// Trace: SPEC-CMD-006, SPEC-PROT-003
     fn shutdown_output(&mut self) {
         self.voltage_v = 0.0;
+        self.ref_dq = Dq::default();
+        self.voltage_dq = Dq::default();
         self.io.shutdown();
     }
 
@@ -298,7 +311,103 @@ impl<P: VecInverterPort> VectorApp<P> {
         self.current_dq
     }
 
+    /// 直近の dq 軸の電流の目標 \[A\]（`Run` 以外は 0）
+    ///
+    /// Trace: SPEC-PARAM-009
+    pub const fn current_ref_dq(&self) -> Dq {
+        self.ref_dq
+    }
+
+    /// 直近の dq 軸の電圧指令 \[V\]（`Run` 以外は 0）
+    ///
+    /// Trace: SPEC-PARAM-009
+    pub const fn voltage_dq(&self) -> Dq {
+        self.voltage_dq
+    }
+
+    /// 目標周波数 \[Hz\]
+    ///
+    /// Trace: SPEC-PARAM-009
+    pub const fn target_hz(&self) -> f32 {
+        self.ramp.target_hz
+    }
+
+    /// 過電流の判定が続いた回数
+    ///
+    /// Trace: SPEC-PARAM-009
+    pub const fn oc_count(&self) -> u32 {
+        self.oc_filter.count()
+    }
+
+    /// ベクトル制御器（積分項・電圧の制限の計測と、ゲインの読み出しに使う）
+    ///
+    /// Trace: SPEC-PARAM-008, SPEC-PARAM-009
+    pub const fn controller(&self) -> &VectorController {
+        &self.vec
+    }
+
+    /// ゲインと上限の値を 1 つ変える（`Stop` のときだけの値は、`Run` と `Fault` の間は断る）
+    ///
+    /// # Errors
+    /// 受け付けないとき、理由を返す（何も変えない）。
+    ///
+    /// Trace: SPEC-PARAM-008
+    pub fn set_vec_param(&mut self, id: VecParam, value: f64) -> Result<(), ParamError> {
+        let stopped = self.state == InverterState::Stop;
+        self.vec.set_param(id, to_f32(value), stopped)
+    }
+
+    /// 速度の目標のランプと過電流しきい値の、今の値
+    ///
+    /// Trace: SPEC-PARAM-008
+    pub const fn param(&self, id: VfParam) -> f64 {
+        self.cfg.param(id)
+    }
+
+    /// 速度の目標のランプと過電流しきい値を変えてよい範囲と条件（V/f 制御と同じ）
+    ///
+    /// Trace: SPEC-PARAM-003, SPEC-PARAM-008
+    pub const fn param_range(&self, id: VfParam) -> ParamRange {
+        self.base.param_range(id)
+    }
+
+    /// 速度の目標のランプと過電流しきい値を 1 つ変える（使うのは `AccelRate` と `OcThreshold`）
+    ///
+    /// C 言語版と同じ判定になるように、値を単精度に丸めて使う。
+    ///
+    /// # Errors
+    /// 受け付けないとき、理由を返す（何も変えない）。
+    ///
+    /// Trace: SPEC-PARAM-003, SPEC-PARAM-008
+    pub fn set_param(&mut self, id: VfParam, value: f64) -> Result<(), ParamError> {
+        let stopped = self.state == InverterState::Stop;
+        let value = f64::from(to_f32(value));
+        self.cfg.set_param(&self.base, id, value, stopped)?;
+        self.ramp.accel_rate_hz_s = to_f32(self.cfg.accel_rate_hz_s);
+        Ok(())
+    }
+
+    /// 過電流でトリップするのに要る、判定の連続の数
+    ///
+    /// Trace: SPEC-PARAM-008
+    pub const fn oc_trip_count(&self) -> u32 {
+        self.oc_filter.trip_count()
+    }
+
+    /// 過電流でトリップするのに要る、判定の連続の数を変える（`Stop` のときだけ）
+    ///
+    /// # Errors
+    /// 受け付けないとき、理由を返す（何も変えない）。
+    ///
+    /// Trace: SPEC-PARAM-003, SPEC-PARAM-008
+    pub fn set_oc_trip_count(&mut self, value: f64) -> Result<(), ParamError> {
+        let stopped = self.state == InverterState::Stop;
+        self.oc_filter.set_trip_count(value, stopped)
+    }
+
     /// 運転指令中か
+    ///
+    /// Trace: SPEC-PARAM-009
     pub const fn run_cmd(&self) -> bool {
         self.run_cmd
     }
@@ -684,5 +793,109 @@ mod tests {
                 .sum::<f64>())
         .sqrt();
         assert!(amp <= 200.0 + 1e-3, "amp {amp}");
+    }
+    /// UT-AVEC-09 制御の内部の値を読める。Run でなければ、電流の目標と電圧指令は 0
+    ///
+    /// - **目的**: 波形に出す値が、実際に HAL へ出した電圧と合っていて、止まった後に古い値が残らないことを確認する。
+    /// - **技法**: 計算式との一致、状態遷移（`Stop` → `Run` → `Fault`、`Run` → `Stop`）
+    /// - **手順**:
+    ///   1. 初期化の直後に読む
+    ///   2. 10 Hz の運転指令を与え、1 周期進めて読む
+    ///   3. しきい値を超える電流（20 A）を 1 周期、続けて `Fault` になるまで与えて読む
+    ///   4. 作り直し、運転を始めてから、停止指令を与えて `Stop` になるまで進めて読む
+    /// - **期待値**:
+    ///   - 手順 1: 目標・運転指令・回数・電圧指令はすべて 0
+    ///   - 手順 2: 目標 10 Hz、運転指令あり、q 軸電流の目標 0.004 A、q 軸の電圧 = 出力電圧 = 0.024 V
+    ///   - 手順 3: 1 周期目の回数は 1。`Fault` では電流の目標と電圧指令が 0
+    ///   - 手順 4: 電流の目標と電圧指令は 0、運転指令なし
+    /// - **Verifies**: SPEC-PARAM-009
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn exposes_internal_values() {
+        let assert_no_output = |a: &VectorApp<VecInverterIo<FakeVecHal>>| {
+            assert_eq!(a.current_ref_dq(), Dq::default());
+            assert_eq!(a.voltage_dq(), Dq::default());
+        };
+        let mut a = new_app();
+        assert_no_output(&a);
+        assert!(!a.run_cmd());
+        assert_eq!(a.oc_count(), 0);
+        assert_eq!(a.target_hz(), 0.0);
+
+        a.start(10.0);
+        tick(&mut a, 1);
+        assert!(a.run_cmd());
+        assert_eq!(a.target_hz(), 10.0);
+        assert_near(a.current_ref_dq().q, 0.004, 1e-7);
+        assert_near(a.voltage_dq().q, 0.024, 1e-7);
+        assert_eq!(a.voltage_v(), a.voltage_dq().q);
+        assert!(a.controller().speed_integral_a() > 0.0);
+
+        set_dq_current(a.io_mut().hal_mut(), 0.0, 20.0, 0.0);
+        tick(&mut a, 1);
+        assert_eq!(a.oc_count(), 1);
+        tick(&mut a, N);
+        assert_eq!(a.state(), InverterState::Fault);
+        assert_no_output(&a);
+
+        let mut a = new_app();
+        a.start(10.0);
+        tick(&mut a, 10);
+        assert_eq!(a.state(), InverterState::Run);
+        a.stop();
+        tick(&mut a, 20);
+        assert_eq!(a.state(), InverterState::Stop);
+        assert_no_output(&a);
+        assert!(!a.run_cmd());
+    }
+
+    /// UT-AVEC-10 保護と上限の値は Stop のときだけ変えられ、変えた後の値で Fault になる
+    ///
+    /// - **目的**: `Run` と `Fault` の間は保護の値を変えられず、`Stop` で下げた値が実際の保護に使われることを確認する。
+    /// - **技法**: 状態遷移（`Stop`・`Run`・`Fault`）× 設定値の種類
+    /// - **手順**:
+    ///   1. `Stop` で過電流しきい値を 5 A、判定回数を 2 回、q 軸電流の上限を 4 A にする。16 A も指定する
+    ///   2. 運転を始め、保護と上限の値、ゲインと加減速レートを変えようとする
+    ///   3. 6 A を流して `Fault` にし、しきい値を 15 A に戻そうとする
+    /// - **期待値**:
+    ///   - 手順 1: 5 A・2 回・4 A は受け付け、16 A は範囲の外
+    ///   - 手順 2: 保護と上限の値は断り、ゲインと加減速レートは受け付ける
+    ///   - 手順 3: 2 回目の判定で `Fault` になり、しきい値の変更は断る
+    /// - **Verifies**: SPEC-PARAM-003, SPEC-PARAM-008
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn protection_params_only_while_stopped() {
+        let locked = Err(ParamError::NotStopped);
+        let mut a = new_app();
+        assert_eq!(a.set_param(VfParam::OcThreshold, 5.0), Ok(()));
+        assert_eq!(a.param_range(VfParam::OcThreshold).max, 15.0);
+        assert_eq!(
+            a.set_param(VfParam::OcThreshold, 16.0),
+            Err(ParamError::OutOfRange)
+        );
+        assert_eq!(a.set_oc_trip_count(2.0), Ok(()));
+        assert_eq!(a.oc_trip_count(), 2);
+        assert_eq!(a.set_vec_param(VecParam::IqMax, 4.0), Ok(()));
+
+        a.start(10.0);
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Run);
+        assert_eq!(a.set_param(VfParam::OcThreshold, 4.0), locked);
+        assert_eq!(a.set_oc_trip_count(1.0), locked);
+        assert_eq!(a.set_vec_param(VecParam::IqMax, 3.0), locked);
+        assert_eq!(a.set_vec_param(VecParam::CurrentKp, 8.0), Ok(()));
+        assert_eq!(a.controller().param(VecParam::CurrentKp), 8.0);
+        assert_eq!(a.set_param(VfParam::AccelRate, 100.0), Ok(()));
+        assert_eq!(a.param(VfParam::AccelRate), 100.0);
+        let before = a.freq_hz();
+        tick(&mut a, 1);
+        assert_near(a.freq_hz() - before, 0.01, 1e-6);
+
+        set_dq_current(a.io_mut().hal_mut(), 0.0, 6.0, 0.0);
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Run);
+        tick(&mut a, 1);
+        assert_eq!(a.state(), InverterState::Fault);
+        assert_eq!(a.set_param(VfParam::OcThreshold, 15.0), locked);
     }
 }

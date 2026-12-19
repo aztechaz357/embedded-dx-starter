@@ -7,9 +7,11 @@
 #![cfg_attr(not(test), no_std)]
 
 pub mod inverter_io;
+pub mod param;
 pub mod vector;
 
 use inv_library::abs_f64;
+use param::{to_count, ParamError, ParamRange};
 
 /// V/f 制御パラメータ
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -24,11 +26,86 @@ pub struct ControlConfig {
     pub oc_threshold_a: f64,
 }
 
+/// V/f 比を変えてよい範囲 \[V/Hz\]
+const V_PER_HZ_RANGE: ParamRange = ParamRange::any_time(0.5, 8.0);
+/// 加減速レートを変えてよい範囲 \[Hz/s\]
+const ACCEL_RATE_RANGE: ParamRange = ParamRange::any_time(1.0, 200.0);
+/// 出力電圧上限の最小 \[V\]（最大は、起動したときの値）
+const MIN_MAX_VOLTAGE_V: f64 = 10.0;
+/// 過電流しきい値の最小 \[A\]（最大は、起動したときの値）
+const MIN_OC_THRESHOLD_A: f64 = 1.0;
+
+/// 動作中に変えられる [`ControlConfig`] の値
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VfParam {
+    /// [`ControlConfig::v_per_hz`]
+    VPerHz,
+    /// [`ControlConfig::accel_rate_hz_s`]
+    AccelRate,
+    /// [`ControlConfig::max_voltage_v`]
+    MaxVoltage,
+    /// [`ControlConfig::oc_threshold_a`]
+    OcThreshold,
+}
+
+impl ControlConfig {
+    /// 今の値を返す
+    ///
+    /// Trace: SPEC-PARAM-001
+    pub const fn param(&self, id: VfParam) -> f64 {
+        match id {
+            VfParam::VPerHz => self.v_per_hz,
+            VfParam::AccelRate => self.accel_rate_hz_s,
+            VfParam::MaxVoltage => self.max_voltage_v,
+            VfParam::OcThreshold => self.oc_threshold_a,
+        }
+    }
+
+    /// 起動したときの値が `self` のとき、変えてよい範囲と条件を返す
+    ///
+    /// 出力電圧上限と過電流しきい値は `Stop` のときだけ変えられ、最大は起動したときの値とする（安全な側にだけ変えられる）。
+    ///
+    /// Trace: SPEC-PARAM-002, SPEC-PARAM-003
+    pub const fn param_range(&self, id: VfParam) -> ParamRange {
+        match id {
+            VfParam::VPerHz => V_PER_HZ_RANGE,
+            VfParam::AccelRate => ACCEL_RATE_RANGE,
+            VfParam::MaxVoltage => ParamRange::stop_only(MIN_MAX_VOLTAGE_V, self.max_voltage_v),
+            VfParam::OcThreshold => ParamRange::stop_only(MIN_OC_THRESHOLD_A, self.oc_threshold_a),
+        }
+    }
+
+    /// 値を 1 つ変える。`base` は起動したときの値
+    ///
+    /// # Errors
+    /// 受け付けないとき、理由を返す（何も変えない）。
+    ///
+    /// Trace: SPEC-PARAM-001, SPEC-PARAM-002, SPEC-PARAM-003
+    pub fn set_param(
+        &mut self,
+        base: &Self,
+        id: VfParam,
+        value: f64,
+        stopped: bool,
+    ) -> Result<(), ParamError> {
+        base.param_range(id).check(value, stopped)?;
+        match id {
+            VfParam::VPerHz => self.v_per_hz = value,
+            VfParam::AccelRate => self.accel_rate_hz_s = value,
+            VfParam::MaxVoltage => self.max_voltage_v = value,
+            VfParam::OcThreshold => self.oc_threshold_a = value,
+        }
+        Ok(())
+    }
+}
+
 /// V/f 制御器（加減速ランプの状態を持つ）
 #[derive(Debug, Clone, PartialEq)]
 pub struct ControlVf {
-    /// 制御パラメータ
+    /// 制御パラメータ（[`set_param`](Self::set_param) で変えられる）
     cfg: ControlConfig,
+    /// 起動したときの制御パラメータ（上限の値は、これより大きくできない）
+    base: ControlConfig,
     /// 現在の出力周波数 \[Hz\]
     freq_hz: f64,
     /// 目標周波数 \[Hz\]
@@ -42,6 +119,7 @@ impl ControlVf {
     pub const fn new(cfg: ControlConfig) -> Self {
         Self {
             cfg,
+            base: cfg,
             freq_hz: 0.0,
             target_hz: 0.0,
         }
@@ -50,6 +128,23 @@ impl ControlVf {
     /// 制御パラメータ
     pub const fn config(&self) -> &ControlConfig {
         &self.cfg
+    }
+
+    /// 制御パラメータを変えてよい範囲と条件
+    ///
+    /// Trace: SPEC-PARAM-002, SPEC-PARAM-003
+    pub const fn param_range(&self, id: VfParam) -> ParamRange {
+        self.base.param_range(id)
+    }
+
+    /// 制御パラメータを 1 つ変える（周波数と目標は変わらない）
+    ///
+    /// # Errors
+    /// 受け付けないとき、理由を返す（何も変えない）。
+    ///
+    /// Trace: SPEC-PARAM-001, SPEC-PARAM-002, SPEC-PARAM-003
+    pub fn set_param(&mut self, id: VfParam, value: f64, stopped: bool) -> Result<(), ParamError> {
+        self.cfg.set_param(&self.base, id, value, stopped)
     }
 
     /// 周波数・目標を 0 Hz に戻す（パラメータは保持）
@@ -128,16 +223,24 @@ pub fn is_overcurrent(cfg: &ControlConfig, current_a: f64) -> bool {
     !(abs_f64(current_a) <= cfg.oc_threshold_a)
 }
 
-/// 過電流でトリップするのに要る、過電流の判定が連続した制御周期の数（USDM のパラメータ `oc_trip_count`）
+/// 過電流でトリップするのに要る、過電流の判定が連続した制御周期の数の標準（USDM のパラメータ `oc_trip_count`）
 pub const OC_TRIP_COUNT: u32 = 3;
 
-/// 過電流の連続 N 回判定器（N = [`OC_TRIP_COUNT`]）
+/// 過電流の連続 N 回判定器（N の標準は [`OC_TRIP_COUNT`] で、[`set_trip_count`](Self::set_trip_count) で減らせる）
 ///
 /// 1 制御周期だけの計測ノイズで FAULT にしないよう、過電流の判定が N 周期続いたときだけトリップする。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OcFilter {
-    /// 過電流の判定が連続した制御周期の数（[`OC_TRIP_COUNT`] で飽和する）
+    /// 過電流の判定が連続した制御周期の数（`trip_count` で飽和する）
     count: u32,
+    /// トリップするのに要る連続の数
+    trip_count: u32,
+}
+
+impl Default for OcFilter {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl OcFilter {
@@ -145,7 +248,10 @@ impl OcFilter {
     ///
     /// Trace: SPEC-PROT-012
     pub const fn new() -> Self {
-        Self { count: 0 }
+        Self {
+            count: 0,
+            trip_count: OC_TRIP_COUNT,
+        }
     }
 
     /// 連続の数を 0 に戻す（初期化と FAULT への遷移で呼ぶ）
@@ -157,20 +263,51 @@ impl OcFilter {
 
     /// 1 制御周期分の過電流の判定（[`is_overcurrent`] の結果）を入れ、トリップするかを返す
     ///
-    /// 過電流なら連続の数を 1 増やし（[`OC_TRIP_COUNT`] で飽和）、過電流でなければ 0 に戻す。
-    /// 連続の数が [`OC_TRIP_COUNT`] に達したら `true` を返す。
+    /// 過電流なら連続の数を 1 増やし（[`trip_count`](Self::trip_count) で飽和）、過電流でなければ 0 に戻す。
+    /// 連続の数が [`trip_count`](Self::trip_count) に達したら `true` を返す。
     ///
     /// Trace: SPEC-PROT-011, SPEC-PROT-012
     pub fn update(&mut self, overcurrent: bool) -> bool {
         if !overcurrent {
             self.count = 0;
-        } else if self.count < OC_TRIP_COUNT {
+        } else if self.count < self.trip_count {
             self.count += 1;
         }
-        self.count >= OC_TRIP_COUNT
+        self.count >= self.trip_count
     }
 
-    /// 過電流の判定が連続した制御周期の数（0〜[`OC_TRIP_COUNT`]）
+    /// トリップするのに要る連続の数
+    ///
+    /// Trace: SPEC-PARAM-001
+    pub const fn trip_count(&self) -> u32 {
+        self.trip_count
+    }
+
+    /// トリップするのに要る連続の数を変えてよい範囲（1 以上、[`OC_TRIP_COUNT`] 以下の整数。`Stop` のときだけ）
+    ///
+    /// Trace: SPEC-PARAM-003
+    pub fn trip_count_range() -> ParamRange {
+        ParamRange {
+            integer: true,
+            ..ParamRange::stop_only(1.0, f64::from(OC_TRIP_COUNT))
+        }
+    }
+
+    /// トリップするのに要る連続の数を変える
+    ///
+    /// 判定が続いた数は 0 に戻さない。変更を繰り返しても、トリップを遅らせることはできない。
+    ///
+    /// # Errors
+    /// 受け付けないとき、理由を返す（何も変えない）。
+    ///
+    /// Trace: SPEC-PARAM-001, SPEC-PARAM-002, SPEC-PARAM-003
+    pub fn set_trip_count(&mut self, value: f64, stopped: bool) -> Result<(), ParamError> {
+        Self::trip_count_range().check(value, stopped)?;
+        self.trip_count = to_count(value);
+        Ok(())
+    }
+
+    /// 過電流の判定が連続した制御周期の数（0〜[`trip_count`](Self::trip_count)）
     ///
     /// Trace: SPEC-PROT-011
     pub const fn count(&self) -> u32 {
@@ -180,7 +317,7 @@ impl OcFilter {
 
 #[cfg(test)]
 mod tests {
-    //! Middleware 層のコンポーネントテスト（UT-MW-01〜19）
+    //! Middleware 層のコンポーネントテスト（UT-MW-01〜24）
     //!
     //! - 共通の前提: `cfg()` のパラメータ（4.0 V/Hz、200 V、50 Hz/s、15 A）、周期 `DT` = 0.01 s（1 周期のランプ幅 0.5 Hz）
     //! - 浮動小数の比較: `assert_close`（|実測 − 期待| < 1e-9）
@@ -569,5 +706,122 @@ mod tests {
         assert_eq!(filter.count(), 0);
         assert!(!filter.update(true));
         assert_eq!(filter.count(), 1);
+    }
+    // ---- 動作中の設定値の変更 ----
+
+    /// UT-MW-21 設定値は範囲の端まで変えられ、その外と NaN は断る
+    ///
+    /// - **目的**: 誤った値を受け付けず、断ったときは前の値を保つことを確認する。
+    /// - **技法**: 境界値分析（範囲の両端とその外）と同値分割（NaN・無限大）
+    /// - **前提**: 標準パラメータ（4 V/Hz、200 V、50 Hz/s、15 A、3 回）、`Stop`
+    /// - **手順**:
+    ///   1. 5 つの設定値それぞれに、範囲の最小と最大を指定する
+    ///   2. 最小より小さい値、最大より大きい値、NaN、無限大を指定する
+    /// - **期待値**:
+    ///   - 手順 1: すべて受け付け、読み出した値が指定した値と同じ
+    ///   - 手順 2: すべて `OutOfRange` で、値は手順 1 の最後（最大）のまま
+    /// - **Verifies**: SPEC-PARAM-001, SPEC-PARAM-002
+    #[test]
+    fn params_accept_range_ends_and_reject_outside() {
+        let mut vf = ControlVf::new(cfg());
+        for (id, min, max, below, above) in [
+            (VfParam::VPerHz, 0.5, 8.0, 0.49, 8.01),
+            (VfParam::AccelRate, 1.0, 200.0, 0.99, 200.1),
+            (VfParam::MaxVoltage, 10.0, 200.0, 9.9, 200.1),
+            (VfParam::OcThreshold, 1.0, 15.0, 0.9, 15.01),
+        ] {
+            for ok in [min, max] {
+                assert_eq!(vf.set_param(id, ok, true), Ok(()), "{id:?}");
+                assert_close(vf.config().param(id), ok);
+            }
+            for bad in [below, above, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                assert_eq!(
+                    vf.set_param(id, bad, true),
+                    Err(ParamError::OutOfRange),
+                    "{id:?} {bad}"
+                );
+                assert_close(vf.config().param(id), max);
+            }
+        }
+        let mut filter = OcFilter::new();
+        for (ok, count) in [(1.0, 1), (3.0, 3)] {
+            assert_eq!(filter.set_trip_count(ok, true), Ok(()));
+            assert_eq!(filter.trip_count(), count);
+        }
+        for bad in [0.0, 4.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(
+                filter.set_trip_count(bad, true),
+                Err(ParamError::OutOfRange)
+            );
+            assert_eq!(filter.trip_count(), 3);
+        }
+    }
+
+    /// UT-MW-22 保護と上限の値は `Stop` のときだけ変えられる
+    ///
+    /// - **目的**: 運転中に保護の条件が変わらないことを確認する。
+    /// - **技法**: デシジョンテーブル（設定値の種類 × `Stop` かどうか）
+    /// - **手順**:
+    ///   1. `Stop` でないとして、電圧上限 100 V・しきい値 10 A・判定回数 2 回を指定する
+    ///   2. `Stop` でないとして、V/f 比 5 と加減速 100 Hz/s を指定する
+    /// - **期待値**:
+    ///   - 手順 1: すべて `NotStopped` で、値は変わらない
+    ///   - 手順 2: どちらも受け付ける
+    /// - **Verifies**: SPEC-PARAM-003
+    #[test]
+    fn protection_values_need_stop() {
+        let mut vf = ControlVf::new(cfg());
+        let mut filter = OcFilter::new();
+        let locked = Err(ParamError::NotStopped);
+        assert_eq!(vf.set_param(VfParam::MaxVoltage, 100.0, false), locked);
+        assert_eq!(vf.set_param(VfParam::OcThreshold, 10.0, false), locked);
+        assert_eq!(filter.set_trip_count(2.0, false), locked);
+        assert_eq!(vf.config(), &cfg());
+        assert_eq!(filter, OcFilter::new());
+        assert_eq!(vf.set_param(VfParam::VPerHz, 5.0, false), Ok(()));
+        assert_eq!(vf.set_param(VfParam::AccelRate, 100.0, false), Ok(()));
+    }
+
+    /// UT-MW-23 保護の値は、下げた後でも起動したときの値までしか戻せない
+    ///
+    /// - **目的**: 変更を繰り返しても、保護が起動したときより弱くならないことを確認する。
+    /// - **技法**: 境界値分析
+    /// - **手順**:
+    ///   1. しきい値を 5 A に下げ、15 A に戻し、15.5 A を指定する
+    /// - **期待値**:
+    ///   - 15.5 A だけ `OutOfRange` で、15 A のまま。範囲の最大は、いつも 15 A
+    /// - **Verifies**: SPEC-PARAM-003
+    #[test]
+    fn protection_never_exceeds_initial_value() {
+        let mut vf = ControlVf::new(cfg());
+        assert_eq!(vf.set_param(VfParam::OcThreshold, 5.0, true), Ok(()));
+        assert_close(vf.param_range(VfParam::OcThreshold).max, 15.0);
+        assert_eq!(vf.set_param(VfParam::OcThreshold, 15.0, true), Ok(()));
+        assert_eq!(
+            vf.set_param(VfParam::OcThreshold, 15.5, true),
+            Err(ParamError::OutOfRange)
+        );
+        assert_close(vf.config().oc_threshold_a, 15.0);
+    }
+
+    /// UT-MW-24 整数でない判定回数は断る
+    ///
+    /// - **目的**: 2.5 回のような意味のない値を、切り捨てて受け付けないことを確認する。
+    /// - **技法**: 同値分割（整数・整数でない値）
+    /// - **手順**:
+    ///   1. 判定回数に 2.5 と 2 を指定し、過電流を 2 回入れる
+    /// - **期待値**:
+    ///   - 2.5 は `NotInteger`、2 は受け付ける。2 回目でトリップする
+    /// - **Verifies**: SPEC-PARAM-002
+    #[test]
+    fn trip_count_must_be_integer() {
+        let mut filter = OcFilter::new();
+        assert_eq!(
+            filter.set_trip_count(2.5, true),
+            Err(ParamError::NotInteger)
+        );
+        assert_eq!(filter.set_trip_count(2.0, true), Ok(()));
+        assert!(!filter.update(true));
+        assert!(filter.update(true));
     }
 }

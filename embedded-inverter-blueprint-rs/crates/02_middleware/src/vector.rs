@@ -10,6 +10,8 @@ use inv_library::{
     abs, sin, sqrt, wrap_pi, ANGLE_LIMIT_RAD, HALF_PI, INV_SQRT3, SQRT3_HALF, TWO_PI,
 };
 
+use crate::param::{ParamError, ParamRange};
+
 /// 三相の量（U・V・W 相）
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Abc {
@@ -147,11 +149,44 @@ pub struct VecConfig {
     pub pole_pairs: f32,
 }
 
+/// 動作中に変えられるベクトル制御のパラメータ
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VecParam {
+    /// [`VecConfig::current_kp`]
+    CurrentKp,
+    /// [`VecConfig::current_ki`]
+    CurrentKi,
+    /// [`VecConfig::speed_kp`]
+    SpeedKp,
+    /// [`VecConfig::speed_ki`]
+    SpeedKi,
+    /// [`VecConfig::iq_max_a`]
+    IqMax,
+    /// [`VecConfig::max_voltage_v`]
+    MaxVoltage,
+}
+
+impl VecConfig {
+    /// 変える値の置き場所
+    fn slot(&mut self, id: VecParam) -> &mut f32 {
+        match id {
+            VecParam::CurrentKp => &mut self.current_kp,
+            VecParam::CurrentKi => &mut self.current_ki,
+            VecParam::SpeedKp => &mut self.speed_kp,
+            VecParam::SpeedKi => &mut self.speed_ki,
+            VecParam::IqMax => &mut self.iq_max_a,
+            VecParam::MaxVoltage => &mut self.max_voltage_v,
+        }
+    }
+}
+
 /// ベクトル制御器（電流制御・速度制御の積分項と、速度を求めるための前の角度を持つ）
 #[derive(Debug, Clone, PartialEq)]
 pub struct VectorController {
-    /// パラメータ
+    /// パラメータ（[`set_param`](Self::set_param) で変えられる）
     cfg: VecConfig,
+    /// 起動したときのパラメータ（上限の値は、これより大きくできない）
+    base: VecConfig,
     /// d 軸の電流制御の積分項 \[V\]
     id_integral_v: f32,
     /// q 軸の電流制御の積分項 \[V\]
@@ -173,6 +208,7 @@ impl VectorController {
     pub const fn new(cfg: VecConfig) -> Self {
         Self {
             cfg,
+            base: cfg,
             id_integral_v: 0.0,
             iq_integral_v: 0.0,
             speed_integral_a: 0.0,
@@ -191,7 +227,65 @@ impl VectorController {
     ///
     /// Trace: SPEC-VEC-005
     pub fn reset(&mut self) {
-        *self = Self::new(self.cfg);
+        *self = Self {
+            base: self.base,
+            ..Self::new(self.cfg)
+        };
+    }
+
+    /// パラメータの今の値
+    ///
+    /// Trace: SPEC-PARAM-008
+    pub fn param(&self, id: VecParam) -> f32 {
+        let mut cfg = self.cfg;
+        *cfg.slot(id)
+    }
+
+    /// パラメータを変えてよい範囲と条件
+    ///
+    /// ゲインはいつでも変えられる。q 軸電流の目標の上限と電圧の上限は `Stop` のときだけ変えられ、最大は起動したときの値とする。
+    ///
+    /// Trace: SPEC-PARAM-008
+    pub fn param_range(&self, id: VecParam) -> ParamRange {
+        match id {
+            VecParam::CurrentKp => ParamRange::any_time(0.5, 20.0),
+            VecParam::CurrentKi => ParamRange::any_time(0.0, 3000.0),
+            VecParam::SpeedKp => ParamRange::any_time(0.0, 5.0),
+            VecParam::SpeedKi => ParamRange::any_time(0.0, 50.0),
+            VecParam::IqMax => ParamRange::stop_only(0.5, f64::from(self.base.iq_max_a)),
+            VecParam::MaxVoltage => ParamRange::stop_only(10.0, f64::from(self.base.max_voltage_v)),
+        }
+    }
+
+    /// パラメータを 1 つ変える
+    ///
+    /// 積分項は電圧・電流の単位で持っているので、積分ゲインを変えても、変えた瞬間の出力は変わらない。
+    ///
+    /// # Errors
+    /// 受け付けないとき、理由を返す（何も変えない）。
+    ///
+    /// Trace: SPEC-PARAM-008
+    pub fn set_param(&mut self, id: VecParam, value: f32, stopped: bool) -> Result<(), ParamError> {
+        self.param_range(id).check(f64::from(value), stopped)?;
+        *self.cfg.slot(id) = value;
+        Ok(())
+    }
+
+    /// 電流制御の積分項 \[V\]（d 軸・q 軸）
+    ///
+    /// Trace: SPEC-PARAM-009
+    pub const fn current_integral_v(&self) -> Dq {
+        Dq {
+            d: self.id_integral_v,
+            q: self.iq_integral_v,
+        }
+    }
+
+    /// 速度制御の積分項 \[A\]
+    ///
+    /// Trace: SPEC-PARAM-009
+    pub const fn speed_integral_a(&self) -> f32 {
+        self.speed_integral_a
     }
 
     /// 直近に求めた回転速度（電気角の周波数）\[Hz\]
@@ -830,5 +924,74 @@ mod tests {
         assert_eq!(vec.speed_pi(100.0, 0.0, VEC_DT), 10.0);
         assert_eq!(vec.speed_pi(-100.0, 0.0, VEC_DT), -10.0);
         assert_near(vec.speed_integral_a, 0.0025, 1e-8);
+    }
+    /// UT-VEC-17 ゲインはいつでも、上限の値は `Stop` のときだけ、始めの値より小さい側にだけ変えられる
+    ///
+    /// - **目的**: 調整の途中の操作で、電流と電圧の上限が要求仕様の値を超えないことを確認する。
+    /// - **技法**: 境界値分析（範囲の端とそのすぐ外）、デシジョンテーブル（設定値 × `Stop` か）、異常系（NaN）
+    /// - **手順**:
+    ///   1. 6 つの設定値ごとに、`Stop` で、最小・最大・最小のすぐ下・最大のすぐ上・NaN を指定する
+    ///   2. `Stop` でないときに、範囲の中の値を指定する
+    ///   3. 上限の値を下げてから `reset` を呼び、範囲を読む
+    /// - **期待値**:
+    ///   - 手順 1: 端の値は受け付け、読み出すと同じ値になる。外の値と NaN は断り、前の値のまま
+    ///   - 手順 2: 4 つのゲインは受け付け、q 軸電流の上限と電圧の上限は断る
+    ///   - 手順 3: 範囲の最大は、起動したときの値のまま
+    /// - **Verifies**: SPEC-PARAM-008
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn param_range_and_condition() {
+        let mut vec = VectorController::new(vec_cfg());
+        for (id, min, max, stop_only) in [
+            (VecParam::CurrentKp, 0.5, 20.0, false),
+            (VecParam::CurrentKi, 0.0, 3000.0, false),
+            (VecParam::SpeedKp, 0.0, 5.0, false),
+            (VecParam::SpeedKi, 0.0, 50.0, false),
+            (VecParam::IqMax, 0.5, 10.0, true),
+            (VecParam::MaxVoltage, 10.0, 200.0, true),
+        ] {
+            for ok in [min, max] {
+                assert_eq!(vec.set_param(id, ok, true), Ok(()), "{id:?}");
+                assert_eq!(vec.param(id), ok, "{id:?}");
+            }
+            for bad in [min - 0.01, max + 0.01, f32::NAN] {
+                let refused = Err(ParamError::OutOfRange);
+                assert_eq!(vec.set_param(id, bad, true), refused, "{id:?}");
+            }
+            assert_eq!(vec.param(id), max, "{id:?}");
+            let running = vec.set_param(id, min, false);
+            assert_eq!(running == Err(ParamError::NotStopped), stop_only, "{id:?}");
+            assert_eq!(running.is_ok(), !stop_only, "{id:?}");
+        }
+        assert_eq!(vec.set_param(VecParam::IqMax, 2.0, true), Ok(()));
+        vec.reset();
+        assert_eq!(vec.param(VecParam::IqMax), 2.0);
+        assert_eq!(vec.param_range(VecParam::IqMax).max, 10.0);
+    }
+
+    /// UT-VEC-18 積分ゲインを変えた瞬間に、出力が飛ばない
+    ///
+    /// - **目的**: 運転中にゲインを変えても、積分項がたまった分だけ電圧が急に変わることがないと確認する。
+    /// - **技法**: 状態の変化の前後の比較
+    /// - **手順**:
+    ///   1. 電流の誤差 1 A で 100 周期進め、積分項をためる
+    ///   2. 誤差 0 A で計算し、`current_ki` を 600 から 3000 に変えて、もう一度計算する
+    /// - **期待値**:
+    ///   - 2 つの q 軸の電圧は同じ（どちらも、たまった積分項だけ）
+    /// - **Verifies**: SPEC-PARAM-008
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn changing_integral_gain_does_not_jump() {
+        let mut vec = VectorController::new(vec_cfg());
+        let reference = Dq { d: 0.0, q: 1.0 };
+        for _ in 0..100 {
+            vec.current_pi(&reference, &Dq::default(), 0.0, VEC_DT);
+        }
+        let before = vec.current_pi(&reference, &reference, 0.0, VEC_DT);
+        assert_eq!(vec.set_param(VecParam::CurrentKi, 3000.0, false), Ok(()));
+        let after = vec.current_pi(&reference, &reference, 0.0, VEC_DT);
+        assert!(before.q > 1.0);
+        assert_eq!(after.q, before.q);
+        assert_eq!(vec.current_integral_v().q, before.q);
     }
 }
