@@ -1,4 +1,4 @@
-"""システム統合テスト（SIT-TOOL-01〜05）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
+"""システム統合テスト（SIT-TOOL-01〜06）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
 
 テスト対象はツールと相手の間のインタフェース（標準入出力・CSV ファイル・UART）で、相手は本物を動かす。
 
@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from conftest import REPO_ROOT, missing_peer
+from conftest import REPO_ROOT, built_sim_inv, missing_peer
 from test_recording import replay
 
 from waveform_viewer import commands
@@ -104,6 +104,50 @@ def test_controls_built_sim_inv(sim_inv):
         acq.join(3.0)
         assert not acq.running
         assert acq.error is None
+    finally:
+        acq.stop()
+
+
+# SIT-TOOL-06 ビルド済みの sim_inv の設定値を、運転中に変える
+#
+# - **目的**: ツールが読む返事の形式と、C 版の sim_inv が実際に出す返事が合っていることを確認する。
+# - **技法**: システム統合テスト（実物の sim_inv の標準入出力、標準シナリオなし）
+# - **前提**: C 版だけ（Rust 版はまだ対応していない）
+# - **手順**:
+#   1. 取得を始めて params を送り、一覧が届くまで待つ
+#   2. run 50 で RUN になるまで待ち、V/f 比を 3 に、過電流しきい値を 10 に変える指令を送る
+#   3. 周波数が 50 Hz になるまで待つ
+# - **期待値**:
+#   - 手順 1: 7 つの設定値が届き、範囲は最小 ≦ 今の値 ≦ 最大
+#   - 手順 2: V/f 比は成功、過電流しきい値は STOP のときだけという理由で断られる
+#   - 手順 3: 電圧は 150 V（3 V/Hz × 50 Hz）。捨てた行はない
+# - **Verifies**: SPEC-TOOL-015 SPEC-TOOL-016 SPEC-TOOL-017
+def test_changes_parameters_of_built_sim_inv():
+    path = built_sim_inv("c")
+    if path is None:
+        missing_peer("c", "sim_inv がビルドされていない（C 版の just build）")
+    acq = Acquisition(
+        ProcessSource([str(path), "--realtime", "--manual", "--duration", "0"]), SampleBuffer()
+    )
+    store = acq.parameters
+    acq.start()
+    try:
+        acq.request_parameters()
+        wait_until(acq, "一覧の受信", lambda _: bool(store.parameters))
+        assert len(store.parameters) == 7
+        assert all(p.minimum <= p.value <= p.maximum for p in store.parameters)
+        acq.send(commands.run(50))
+        wait_state(acq, "RUN")
+        acq.send(commands.set_param("v_per_hz", 3.0))
+        acq.send(commands.set_param("oc_threshold_a", 10.0))
+        wait_until(acq, "しきい値の返事", lambda _: store.result("oc_threshold_a") is not None)
+        ok, refused = store.result("v_per_hz"), store.result("oc_threshold_a")
+        assert ok is not None and ok.ok
+        assert refused is not None and not refused.ok and "STOP のときだけ" in refused.text
+        assert [c.after for c in store.changes] == [3.0]
+        wait_until(acq, "50 Hz", lambda s: s.freq_hz == 50.0)
+        assert acq.buffer.snapshot(1)[0].voltage_v == pytest.approx(150.0)
+        assert acq.stats().rejected == 0
     finally:
         acq.stop()
 

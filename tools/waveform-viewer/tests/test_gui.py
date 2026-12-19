@@ -1,4 +1,4 @@
-"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07・08、操作パネル UT-PNL-01〜03）. 画面を出さない Qt（offscreen）で動かす."""
+"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07〜09、操作パネルと設定値の表 UT-PNL-01〜05）. 画面を出さない Qt（offscreen）で動かす."""
 
 from __future__ import annotations
 
@@ -290,3 +290,106 @@ def test_saves_plots_as_png(app, tmp_path):
     )
     assert not win.save_png(tmp_path / "no-such-dir" / "x.png")
     assert win.record_message.text().startswith("保存できません")
+
+
+def window_with_parameters(state: str = "STOP", simulation: bool = True):
+    """設定値の一覧を受け取った画面と、送った行を記録する取得元を作る."""
+    src = RecordingSource(simulation)
+    buf = SampleBuffer()
+    fill(buf, [Sample(0.0, state, 0, 0, 0)])
+    acq = Acquisition(src, buf)
+    for line in (
+        "# param accel_rate_hz_s 50 1 200 Hz/s any",
+        "# param oc_threshold_a 15 1 15 A stop",
+        "# end params",
+    ):
+        acq.parameters.feed(line)
+    return WaveformWindow(DisplayController(buf), acq), src
+
+
+# UT-PNL-04 設定値の表で値を変える
+#
+# - **目的**: 表の入力欄から設定値を送り、送る前に誤りを止め、結果が表に出ることを確認する。
+# - **技法**: 操作のテスト（送った行を記録する取得元）
+# - **手順**:
+#   1. 2 つの設定値の一覧を受け取った画面を refresh する
+#   2. 加減速レートに 100 を入れて「変更」を押し、成功の返事を受け取って refresh する
+#   3. 999 を入れて「変更」を押す
+#   4. 「標準」を押す
+# - **期待値**:
+#   - 手順 1: 表に 2 行が出て、今の値は "50 Hz/s"
+#   - 手順 2: "set accel_rate_hz_s 100.0" と "params" を送り、今の値は "100 Hz/s"、結果は "100 に変えました"
+#   - 手順 3: 何も送らず、結果に範囲が出る
+#   - 手順 4: "set accel_rate_hz_s 50.0" を送る
+# - **Verifies**: SPEC-TOOL-015 SPEC-TOOL-017
+def test_parameter_table_sends_and_shows_result(app):
+    win, src = window_with_parameters()
+    win.refresh()
+    panel = win.parameter_panel
+    assert not panel.isHidden() and list(panel.rows) == ["accel_rate_hz_s", "oc_threshold_a"]
+    row = panel.rows["accel_rate_hz_s"]
+    assert row.value.text() == "50 Hz/s"
+    row.edit.setText("100")
+    row.button.click()
+    assert src.sent == ["set accel_rate_hz_s 100.0", "params"]
+    win.acquisition.parameters.feed("# ok set accel_rate_hz_s 100 0.50")
+    win.refresh()
+    assert row.value.text() == "100 Hz/s" and row.result.text() == "100 に変えました"
+    src.sent.clear()
+    row.edit.setText("999")
+    row.button.click()
+    assert src.sent == []
+    assert "範囲は 1〜200 Hz/s です" in row.result.text()
+    row.restore.click()
+    assert src.sent[0] == "set accel_rate_hz_s 50.0"
+
+
+# UT-PNL-05 STOP でないときは保護の値を変えられず、対応しない相手では表を隠す
+#
+# - **目的**: 断られる操作を始めから選べないようにし、今までの接続先では画面が変わらないことを確認する。
+# - **技法**: デシジョンテーブル（状態 × 設定値の種類）、同値分割（一覧の有無）
+# - **手順**:
+#   1. 状態 STOP・RUN・FAULT で、2 つの設定値の「変更」が押せるかを調べる
+#   2. 一覧のない画面を作って refresh する
+# - **期待値**:
+#   - 手順 1: 加減速レートはいつでも押せる。過電流しきい値は STOP のときだけ押せる
+#   - 手順 2: 表は隠れている
+# - **Verifies**: SPEC-TOOL-015 SPEC-TOOL-017
+def test_parameter_table_follows_state_and_support(app):
+    for state, protection in (("STOP", True), ("RUN", False), ("FAULT", False)):
+        win, _ = window_with_parameters(state)
+        win.refresh()
+        rows = win.parameter_panel.rows
+        assert rows["accel_rate_hz_s"].button.isEnabled()
+        assert rows["oc_threshold_a"].button.isEnabled() is protection, state
+    win = make_window(running(10))
+    win.refresh()
+    assert win.parameter_panel.isHidden()
+
+
+# UT-GUI-09 設定値を変えた時刻に縦線を引き、しきい値の破線も合わせる
+#
+# - **目的**: どの時刻に何を変えたかを、波形と並べて読めることを確認する。
+# - **技法**: 画面のスモークテスト
+# - **手順**:
+#   1. 過電流しきい値を 10 A に、0.50 s に変えた返事を受け取り、2 回 refresh する
+#   2. 記録を読み込む
+# - **期待値**:
+#   - 手順 1: 縦線は 3 段に 1 本ずつ（2 回目で増えない）。破線は ±10 A
+#   - 手順 2: 縦線はなくなり、破線は ±15 A に戻り、表は隠れる
+# - **Verifies**: SPEC-TOOL-016
+def test_change_marks_and_threshold_line(app, tmp_path):
+    win, _ = window_with_parameters()
+    win.acquisition.parameters.feed("# ok set oc_threshold_a 10 0.50")
+    win.refresh()
+    win.refresh()
+    assert win.change_marks.count == 3
+    assert [line.value() for line in win.oc_lines] == [10, -10]
+    path = tmp_path / "r.csv"
+    path.write_text(f"{CSV_HEADER}\n0.00,STOP,0.00,0.00,0.000\n", encoding="utf-8")
+    win.open_recording(path, speed=0)
+    win.refresh()
+    win.acquisition.stop()
+    assert win.change_marks.count == 0
+    assert [line.value() for line in win.oc_lines] == [15, -15]
+    assert win.parameter_panel.isHidden()

@@ -46,7 +46,7 @@ flowchart TB
 | コンポーネントテスト | `UT-` | 129 | UT-APP 22、UT-AVEC 8、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MW 19、UT-OPT 10、UT-PBT 6、UT-PMSM 7、UT-SCMD 8、UT-STM 13、UT-TASK 7、UT-VEC 16 |
 | コンポーネント統合テスト | `IT-` | 16 | IT-CTRL 5、IT-HSIM 5、IT-SCMD 3、IT-STM 3 |
 | システムテスト | `ST-`・`VB-`・`RT-` | 32 | ST 11、ST-RT 6、VB 15 |
-| システム統合テスト | `SIT-` | 5 | SIT-TOOL 5 |
+| システム統合テスト | `SIT-` | 6 | SIT-TOOL 6 |
 | 受け入れテスト | `AT-` | 6 | AT 6 |
 | 静的な検査（テストレベルではない） | `SA-` | 7 | SA 5、SA-ARCH 2 |
 
@@ -623,6 +623,7 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 | SIT-TOOL-03 | `test_round_trips_built_sim_inv_output`<br>ビルド済みの sim_inv の出力を読み込み、そのまま保存し直す | 1. sim_inv を一括モードで実行し、標準出力を CSV ファイルにする<br>2. そのファイルを一括で再生し、バッファ全体を保存する | ・251 件すべてを変換し、捨てた行はない<br>・保存した CSV は sim_inv の出力と 1 バイトも変わらない | SPEC-TOOL-011 |
 | SIT-TOOL-04 | `test_observes_and_controls_firmware`<br>評価ボードの UART につなぎ、運転・過負荷・異常リセット・停止を観測して操作する | 前提: 仮想評価ボードが実時間で動いている<br>1. つないで、STOP の行が届くまで待つ<br>2. run 20 を送り、20 Hz の RUN になるまで待つ<br>3. モータの軸を固定し、run 50 を送って FAULT になるまで待つ<br>4. 軸の固定を外し、reset を送って STOP、run 10 を送って RUN になるまで待つ<br>5. stop を送り、STOP になるまで待つ | ・手順 1〜5: それぞれの状態の行が届く（計算機が遅いことがあるので 30 s まで待つ）<br>・届いた時刻は増え続け、間隔はすべて制御周期の 0.01 s（行が欠けていない） | SPEC-TOOL-006<br>SPEC-TOOL-009 |
 | SIT-TOOL-05 | `test_keeps_receiving_after_firmware_rejects_command`<br>評価ボードが指令を断っても、波形の受信を続ける | 1. STOP の行が届いたら load 5 を送り、捨てた行が増えるまで待つ<br>2. その後に届いた行を調べる | ・手順 1: 理由の行を、変換できない行として数える<br>・手順 2: 受信は続き、状態は STOP のまま | SPEC-TOOL-006<br>SPEC-TOOL-007 |
+| SIT-TOOL-06 | `test_changes_parameters_of_built_sim_inv`<br>ビルド済みの sim_inv の設定値を、運転中に変える | 前提: C 版だけ（Rust 版はまだ対応していない）<br>1. 取得を始めて params を送り、一覧が届くまで待つ<br>2. run 50 で RUN になるまで待ち、V/f 比を 3 に、過電流しきい値を 10 に変える指令を送る<br>3. 周波数が 50 Hz になるまで待つ | ・手順 1: 7 つの設定値が届き、範囲は最小 ≦ 今の値 ≦ 最大<br>・手順 2: V/f 比は成功、過電流しきい値は STOP のときだけという理由で断られる<br>・手順 3: 電圧は 150 V（3 V/Hz × 50 Hz）。捨てた行はない | SPEC-TOOL-015<br>SPEC-TOOL-016<br>SPEC-TOOL-017 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:tool:SIT:end -->

@@ -6,6 +6,8 @@
 | ``stop``     | 減速して停止                                           |
 | ``reset``    | FAULT をリセットして STOP へ                           |
 | ``load <Ω>`` | シミュレーションの負荷抵抗を変える（シミュレータのみ） |
+| ``params``   | 設定値の一覧を返させる（シミュレータのみ）             |
+| ``set <名前> <値>`` | 設定値を変える（シミュレータのみ）              |
 | ``quit``     | シミュレーションを終える                               |
 
 値の範囲は sim_inv と同じにし、範囲の外の値は送る前に :class:`CommandError` で止める。
@@ -91,6 +93,32 @@ def load(resistance_ohm: float) -> str:
             f"負荷抵抗は {MIN_LOAD_OHM:g}〜{MAX_LOAD_OHM:g} Ω です: {resistance_ohm}"
         )
     return f"load {_format(resistance_ohm)}"
+
+
+# @trace SPEC-TOOL-015
+def params() -> str:
+    """設定値の一覧を返させる指令を作る.
+
+    Returns:
+        指令の文字列（改行なし）
+
+    """
+    return "params"
+
+
+# @trace SPEC-TOOL-015
+def set_param(name: str, value: float) -> str:
+    """設定値を変える指令を作る（範囲は :meth:`waveform_viewer.parameters.Parameter.parse` で調べる）.
+
+    Args:
+        name: 設定値の名前
+        value: 新しい値
+
+    Returns:
+        指令の文字列（改行なし）
+
+    """
+    return f"set {name} {value!r}"
 
 
 def quit_() -> str:
