@@ -127,6 +127,24 @@ void cpu_fault_handler(void *excinf)
     inverter_app_on_cpu_fault();
 }
 
+/** @brief 1 ms ごとの処理（保護の判定。調整用では、その後に電流を 1 ms ごとの記録に残す） */
+static void work_1ms(void)
+{
+    inverter_app_on_protect();
+#ifdef INVERTER_CAPTURE
+    {
+        const SYSTIM first_us = 1000000U / INVERTER_RECORD_HZ; /* 10 ms ごとの記録の、最初の時刻 */
+        SYSTIM now = 0U;
+
+        /* 時刻は ASP3 から読むので、起動できなかった回があってもずれない。最初の記録の時刻を 0 とする */
+        (void)get_tim(&now);
+        if (now >= first_us) {
+            inverter_app_on_capture((uint32_t)((now - first_us) / 1000U)); /* us を ms にする */
+        }
+    }
+#endif
+}
+
 /** @brief 10 ms ごとの処理（記録を残し、表示のタスクを起こす） */
 static void work_10ms(void)
 {
@@ -141,9 +159,9 @@ static void work_10ms(void)
 void periodic_task(EXINF exinf)
 {
     static void (*const works[PERIODIC_COUNT])(void) = {
-        inverter_app_on_protect, /* 1 ms */
-        inverter_app_on_output,  /* 5 ms */
-        work_10ms,               /* 10 ms */
+        work_1ms,               /* 1 ms */
+        inverter_app_on_output, /* 5 ms */
+        work_10ms,              /* 10 ms */
     };
     PeriodStat *const stat = &g_stat[exinf];
 

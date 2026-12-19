@@ -104,7 +104,7 @@ requirements:
     reason: 電流の計測や PWM を含むファームウェアの動きを見ながら、設定値を変えるたびにビルドし直さずに調整するため
     description: >-
       設定値を変える指令は、調整用のファームウェア（C 版と Rust 版の nucleo_g474re_tune と、ASP3 を使う nucleo_g474re_asp3_tune）だけに入れ、仮想評価ボードで使う。
-      設計は C 版の設計書 debug-tool.md の 9 章にある。実機で使うかは、実機を用意してから決める。
+      設計は C 版の設計書 debug-tool.md の 9 章と 10 章にある。実機で使うかは、実機を用意してから決める。
     status: implemented
     since: 0.9.0
     specs:
@@ -125,9 +125,16 @@ requirements:
         targets: [c, rs]
         note: 4 個までとするのは、UART（115200 bps）で送れる量に収めるため。8 個では約 2 % 超える
       - id: SPEC-FW-015
-        text: 調整用でないファームウェア（実機に書き込むもの）は、設定値を変える指令と変数を選ぶ指令を断り、動作を変えない
+        text: 調整用でないファームウェア（実機に書き込むもの）は、設定値を変える指令・変数を選ぶ指令・1 ms ごとの記録の指令を断り、動作を変えない
         kind: constraint
         targets: [c, rs]
         verification:
           - {method: test, by: 仮想評価ボードのテスト VB-16（CI の stm32 ジョブと rust ジョブ）}
         note: 実機で、保護の値を動作中に変えられないようにするため
+      - id: SPEC-FW-016
+        text: >-
+          ASP3 を使う調整用のファームウェアは、UART の指令で 1 ms ごとの記録を始めると、FAULT になったときか、指令したときに、
+          その前 400 ms と後 100 ms の電流と、過電流の判定が続いた回数を、1 ms ごとに 1 行として送る。
+          記録は保護の判定の後に値を写すだけで、出力・FAULT になる時刻・CSV の行を変えない
+        targets: [c]
+        note: 1 ms ごとに電流を測るのは ASP3 を使う版だけである。ほかのファームウェアは、この指令を断る

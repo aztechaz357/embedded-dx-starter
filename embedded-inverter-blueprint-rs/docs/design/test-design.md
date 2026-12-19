@@ -45,7 +45,7 @@ flowchart TB
 |---|---|---|---|
 | コンポーネントテスト | `UT-` | 143 | UT-APP 25、UT-AVEC 10、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MW 23、UT-OPT 10、UT-PBT 6、UT-PMSM 8、UT-SCMD 9、UT-SDBG 1、UT-STM 13、UT-TASK 7、UT-VEC 18 |
 | コンポーネント統合テスト | `IT-` | 33 | IT-CTRL 5、IT-HSIM 6、IT-SCMD 3、IT-SDBG 5、IT-STM 3、IT-SWCH 5、IT-TUNE 6 |
-| システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 42 | ST 11、ST-RT 9、TN 6、VB 16 |
+| システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 45 | ST 11、ST-RT 9、TN 9、VB 16 |
 | システム統合テスト | `SIT-` | 9 | SIT-TOOL 9 |
 | 受け入れテスト | `AT-` | 6 | AT 6 |
 | 静的な検査（テストレベルではない） | `SA-` | 8 | SA 5、SA-ARCH 3 |
@@ -880,7 +880,7 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 | REQ-FW-04 | SPEC-FW-012 調整用のファームウェアは、UART の指令で、V/f 比・加減速レート・出力電圧上限・過電流しきい値・過電流の判定回数の 一覧を返し、1 つずつ変える。範囲・断る理由・返事の形式は、シミュレータ（SPEC-PARAM-001・002）と同じとする | `Console::tune`, `List::write_line`, `execute`, `set_param` | IT-TUNE-01, IT-TUNE-02, IT-TUNE-06 | ✅ |
 | REQ-FW-04 | SPEC-FW-013 調整用のファームウェアでも、過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、 起動したときの値より大きくできない（SPEC-PARAM-003 と同じ）。ハードウェアの遮断（SPEC-HW-015）の電流は変えられない | `execute`, `set_param` | IT-TUNE-02, IT-TUNE-03 | ✅ |
 | REQ-FW-04 | SPEC-FW-014 調整用のファームウェアは、名前で選んだ変数（出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数のうち 4 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として送る。4 個選んでも CSV の行は抜けない | `Console::tune`, `List::write_line`, `Values::of`, `Watch::write_row`, `execute`, `select` | IT-TUNE-01, IT-TUNE-04, IT-TUNE-05 | ✅ |
-| REQ-FW-04 | SPEC-FW-015 調整用でないファームウェア（実機に書き込むもの）は、設定値を変える指令と変数を選ぶ指令を断り、動作を変えない | — | SA-ARCH-03, テスト | ✅ |
+| REQ-FW-04 | SPEC-FW-015 調整用でないファームウェア（実機に書き込むもの）は、設定値を変える指令・変数を選ぶ指令・1 ms ごとの記録の指令を断り、動作を変えない | — | SA-ARCH-03, テスト | ✅ |
 
 全実装の対応と XDDP 形式のマトリクスは [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` とソースのタグから自動生成している。
 <!-- usdm:spec-trace:rs:end -->

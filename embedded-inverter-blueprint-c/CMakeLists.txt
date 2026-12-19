@@ -267,6 +267,10 @@ if(BUILD_TESTING)
     add_level_test(component test_hardware_sim_pmsm LIBS layer_hardware_sim)
     add_level_test(component test_app_state LIBS layer_app layer_hal)
     add_level_test(component test_app_vec LIBS layer_app layer_hal)
+    # 調整用のファームウェアの、1 ms ごとの記録（マイコンに依存しない部分）
+    add_level_test(component test_inverter_capture LIBS layer_app)
+    target_sources(test_inverter_capture PRIVATE firmware/inverter_capture.c)
+    target_include_directories(test_inverter_capture PRIVATE firmware)
     # 割り込みをスレッドで代用するテストを含む（just tsan でも使う）
     add_level_test(component test_control_task LIBS layer_app layer_hal)
     add_level_test(component test_sim_options LIBS sim_options)

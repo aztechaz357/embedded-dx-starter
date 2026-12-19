@@ -36,9 +36,11 @@ set(ASP3_FIRMWARE nucleo_g474re_asp3)
 option(ENABLE_TUNE "Accept tuning commands in the TOPPERS/ASP3 firmware" OFF)
 if(ENABLE_TUNE)
     set(ASP3_FIRMWARE nucleo_g474re_asp3_tune)
-    target_sources(asp PRIVATE ${PROJECT_SOURCE_DIR}/firmware/inverter_tune.c)
-    target_compile_definitions(asp PRIVATE INVERTER_TUNE)
-    set_source_files_properties(${PROJECT_SOURCE_DIR}/firmware/inverter_tune.c
+    # 1 ms ごとに電流を測るのは ASP3 を使う版だけなので、その記録（INVERTER_CAPTURE）もここだけに入れる
+    set(TUNE_SOURCES ${PROJECT_SOURCE_DIR}/firmware/inverter_tune.c ${PROJECT_SOURCE_DIR}/firmware/inverter_capture.c)
+    target_sources(asp PRIVATE ${TUNE_SOURCES})
+    target_compile_definitions(asp PRIVATE INVERTER_TUNE INVERTER_CAPTURE)
+    set_source_files_properties(${TUNE_SOURCES}
         TARGET_DIRECTORY asp PROPERTIES COMPILE_OPTIONS "${LAYER_WARNINGS}")
 endif()
 set_target_properties(asp PROPERTIES OUTPUT_NAME ${ASP3_FIRMWARE} SUFFIX .elf)
