@@ -5,10 +5,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from dataclasses import dataclass
 
+from waveform_viewer import commands
 from waveform_viewer.buffer import SampleBuffer
+from waveform_viewer.parameters import ParameterStore
 from waveform_viewer.samples import CSV_HEADER, parse_line
 from waveform_viewer.sources import Source
 
@@ -17,7 +20,7 @@ from waveform_viewer.sources import Source
 class AcquisitionStats:
     """取得の件数（画面の状態表示用）."""
 
-    received: int  #: 受信した行の数（ヘッダ行を除く）
+    received: int  #: 受信した行の数（ヘッダ行と設定値の返事を除く）
     accepted: int  #: サンプルに変換できた数
     rejected: int  #: 形式の違う行・途中で切れた行として捨てた数
     dropped: int  #: バッファが一杯で捨てた古いサンプルの数
@@ -37,6 +40,7 @@ class Acquisition:
         """
         self.source = source
         self.buffer = buffer
+        self.parameters = ParameterStore()  #: 接続先の設定値と、変更の結果
         self.error: BaseException | None = None  #: 取得中に起きた例外（なければ None）
         self._received = 0
         self._accepted = 0
@@ -76,6 +80,12 @@ class Acquisition:
         self.source.start()
         self._thread.start()
 
+    # @trace SPEC-TOOL-015
+    def request_parameters(self) -> None:
+        """設定値の一覧を頼む（対応していない接続先は返事をしない）. 送れないときは何もしない."""
+        with contextlib.suppress(ConnectionError):
+            self.send(commands.params())
+
     def stop(self, timeout: float = 2.0) -> None:
         """取得元を止め、スレッドが終わるのを待つ.
 
@@ -100,7 +110,7 @@ class Acquisition:
         """取得スレッドの本体: 行を変換してバッファに入れる. 例外は ``error`` に残して終わる."""
         try:
             for line in self.source.lines():
-                if line.strip() == CSV_HEADER:
+                if line.strip() == CSV_HEADER or self.parameters.feed(line):
                     continue
                 sample = parse_line(line)
                 with self._lock:

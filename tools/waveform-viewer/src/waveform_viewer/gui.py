@@ -1,10 +1,11 @@
-"""波形表示の画面（pyqtgraph + Qt）: 周波数・電圧・電流の 3 段グラフと状態の帯（SPEC-TOOL-001〜005）、操作パネル（SPEC-TOOL-009〜010）、記録と再生（SPEC-TOOL-011〜012）.
+"""波形表示の画面（pyqtgraph + Qt）: 周波数・電圧・電流の 3 段グラフと状態の帯（SPEC-TOOL-001〜005）、操作パネル（SPEC-TOOL-009〜010）、記録と再生（SPEC-TOOL-011〜012）、設定値の表（SPEC-TOOL-015〜017）.
 
 表示の判断はすべて :class:`waveform_viewer.display.DisplayController` が行い、この画面はその結果を描くだけにする。
 """
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pyqtgraph as pg
@@ -22,6 +23,7 @@ from waveform_viewer.display import (
     Mode,
     Segment,
 )
+from waveform_viewer.parameters import Change, Parameter
 from waveform_viewer.recording import DEFAULT_REPLAY_SPEED, FileSource, save_csv
 
 #: 状態の帯の色（RGBA）
@@ -36,10 +38,16 @@ PLOTS = (
     ("voltage_v", "出力電圧", "V", (255, 127, 14)),
     ("current_a", "出力電流", "A", (214, 39, 40)),
 )
-#: 過電流しきい値 [A]（SPEC-PROT-002。電流のグラフに破線で示す）
+#: 過電流しきい値 [A]（SPEC-PROT-002。電流のグラフに破線で示す。設定値の一覧が届けば、その値に合わせる）
 OC_THRESHOLD_A = 15.0
 #: 再生の速さの選択肢: (表示, 実時間の倍率。0 は一度に読み込む)
 REPLAY_SPEEDS = (("一括", 0.0), ("×1", 1.0), ("×2", 2.0), ("×5", 5.0), ("×10", 10.0))
+#: 設定値の一覧を頼み直す間隔 [s]（シナリオなど、画面の外で変わった値も表に出すため）
+PARAM_POLL_S = 1.0
+#: 設定値を変えた時刻の縦線の色
+CHANGE_COLOR = (30, 130, 200)
+#: 縦線に添える文字の色（波形と重なっても読めるように、黒い背景を付ける）
+CHANGE_TEXT_COLOR = (150, 210, 255)
 #: ファイルの選択画面で使う絞り込み
 CSV_FILTER = "CSV (*.csv);;すべてのファイル (*)"
 PNG_FILTER = "PNG (*.png)"
@@ -172,6 +180,219 @@ class ControlPanel(QtWidgets.QWidget):
         self.message.setText(f"送信: {line}")
 
 
+class ParameterRow:
+    """設定値の表の 1 行分の部品."""
+
+    def __init__(self, panel: ParameterPanel, row: int, param: Parameter) -> None:
+        """部品を作り、表の row 行目に置く.
+
+        Args:
+            panel: 置く先
+            row: 行の番号
+            param: 設定値
+
+        """
+        self.name = param.name
+        self.value = QtWidgets.QLabel()
+        self.edit = QtWidgets.QLineEdit(f"{param.value:g}")
+        self.edit.setMaximumWidth(80)
+        self.edit.returnPressed.connect(lambda: panel.apply(self.name))
+        self.button = QtWidgets.QPushButton("変更")
+        self.button.clicked.connect(lambda: panel.apply(self.name))
+        self.restore = QtWidgets.QPushButton("標準")
+        self.restore.setToolTip("つないだときの値に戻す")
+        self.restore.clicked.connect(lambda: panel.restore(self.name))
+        self.range = QtWidgets.QLabel()
+        self.result = QtWidgets.QLabel()
+        self.result.setWordWrap(True)
+        name = QtWidgets.QLabel(param.label)
+        name.setToolTip(param.name)
+        cells = (name, self.value, self.edit, self.button, self.restore)
+        for col, w in enumerate(cells):
+            panel.grid.addWidget(w, 2 * row, col)
+        panel.grid.addWidget(self.range, 2 * row + 1, 0, 1, 2)
+        panel.grid.addWidget(self.result, 2 * row + 1, 2, 1, 3)
+
+
+# @trace SPEC-TOOL-015 SPEC-TOOL-017
+class ParameterPanel(QtWidgets.QScrollArea):
+    """設定値の表: 今の値と範囲を出し、新しい値を接続先に送る. 対応していない接続先では隠れる."""
+
+    def __init__(self, acquisition: Acquisition | None) -> None:
+        """空の表を作る（行は、一覧が届いてから作る）.
+
+        Args:
+            acquisition: 指令を送る取得スレッド（None なら隠したままにする）
+
+        """
+        super().__init__()
+        self.acquisition = acquisition
+        self.rows: dict[str, ParameterRow] = {}
+        self._polled_at: float | None = None  # 一覧を最後に頼んだ時刻
+        self.setWidgetResizable(True)
+        self.setMinimumWidth(400)
+        body = QtWidgets.QWidget()
+        outer = QtWidgets.QVBoxLayout(body)
+        outer.addWidget(QtWidgets.QLabel("<b>設定値</b>（変えた値は保存されません）"))
+        self.grid = QtWidgets.QGridLayout()
+        outer.addLayout(self.grid)
+        outer.addStretch(1)
+        self.setWidget(body)
+        self.setVisible(False)
+
+    def set_acquisition(self, acquisition: Acquisition) -> None:
+        """接続先を替え、表を空に戻す.
+
+        Args:
+            acquisition: 新しい取得スレッド
+
+        """
+        self.acquisition = acquisition
+        self._polled_at = None
+        self._clear()
+
+    def _clear(self) -> None:
+        """行をすべて消す."""
+        while (item := self.grid.takeAt(0)) is not None:
+            item.widget().deleteLater()
+        self.rows = {}
+
+    def apply(self, name: str) -> None:
+        """入力欄の値を送る. 範囲の外なら、送らずに理由を出す.
+
+        Args:
+            name: 設定値の名前
+
+        """
+        self._send(name, self.rows[name].edit.text().strip())
+
+    def restore(self, name: str) -> None:
+        """つないだときの値に戻す.
+
+        Args:
+            name: 設定値の名前
+
+        """
+        assert self.acquisition is not None
+        value = self.acquisition.parameters.default(name)
+        if value is not None:
+            self.rows[name].edit.setText(f"{value:g}")
+            self._send(name, f"{value:g}")
+
+    def _send(self, name: str, text: str) -> None:
+        """値を調べて送り、断られたら理由を残す."""
+        assert self.acquisition is not None
+        store = self.acquisition.parameters
+        param = store.get(name)
+        if param is None:
+            return
+        try:
+            self.acquisition.send(commands.set_param(name, param.parse(text)))
+            self.acquisition.request_parameters()  # ほかの設定値の範囲も変わることがある
+        except (commands.CommandError, ConnectionError) as e:
+            store.reject(name, str(e))
+        self.update_rows(None)
+
+    def _poll(self, supported: bool) -> None:
+        """設定値の一覧を頼む. 返事のない接続先（対応していない sim_inv）には、つないだときの 1 回だけ頼む.
+
+        Args:
+            supported: 一覧を受け取ったことがあるか
+
+        """
+        assert self.acquisition is not None
+        now = time.monotonic()
+        if self._polled_at is None or (supported and now - self._polled_at >= PARAM_POLL_S):
+            self._polled_at = now
+            self.acquisition.request_parameters()
+
+    def update_rows(self, state: str | None) -> None:
+        """今の値・範囲・結果を出し直す（再描画のたびに呼ぶ）.
+
+        Args:
+            state: 最新の状態（STOP / RUN / FAULT）。None なら、入力できるかは変えない
+
+        """
+        if self.acquisition is None:
+            return
+        params = self.acquisition.parameters.parameters
+        can = self.acquisition.source.can_send
+        if can and self.acquisition.source.simulation and self.acquisition.running:
+            self._poll(bool(params))
+        if [p.name for p in params] != list(self.rows):
+            self._clear()
+            for i, p in enumerate(params):
+                self.rows[p.name] = ParameterRow(self, i, p)
+        self.setVisible(bool(params))
+        for p in params:
+            row = self.rows[p.name]
+            row.value.setText(f"{p.value:g} {p.unit}")
+            note = "・STOP のときだけ" if p.stop_only else ""
+            row.range.setText(f"<small>{p.minimum:g}〜{p.maximum:g}{note}</small>")
+            result = self.acquisition.parameters.result(p.name)
+            if result is not None:
+                row.result.setText(result.text)
+                row.result.setStyleSheet("" if result.ok else "color: #e53935")
+            if state is not None:
+                for w in (row.edit, row.button, row.restore):
+                    w.setEnabled(can and (state == "STOP" or not p.stop_only))
+
+
+# @trace SPEC-TOOL-016
+class ChangeMarks:
+    """設定値を変えた時刻に、すべてのグラフへ縦線を引く（1 段目に内容を書く）."""
+
+    def __init__(self, plots: list[pg.PlotItem]) -> None:
+        """線を引くグラフを決める.
+
+        Args:
+            plots: グラフ（上から順）
+
+        """
+        self._plots = plots
+        self._shown: tuple[Change, ...] = ()
+        self._lines: list[tuple[pg.PlotItem, pg.InfiniteLine]] = []
+
+    def show(self, changes: tuple[Change, ...]) -> None:
+        """変更の記録に合わせて、線を引き直す（変わっていなければ何もしない）.
+
+        Args:
+            changes: 反映された変更
+
+        """
+        if changes == self._shown:
+            return
+        for plot, line in self._lines:
+            plot.removeItem(line)
+        self._lines = []
+        self._shown = changes
+        pen = pg.mkPen(CHANGE_COLOR, width=1, style=QtCore.Qt.PenStyle.DashLine)
+        for i, change in enumerate(changes):
+            for plot in self._plots:
+                first = plot is self._plots[0]
+                # 続けて変えたときに文字が重ならないよう、高さを 3 段に分ける
+                opts = {
+                    "color": CHANGE_TEXT_COLOR,
+                    "fill": (0, 0, 0, 200),
+                    "position": 0.95 - 0.12 * (i % 3),
+                    "anchors": [(0, 0.5)] * 2,
+                }
+                line = pg.InfiniteLine(
+                    pos=change.time_s,
+                    angle=90,
+                    pen=pen,
+                    label=change.text if first else None,
+                    labelOpts=opts if first else None,
+                )
+                plot.addItem(line, ignoreBounds=True)
+                self._lines.append((plot, line))
+
+    @property
+    def count(self) -> int:
+        """引いている線の数（すべてのグラフの合計。テスト用）."""
+        return len(self._lines)
+
+
 # @trace SPEC-TOOL-001 SPEC-TOOL-002 SPEC-TOOL-003 SPEC-TOOL-004 SPEC-TOOL-005 SPEC-TOOL-011 SPEC-TOOL-012
 class WaveformWindow(QtWidgets.QMainWindow):
     """波形表示のメインウィンドウ."""
@@ -203,7 +424,12 @@ class WaveformWindow(QtWidgets.QMainWindow):
         self.control_panel = ControlPanel(acquisition)
         layout.addWidget(self.control_panel)
         self.graphics = pg.GraphicsLayoutWidget()
-        layout.addWidget(self.graphics, stretch=1)
+        self.parameter_panel = ParameterPanel(acquisition)
+        split = QtWidgets.QSplitter()
+        split.addWidget(self.graphics)
+        split.addWidget(self.parameter_panel)
+        split.setStretchFactor(0, 1)
+        layout.addWidget(split, stretch=1)
         self.status = QtWidgets.QLabel()
         layout.addWidget(self.status)
         self.setCentralWidget(central)
@@ -223,12 +449,12 @@ class WaveformWindow(QtWidgets.QMainWindow):
             self.plots.append(plot)
             self.bands.append(StateBands(plot))
         self.plots[-1].setLabel("bottom", "時刻", units="s")
-        for y in (OC_THRESHOLD_A, -OC_THRESHOLD_A):
-            self.plots[-1].addItem(
-                pg.InfiniteLine(
-                    pos=y, angle=0, pen=pg.mkPen((214, 39, 40), style=QtCore.Qt.PenStyle.DashLine)
-                )
-            )
+        dash = pg.mkPen((214, 39, 40), style=QtCore.Qt.PenStyle.DashLine)
+        self.oc_lines = [pg.InfiniteLine(pos=0, angle=0, pen=dash) for _ in range(2)]
+        for line in self.oc_lines:
+            self.plots[-1].addItem(line)
+        self._show_oc_threshold(OC_THRESHOLD_A)
+        self.change_marks = ChangeMarks(self.plots)
         self.trigger_lines: list[pg.InfiniteLine] = []  #: トリガ時刻の縦線（3 段それぞれ）
         for plot in self.plots:
             line = pg.InfiniteLine(angle=90, pen=pg.mkPen((230, 50, 50), width=2))
@@ -252,6 +478,23 @@ class WaveformWindow(QtWidgets.QMainWindow):
         """再生の速さを選ぶ（選択肢にない値は ×1）."""
         index = self.speed_combo.findData(float(value))
         self.speed_combo.setCurrentIndex(index if index >= 0 else self.speed_combo.findData(1.0))
+
+    def _show_oc_threshold(self, threshold_a: float) -> None:
+        """過電流しきい値の破線（正と負）の位置を合わせる."""
+        for line, sign in zip(self.oc_lines, (1, -1), strict=True):
+            line.setValue(sign * threshold_a)
+
+    # @trace SPEC-TOOL-015 SPEC-TOOL-016
+    def _show_parameters(self) -> None:
+        """設定値の表・変更の縦線・過電流しきい値の破線を、最新の一覧に合わせる."""
+        if self.acquisition is None:
+            return
+        latest = self.controller.buffer.snapshot(1)
+        self.parameter_panel.update_rows(latest[0].state if latest else "STOP")
+        store = self.acquisition.parameters
+        self.change_marks.show(store.changes)
+        threshold = store.get("oc_threshold_a")
+        self._show_oc_threshold(OC_THRESHOLD_A if threshold is None else threshold.value)
 
     def _update_title(self) -> None:
         """ウィンドウの題名に接続先を出す."""
@@ -385,6 +628,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
             return
         self.acquisition = acq
         self.control_panel.acquisition = acq
+        self.parameter_panel.set_acquisition(acq)
         self._update_title()
         self.record_message.setText(f"読込: {Path(path).name}")
         self.refresh()
@@ -449,6 +693,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
         self._apply_mode(frame.mode)
         self._show_status()
         self.control_panel.update_enabled()
+        self._show_parameters()
         return frame
 
     def _apply_mode(self, mode: Mode) -> None:
