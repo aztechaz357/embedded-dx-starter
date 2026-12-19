@@ -18,6 +18,8 @@ just test-integration      # 波形表示ツールと C 版のファームウェ
 just test-integration-tune # 波形表示ツールから、調整用のファームウェアの設定値を変えるテスト（1 件）
 just test-integration-rs   # 同じテストを Rust 版のファームウェアで行う
 just test-asp3 # リアルタイム OS（ASP3）を使う C 版の自動テスト。同じ 16 件とタスクの 10 件（先に C 版のフォルダで just asp3。結果は build-asp3/ と build-asp3-tasks/）
+just test-asp3-tune # ASP3 を使う、調整用のファームウェアの自動テスト（21 件。先に C 版のフォルダで just asp3-tune）
+just test-integration-asp3-tune # 波形表示ツールから、その設定値を変えるテスト（1 件）
 just run       # C 版を実時間で動かす（Rust 版は just run-rs）
 ```
 
@@ -32,7 +34,7 @@ uv run waveform-viewer --serial socket://localhost:3456
 
 ### 波形を見ながら設定値を変える
 
-`just run` の代わりに `just run-tune` で、調整用のファームウェア（C 版）を動かします。波形表示ツールを同じようにつなぐと、左に変数の一覧（4 個まで選べます）、右に設定値の表が出ます。
+`just run` の代わりに `just run-tune` で、調整用のファームウェア（C 版）を動かします（ASP3 を使う版は `just run-asp3-tune`）。波形表示ツールを同じようにつなぐと、左に変数の一覧（4 個まで選べます）、右に設定値の表が出ます。
 
 - 変えられる値: V/f 比・加減速レート・電圧の上限・過電流しきい値・過電流の判定回数
 - 過電流しきい値・判定回数・電圧の上限は、STOP のときだけ、起動したときの値より小さくできます

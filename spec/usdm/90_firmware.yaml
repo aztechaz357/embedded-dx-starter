@@ -103,7 +103,7 @@ requirements:
     text: 仮想評価ボードで、波形を見ながら設定値を調整できること
     reason: 電流の計測や PWM を含むファームウェアの動きを見ながら、設定値を変えるたびにビルドし直さずに調整するため
     description: >-
-      設定値を変える指令は、調整用のファームウェア（C 版の nucleo_g474re_tune）だけに入れ、仮想評価ボードで使う。
+      設定値を変える指令は、調整用のファームウェア（C 版の nucleo_g474re_tune と、ASP3 を使う nucleo_g474re_asp3_tune）だけに入れ、仮想評価ボードで使う。
       設計は C 版の設計書 debug-tool.md の 9 章にある。実機で使うかは、実機を用意してから決める。
     status: implemented
     since: 0.9.0

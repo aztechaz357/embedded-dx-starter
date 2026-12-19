@@ -31,8 +31,21 @@ target_include_directories(asp PRIVATE ${PROJECT_SOURCE_DIR}/firmware ${PROJECT_
 set_source_files_properties(app/periodic_tasks.c ${PROJECT_SOURCE_DIR}/firmware/inverter_app.c
     TARGET_DIRECTORY asp PROPERTIES COMPILE_OPTIONS "${LAYER_WARNINGS}")
 
-set_target_properties(asp PROPERTIES OUTPUT_NAME nucleo_g474re_asp3 SUFFIX .elf)
-# asp は asp3_core のフォルダで作られるので、POST_BUILD でなく別のターゲットで変換する
-add_custom_target(asp3_firmware
-    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:asp> ${CMAKE_BINARY_DIR}/bin/nucleo_g474re_asp3.bin
-    DEPENDS asp VERBATIM)
+set(ASP3_FIRMWARE nucleo_g474re_asp3)
+# 設定値を動作中に変える指令を足した調整用。仮想評価ボードだけで使う（just asp3-tune）
+option(ENABLE_TUNE "Accept tuning commands in the TOPPERS/ASP3 firmware" OFF)
+if(ENABLE_TUNE)
+    set(ASP3_FIRMWARE nucleo_g474re_asp3_tune)
+    target_sources(asp PRIVATE ${PROJECT_SOURCE_DIR}/firmware/inverter_tune.c)
+    target_compile_definitions(asp PRIVATE INVERTER_TUNE)
+    set_source_files_properties(${PROJECT_SOURCE_DIR}/firmware/inverter_tune.c
+        TARGET_DIRECTORY asp PROPERTIES COMPILE_OPTIONS "${LAYER_WARNINGS}")
+endif()
+set_target_properties(asp PROPERTIES OUTPUT_NAME ${ASP3_FIRMWARE} SUFFIX .elf)
+if(NOT ENABLE_TUNE)
+    # 書き込み用の .bin。調整用は実機に書き込まないので作らない
+    # asp は asp3_core のフォルダで作られるので、POST_BUILD でなく別のターゲットで変換する
+    add_custom_target(asp3_firmware
+        COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:asp> ${CMAKE_BINARY_DIR}/bin/nucleo_g474re_asp3.bin
+        DEPENDS asp VERBATIM)
+endif()

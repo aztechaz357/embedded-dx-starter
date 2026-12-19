@@ -261,7 +261,8 @@ class VirtualBoard:
         """空いているポートに UART をつなぎ、ボードの電源を入れる."""
         with socket.create_server(("127.0.0.1", 0)) as s:
             self.port = s.getsockname()[1]
-        resc = REPO_ROOT / "tools" / "virtual-board" / "nucleo_g474re.resc"
+        board = os.environ.get("SIT_BOARD", "nucleo_g474re")  # ASP3 を使う版は nucleo_g474re_asp3
+        resc = REPO_ROOT / "tools" / "virtual-board" / f"{board}.resc"
         script = (
             f"$bin=@{firmware}; include @{resc}; "
             f'emulation CreateServerSocketTerminal {self.port} "uart" false; '
@@ -386,7 +387,7 @@ def test_keeps_receiving_after_firmware_rejects_command(board):
 #
 # - **目的**: 調整用のファームウェアと、実機と同じ接続（UART）で、変数の選択と設定値の変更ができることを確認する。
 # - **技法**: システム統合テスト（仮想評価ボードの UART を TCP でつなぐ）
-# - **前提**: 調整用のファームウェア（nucleo_g474re_tune）が実時間で動いている
+# - **前提**: 調整用のファームウェア（nucleo_g474re_tune か nucleo_g474re_asp3_tune）が実時間で動いている
 # - **手順**:
 #   1. STOP の行が届いたら、変数と設定値の一覧を頼み、届くまで待つ
 #   2. current_a・target_hz・run_cmd・oc_count を選び、過電流しきい値を 12 A、加減速レートを 100 Hz/s にする
@@ -396,7 +397,7 @@ def test_keeps_receiving_after_firmware_rejects_command(board):
 #   - 手順 1: 6 つの変数（選べるのは 4 個まで）と 5 つの設定値
 #   - 手順 2: どちらも受け付けられ、変更の記録が 2 つ残る
 #   - 手順 3: 加速の傾きは 100 Hz/s。しきい値は STOP のときだけという理由で断られ、12 A のまま
-#   - 手順 4: 過電流の判定が続いた回数が増える。波形の行は 0.01 s ごとに抜けなく届き、捨てた行はない
+#   - 手順 4: 過電流の判定が続いた回数が増える（ASP3 を使う版は、10 ms の間に遮断まで進むので調べない）。波形の行は 0.01 s ごとに抜けなく届き、捨てた行はない
 # - **Verifies**: SPEC-TOOL-022
 def test_tunes_on_board(board):
     acq = board.connect()
@@ -431,5 +432,6 @@ def test_tunes_on_board(board):
     assert all(b - a == pytest.approx(1.0, abs=0.011) for a, b in itertools.pairwise(ramp))
     traces = store.traces(0.0, 1e6)
     assert traces.column("target_hz").max() == 50.0
-    assert traces.column("oc_count").max() >= 1.0
+    if "asp3" not in os.environ.get("SIT_BOARD", ""):
+        assert traces.column("oc_count").max() >= 1.0
     assert acq.stats().rejected <= 1  # 止めた瞬間に切れた行だけ

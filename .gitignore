@@ -5,6 +5,8 @@ build/
 build-rs/
 build-asp3/
 build-asp3-tasks/
+build-asp3-tune/
+build-asp3-tune-control/
 build-tune/
 build-tune-control/
 dist/

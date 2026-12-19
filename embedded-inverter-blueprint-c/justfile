@@ -58,6 +58,12 @@ asp3:
     cmake --build build-asp3 -j --target asp3_firmware
     arm-none-eabi-size build-asp3/bin/nucleo_g474re_asp3.elf
 
+# ASP3 を使う、調整用のファームウェアをビルド（設定値を動作中に変えられる。仮想評価ボードだけで使う。build-asp3-tune/bin/nucleo_g474re_asp3_tune.elf）
+asp3-tune:
+    cmake -S . -B build-asp3-tune -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DENABLE_ASP3=ON -DENABLE_TUNE=ON
+    cmake --build build-asp3-tune -j --target asp
+    arm-none-eabi-size build-asp3-tune/bin/nucleo_g474re_asp3_tune.elf
+
 # 割り込みとメイン処理のデータ競合を ThreadSanitizer で検査（Linux 専用。CI の all ジョブで実行）
 #   setarch -R: アドレス空間の配置によって ThreadSanitizer が起動できないことがあるため、配置の乱数化を止める
 tsan:
@@ -137,4 +143,4 @@ all: fmt-check lint test cov wave docs
 
 # 生成物を削除
 clean:
-    cmake -E rm -rf build build-cov build-stm32 build-asp3 build-tsan build-docs _site
+    cmake -E rm -rf build build-cov build-stm32 build-asp3 build-asp3-tune build-tsan build-docs _site
