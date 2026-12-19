@@ -1,4 +1,4 @@
-"""システム統合テスト（SIT-TOOL-01〜13）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
+"""システム統合テスト（SIT-TOOL-01〜14）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
 
 テスト対象はツールと相手の間のインタフェース（標準入出力・CSV ファイル・UART）で、相手は本物を動かす。
 
@@ -581,7 +581,7 @@ def text_of(params: ParameterStore, name: str = "load_nm") -> str:
 # - **前提**: 仮想評価ボードが実時間で動いている（どのファームウェアでもよい）
 # - **手順**:
 #   1. 停止中に、ノイズ 3 A を 0.5 s、センサのずれ -4 A を 0.5 s の順に起こす
-#   2. 範囲の外の値（20.1 A・-20.1 A・401 V）と時間（0・61・x）を送る
+#   2. 範囲の外の値（20.1 A・-20.1 A・401 V・故障の 0.5 と 2）と時間（0・61・x）を送る
 #   3. 50 Hz で運転し、直流電圧を 160 V に 1 s だけ下げる
 #   4. 停止し、直流電圧を 300 V に変えてから、センサのずれ 16 A を 0.5 s 起こし、評価ボードをリセットする
 # - **期待値**:
@@ -589,7 +589,7 @@ def text_of(params: ParameterStore, name: str = "load_nm") -> str:
 #   - 手順 2: すべて断り、値は変わらない
 #   - 手順 3: 運転を続けたまま、1 s で 320 V に戻る
 #   - 手順 4: FAULT になる。リセットすると直流電圧は 320 V、ずれは 0 A に戻る
-# - **Verifies**: SPEC-TOOL-026 SPEC-TOOL-027 SPEC-TOOL-028
+# - **Verifies**: SPEC-TOOL-026 SPEC-TOOL-027 SPEC-TOOL-028 SPEC-TOOL-035
 def test_disturbs_motor_with_firmware_on_board(board):
     acq = board.connect()
     motor = acq.motor
@@ -616,7 +616,14 @@ def test_disturbs_motor_with_firmware_on_board(board):
         wait_until(acq, "条件の一覧", lambda _: params.get("dc_v") is not None, 30.0)
         wait_until(acq, "停止", lambda s: s.state == "STOP", 30.0)
         values = {p.name: p.value for p in params.parameters}
-        assert values == {"load_nm": 0.0, "noise_a": 0.0, "offset_a": 0.0, "dc_v": 320.0}
+        faults = dict.fromkeys(("locked", "shorted", "trip_wire_off", "adc_stuck"), 0.0)
+        assert values == {
+            "load_nm": 0.0,
+            "noise_a": 0.0,
+            "offset_a": 0.0,
+            "dc_v": 320.0,
+            **faults,
+        }
 
         start, end = pulse("noise_a", 3.0, 0.5)
         noise = currents(start, end)
@@ -630,6 +637,8 @@ def test_disturbs_motor_with_firmware_on_board(board):
             ("noise_a", "20.1"),
             ("offset_a", "-20.1"),
             ("dc_v", "401"),
+            ("locked", "0.5"),
+            ("adc_stuck", "2"),
             ("dc_v", "100 for 0"),
             ("dc_v", "100 for 61"),
             ("dc_v", "100 for x"),
@@ -712,5 +721,44 @@ def test_runs_scenarios_with_firmware_on_board(board):
         changed = next(c.time_s for c in params.changes if c.after == 20.0)
         entered = next(s.time_s for s in progress.steps if s.stage == "過負荷")
         assert abs(changed - entered) < 0.1
+    finally:
+        acq.stop()
+
+
+# SIT-TOOL-14 故障の例のシナリオを、仮想評価ボードで実行する
+#
+# - **目的**: 故障をシナリオから起こして、保護と復帰を確かめられることを確認する。
+# - **技法**: システム統合テスト（仮想評価ボードの UART と、仮想モータの窓口を TCP でつなぐ）、状態遷移テスト
+# - **前提**: 仮想評価ボードが実時間で動いている（どのファームウェアでもよい）
+# - **手順**:
+#   1. 短絡の例（short_circuit.mmd）を実行する
+#   2. 停止したら、電流を測れない故障の例（sensor_failure.mmd）を実行する
+#   3. 異常リセットし、遮断信号の配線を外す
+# - **期待値**:
+#   - 手順 1・2: 合格。故障は 1 回ずつ起き、0 に戻る
+#   - 手順 3: FAULT になる。配線を戻して異常リセットすると STOP になる
+# - **Verifies**: SPEC-TOOL-030 SPEC-TOOL-035
+def test_injects_faults_with_firmware_on_board(board):
+    folder = Path(__file__).resolve().parents[1] / "scenarios"
+    acq = board.connect()
+    params = acq.motor.parameters
+    try:
+        for name, faults in (
+            ("short_circuit", ("shorted", "locked")),
+            ("sensor_failure", ("adc_stuck",)),
+        ):
+            wait_until(acq, "停止", lambda s: s.state == "STOP", 30.0)
+            progress = ScenarioRunner(load(folder / f"{name}.mmd"), acq).run()
+            assert progress.outcome is Outcome.PASSED, progress
+            for fault in faults:
+                assert [c.after for c in params.changes if c.name == fault][:2] == [1.0, 0.0]
+        acq.send(commands.reset())
+        wait_state(acq, "STOP", 30.0)
+        acq.motor.send(commands.set_param("trip_wire_off", 1.0))
+        wait_state(acq, "FAULT", 30.0)
+        acq.motor.send(commands.set_param("trip_wire_off", 0.0))
+        wait_until(acq, "配線の戻り", lambda _: params.get("trip_wire_off").value == 0.0, 30.0)
+        acq.send(commands.reset())
+        wait_state(acq, "STOP", 30.0)
     finally:
         acq.stop()

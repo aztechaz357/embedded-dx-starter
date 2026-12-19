@@ -266,7 +266,7 @@ class ParameterRow:
 class ParameterPanel(QtWidgets.QScrollArea):
     """設定値の表: 今の値と範囲を出し、新しい値を接続先に送る. 対応していない接続先では隠れる.
 
-    仮想評価ボードにつないだときは、仮想モータの条件（負荷トルク・ノイズなど）を、区切りの下に並べる。
+    仮想評価ボードにつないだときは、仮想モータの条件（負荷トルク・ノイズ・故障など）を、区切りの下に並べる。
     """
 
     def __init__(self, acquisition: Acquisition | None) -> None:
@@ -425,9 +425,9 @@ class ParameterPanel(QtWidgets.QScrollArea):
         for p in params:
             row = self.rows[p.name]
             can = row.owner.source.can_send and (row.owner is not motor or row.owner.running)
-            row.value.setText(f"{p.value:g} {p.unit}")
+            row.value.setText(f"{p.value:g} {p.unit}".strip())
             note = "・STOP のときだけ" if p.stop_only else ""
-            row.range.setText(f"<small>{p.minimum:g}〜{p.maximum:g}{note}</small>")
+            row.range.setText(f"<small>{p.range_text}{note}</small>")
             result = row.owner.parameters.result(p.name)
             if result is not None:
                 row.result.setText(result.text)

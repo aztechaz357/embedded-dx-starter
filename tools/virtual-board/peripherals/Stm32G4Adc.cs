@@ -17,6 +17,7 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
             this.machine = machine;
             this.rcc = rcc;
             this.motor = motor;
+            motor.Console.AddFault("adc_stuck", () => Stuck, v => Stuck = v);
             Reset();
         }
 

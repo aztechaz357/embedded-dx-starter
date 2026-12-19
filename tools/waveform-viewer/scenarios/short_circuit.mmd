@@ -1,0 +1,16 @@
+stateDiagram-v2
+    %% モータの端子が短絡したら止まり、直してから異常リセットすると、また運転できることを確かめる
+    [*] --> 加速 : run 50
+    加速 --> 短絡 : when freq_hz >= 50 / shorted = 1 for 0.05 s
+    加速 --> 不合格 : after 3 s
+    %% 惰性で回っているモータを運転し直すと過電流になるので、軸を止める
+    短絡 --> 停止待ち : when state == FAULT / locked = 1 for 0.3 s
+    短絡 --> 不合格 : after 0.3 s
+    停止待ち --> リセット : after 0.5 s / reset
+    リセット --> 再運転 : when state == STOP / run 30
+    リセット --> 不合格 : after 0.5 s
+    再運転 --> 合格 : when freq_hz >= 30
+    再運転 --> 不合格 : when state == FAULT
+    再運転 --> 不合格 : after 2 s
+    合格 --> [*]
+    不合格 --> [*]

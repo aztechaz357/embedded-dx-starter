@@ -1,4 +1,4 @@
-"""設定値の一覧と変更の結果（parameters）のコンポーネントテスト（UT-PRM-01〜05）."""
+"""設定値の一覧と変更の結果（parameters）のコンポーネントテスト（UT-PRM-01〜06）."""
 
 from __future__ import annotations
 
@@ -167,3 +167,24 @@ def test_replies_are_not_counted_as_samples():
     assert acq.stats() == AcquisitionStats(received=3, accepted=2, rejected=1, dropped=0)
     assert len(acq.parameters.parameters) == 2
     acq.request_parameters()  # 送れない取得元では何もしない
+
+
+# UT-PRM-06 故障は、0 と 1 だけを受け付ける
+#
+# - **目的**: 0.5 のような意味のない値を、送る前に断ることを確認する。
+# - **技法**: 同値分割（0・1・間の値・範囲の外）
+# - **手順**:
+#   1. 単位が "-" の設定値を読み、"0"、"1"、"0.5"、"2" を渡す
+# - **期待値**:
+#   - 単位は空になる。0 と 1 だけを受け付け、その意味を範囲の欄に出す
+# - **Verifies**: SPEC-TOOL-035
+def test_fault_accepts_only_zero_and_one():
+    store = ParameterStore()
+    store.feed("# param locked 0 0 1 - any")
+    store.feed("# end params")
+    param = store.get("locked")
+    assert param.range_text == "0: 正常・1: 故障"
+    assert param.unit == "" and param.parse("0") == 0 and param.parse("1") == 1
+    for text in ("0.5", "2"):
+        with pytest.raises(commands.CommandError):
+            param.parse(text)

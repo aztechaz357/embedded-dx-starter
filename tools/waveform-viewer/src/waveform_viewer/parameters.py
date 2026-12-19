@@ -35,6 +35,10 @@ LABELS = {
     "noise_a": "電流センサのノイズ",
     "offset_a": "電流センサのずれ",
     "dc_v": "直流電圧",
+    "locked": "軸の固定",
+    "shorted": "端子の短絡",
+    "trip_wire_off": "遮断信号の外れ",
+    "adc_stuck": "電流の測定不能",
     "motor_r_ohm": "モータ: 抵抗",
     "motor_l_h": "モータ: インダクタンス",
     "motor_flux_wb": "モータ: 鎖交磁束",
@@ -54,7 +58,7 @@ class Parameter:
     value: float  #: 今の値
     minimum: float  #: 最小
     maximum: float  #: 最大
-    unit: str  #: 単位
+    unit: str  #: 単位（故障のように、0 か 1 で表すものは空）
     stop_only: bool  #: True: STOP のときだけ変えられる
 
     @property
@@ -62,7 +66,14 @@ class Parameter:
         """画面に出す名前."""
         return LABELS.get(self.name, self.name)
 
-    # @trace SPEC-TOOL-017
+    @property
+    def range_text(self) -> str:
+        """入力できる値の説明."""
+        if not self.unit:
+            return "0: 正常・1: 故障"
+        return f"{self.minimum:g}〜{self.maximum:g}"
+
+    # @trace SPEC-TOOL-017 SPEC-TOOL-035
     def parse(self, text: str) -> float:
         """入力した文字列を、この設定値の新しい値にする.
 
@@ -86,6 +97,8 @@ class Parameter:
             raise CommandError(
                 f"範囲は {self.minimum:g}〜{self.maximum:g} {self.unit} です: {text}"
             )
+        if not self.unit and value not in (0.0, 1.0):
+            raise CommandError(f"0 か 1 にしてください: {text}")
         return value
 
 
@@ -187,6 +200,7 @@ class ParameterStore:
         """語に分けた返事を読む（ロックの中で呼ぶ）."""
         match words[1:]:
             case ["param", name, value, low, high, unit, when]:
+                unit = "" if unit == "-" else unit
                 self._pending.append(
                     Parameter(name, float(value), float(low), float(high), unit, when == "stop")
                 )

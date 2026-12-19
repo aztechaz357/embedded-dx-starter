@@ -25,6 +25,13 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
             items.Add(new Item { Name = name, Unit = unit, Min = min, Max = max, Get = get, Set = set });
         }
 
+        // 故障を足す（0: 正常、1: 故障）
+        public void AddFault(string name, Func<bool> get, Action<bool> set)
+        {
+            items.Add(new Item { Name = name, Unit = "-", Max = 1, IsFault = true,
+                Get = () => get() ? 1 : 0, Set = v => set(v != 0) });
+        }
+
         // 時間を決めた変更をやめる（値は、持ち主が元に戻す）
         public void Reset()
         {
@@ -140,6 +147,11 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
                 Reply($"# error set {name} 範囲は {Text(item.Min)}〜{Text(item.Max)} {item.Unit} です: {text}");
                 return;
             }
+            if(item.IsFault && value != 0 && value != 1)
+            {
+                Reply($"# error set {name} 0 か 1 にしてください: {text}");
+                return;
+            }
             double duration = 0;
             if(time != null && !(double.TryParse(time, NumberStyles.Float, CultureInfo.InvariantCulture, out duration)
                 && duration >= MinDuration && duration <= MaxDuration))
@@ -195,6 +207,7 @@ namespace Antmicro.Renode.Peripherals.VirtualBoard
             public double Max;
             public Func<double> Get;
             public Action<double> Set;
+            public bool IsFault;     // 0 と 1 だけを受け付ける
             public double Original;  // 時間を決めた変更の前の値
             public double Remaining; // 元に戻すまでの時間 [s]（0: 戻さない）
         }

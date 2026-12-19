@@ -138,6 +138,10 @@ uv run waveform-viewer --file result.csv --speed 0
 | 電流センサのノイズ | 0〜20 A | U 相と V 相の測定値に、±この値の範囲で、測るたびに違う値を足す。W 相は 2 つから計算するので、最大 2 倍になる |
 | 電流センサのずれ | -20〜20 A | U 相の測定値に足す |
 | 直流電圧 | 0〜400 V | 起動したときは 320 V |
+| 軸の固定 | 0・1 | 1 で、モータの軸が回らなくなる |
+| 端子の短絡 | 0・1 | 1 で、モータの U 相と V 相の端子がつながる。ハードウェアの遮断が働く |
+| 遮断信号の外れ | 0・1 | 1 で、過電流の遮断信号の配線が外れる |
+| 電流の測定不能 | 0・1 | 1 で、AD 変換が終わらなくなり、電流を測れない |
 
 「戻さない」の欄に時間を入れて「変更」を押すと、その時間だけ変えて元に戻します（0.001〜60 秒）。
 
@@ -195,13 +199,14 @@ uv run waveform-viewer --virtual-board --headless --scenario scenarios/overload.
 | `when freq_hz >= 50` | 波形の値が条件に合ったとき。`freq_hz`・`voltage_v`・`current_a` と、調整用のファームウェアでは変数の一覧の名前を使える。比べ方は `>=` `<=` `>` `<` `==` `!=` |
 | `when state == FAULT` | 状態が STOP・RUN・FAULT になったとき |
 | `run 50`・`stop`・`reset` | 運転・停止・異常リセット |
-| `load_nm = 5` | 仮想モータの条件を変える（`load_nm`・`noise_a`・`offset_a`・`dc_v`） |
+| `load_nm = 5` | 仮想モータの条件を変える（`load_nm`・`noise_a`・`offset_a`・`dc_v`）。故障（`locked`・`shorted`・`trip_wire_off`・`adc_stuck`）は、1 で起こし、0 で直す |
 | `noise_a = 3 for 0.2 s` | 0.2 秒だけ変えて、元に戻す |
 | `run 50, load_nm = 2` | することを並べる |
 | `合格 --> [*]`・`不合格 --> [*]` | 終わりの段階。着いたほうが結果になる |
 
 - STOP のときだけ始められます。書き方・名前・範囲を先に調べ、誤りがあれば、何も変えずに理由を出します。
 - 終わったとき・中止したとき（Ctrl+C）は、停止指令を送り、条件を始める前の値に戻します。接続が切れたときは戻せないので、そのことを表示します。
+- 例は 4 つあります: [overload.mmd](scenarios/overload.mmd)（過負荷）、[disturbance.mmd](scenarios/disturbance.mmd)（短い外乱）、[short_circuit.mmd](scenarios/short_circuit.mmd)（短絡と復帰）、[sensor_failure.mmd](scenarios/sensor_failure.mmd)（電流を測れない故障）。
 - 終了コードは、合格が 0、不合格・中止・異常が 1、書き方の誤りが 2 です。自動テストに使えます。
 - 波形を見てから指令を送るので、起こる時刻は数十 ms 遅れ、実行のたびに少し変わります。`for` の長さは変わりません。
 - 実機（`--serial`）では実行できません。
@@ -287,10 +292,10 @@ uv run ruff format .       # 整形（CI は --check で検査）
 <!-- usdm:test-levels:tool:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 100 | UT-ACQ 4、UT-BUF 5、UT-CLI 2、UT-CPT 3、UT-DSP 11、UT-GUI 10、UT-PNL 12、UT-PRM 5、UT-REC 5、UT-SCN 10、UT-SCV 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 6 |
+| コンポーネントテスト | `UT-` | 101 | UT-ACQ 4、UT-BUF 5、UT-CLI 2、UT-CPT 3、UT-DSP 11、UT-GUI 10、UT-PNL 12、UT-PRM 6、UT-REC 5、UT-SCN 10、UT-SCV 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 6 |
 | コンポーネント統合テスト | `IT-` | 4 | IT-ACQ 2、IT-GUI 2 |
 | システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 3 | ST-CLI 3 |
-| システム統合テスト | `SIT-` | 13 | SIT-TOOL 13 |
+| システム統合テスト | `SIT-` | 14 | SIT-TOOL 14 |
 | 受け入れテスト | `AT-` | 1 | AT-TOOL 1 |
 | 静的な検査（テストレベルではない） | `SA-` | 0 | — |
 
