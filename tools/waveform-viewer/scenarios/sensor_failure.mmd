@@ -1,0 +1,11 @@
+stateDiagram-v2
+    %% 運転中に電流を測れなくなったら止まり、異常リセットするまで運転できないことを確かめる
+    [*] --> 加速 : run 30
+    加速 --> 測定の故障 : when freq_hz >= 30 / adc_stuck = 1 for 0.1 s
+    加速 --> 不合格 : after 3 s
+    測定の故障 --> 拒否の確認 : when state == FAULT / run 30
+    測定の故障 --> 不合格 : after 0.3 s
+    拒否の確認 --> 不合格 : when state != FAULT
+    拒否の確認 --> 合格 : after 0.5 s
+    合格 --> [*]
+    不合格 --> [*]

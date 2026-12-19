@@ -14,14 +14,14 @@ just install   # Renode 1.17.1 を ~/.local/opt に入れる（約 70 MB。RENOD
 just test      # C 版の自動テスト 16 件（約 50 秒）。結果は build/report.html、UART の記録は build/VB-*.csv
 just test-tune # 設定値を動作中に変えられる、調整用のファームウェアの自動テスト（20 件。結果は build-tune/ と build-tune-control/）
 just test-rs-tune # Rust 版の、調整用のファームウェアの自動テスト（同じ 20 件）
-just test-integration-rs-tune # 波形表示ツールから、その設定値を変えるテスト（4 件）
+just test-integration-rs-tune # 波形表示ツールから、その設定値を変えるテスト（5 件）
 just test-rs   # Rust 版の自動テスト（同じ 16 件）。結果は build-rs/ に出る
-just test-integration      # 波形表示ツールと C 版のファームウェアをつなぐシステム統合テスト（5 件）
-just test-integration-tune # 波形表示ツールから、調整用のファームウェアの設定値と、負荷トルク・外乱を変えるテストと、シナリオの実行（4 件）
+just test-integration      # 波形表示ツールと C 版のファームウェアをつなぐシステム統合テスト（6 件）
+just test-integration-tune # 波形表示ツールから、調整用のファームウェアの設定値と、負荷トルク・外乱を変えるテストと、シナリオの実行（5 件）
 just test-integration-rs   # 同じテストを Rust 版のファームウェアで行う
 just test-asp3 # リアルタイム OS（ASP3）を使う C 版の自動テスト。同じ 16 件とタスクの 10 件（先に C 版のフォルダで just asp3。結果は build-asp3/ と build-asp3-tasks/）
 just test-asp3-tune # ASP3 を使う、調整用のファームウェアの自動テスト（24 件。先に C 版のフォルダで just asp3-tune）
-just test-integration-asp3-tune # 波形表示ツールから、その設定値と負荷トルク・外乱を変えるテストと、1 ms ごとの記録を受け取るテストと、シナリオの実行（5 件）
+just test-integration-asp3-tune # 波形表示ツールから、その設定値と負荷トルク・外乱を変えるテストと、1 ms ごとの記録を受け取るテストと、シナリオの実行（6 件）
 just run       # C 版を実時間で動かす（Rust 版は just run-rs）
 ```
 
@@ -45,9 +45,9 @@ uv run waveform-viewer --virtual-board
 
 ### モータの条件を変える
 
-負荷トルク・電流センサのノイズ・電流センサのずれ・直流電圧は、波形表示ツールの設定値の表から変えられます（運転中も変えられる。決めた時間だけ変えることもできる）。どのファームウェアでも使えます。
+負荷トルク・電流センサのノイズ・電流センサのずれ・直流電圧と、4 種類の故障（軸の固定・端子の短絡・遮断信号の外れ・電流の測定不能）は、波形表示ツールの設定値の表から変えられます（運転中も変えられる。決めた時間だけ変えることもできる）。どのファームウェアでも使えます。
 
-ほかの条件は、`just run`・`just run-tune` の画面（Renode のモニタ）で変えます。`quit` で終わります。
+同じ条件とほかの条件は、`just run`・`just run-tune` の画面（Renode のモニタ）で変えます。`quit` で終わります。
 
 | 入力 | 意味 |
 |---|---|
@@ -70,7 +70,7 @@ uv run waveform-viewer --virtual-board
 | `peripherals/Stm32G4Tim1.cs` | TIM1。デューティ比・MOE・ピンの設定からモータの電圧を決め、ADC の変換と更新割り込みを起こす。ブレーキ入力（PB12）でその場で遮断する |
 | `peripherals/Stm32G4Adc.cs` | ADC1 の注入変換。起動の順序を守らないと応答しない |
 | `peripherals/Stm32G4Rcc.cs` | クロック。設定から 170 MHz を計算し、供給していない周辺回路は動かさない |
-| `peripherals/MotorConsole.cs` | 仮想モータの条件（負荷トルクと外乱）を外から変える窓口。`params` と `set <名前> <値>`（`for <秒>` を付けると元に戻す）だけを受け付ける |
+| `peripherals/MotorConsole.cs` | 仮想モータの条件（負荷トルク・外乱・故障）を外から変える窓口。`params` と `set <名前> <値>`（`for <秒>` を付けると元に戻す）だけを受け付ける |
 | `peripherals/InductionMotor.cs` | インバータの主回路・電流センサ・過電流検出回路（25 A）と、誘導電動機（T 形等価回路、4 極、0.75 kW 程度を想定） |
 | `tests/` | Robot Framework のテスト。内容は [C 版のテスト設計書](../../embedded-inverter-blueprint-c/docs/design/test-design.md) 5.3.3 節（システムテスト） |
 
