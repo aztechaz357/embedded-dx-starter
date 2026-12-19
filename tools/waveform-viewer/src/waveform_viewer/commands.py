@@ -8,6 +8,8 @@
 | ``load <Ω>`` | シミュレーションの負荷抵抗を変える（シミュレータのみ） |
 | ``params``   | 設定値の一覧を返させる（シミュレータのみ）             |
 | ``set <名前> <値>`` | 設定値を変える（シミュレータのみ）              |
+| ``vars``     | 変数の一覧を返させる（シミュレータのみ）               |
+| ``watch <名前>,…`` | 選んだ変数を出させる（シミュレータのみ）         |
 | ``quit``     | シミュレーションを終える                               |
 
 値の範囲は sim_inv と同じにし、範囲の外の値は送る前に :class:`CommandError` で止める。
@@ -16,6 +18,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 
 #: run で指定できる周波数の範囲 [Hz]（0 より大きく、この値以下）
 MAX_FREQ_HZ = 400.0
@@ -119,6 +122,31 @@ def set_param(name: str, value: float) -> str:
 
     """
     return f"set {name} {value!r}"
+
+
+# @trace SPEC-TOOL-018
+def variables() -> str:
+    """変数の一覧を返させる指令を作る.
+
+    Returns:
+        指令の文字列（改行なし）
+
+    """
+    return "vars"
+
+
+# @trace SPEC-TOOL-018
+def watch(names: Sequence[str]) -> str:
+    """変数を選ぶ指令を作る.
+
+    Args:
+        names: 変数の名前（空なら、出すのを止める）
+
+    Returns:
+        指令の文字列（改行なし）
+
+    """
+    return "watch " + (",".join(names) or "off")
 
 
 def quit_() -> str:

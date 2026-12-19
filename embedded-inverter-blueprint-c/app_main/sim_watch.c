@@ -1,6 +1,7 @@
 /**
  * @file sim_watch.c
  * @brief sim_inv の変数を名前で選び、制御周期ごとに出す指令の実装（sim_watch.h を参照）
+ * @trace SPEC-PARAM-006 SPEC-PARAM-007
  */
 #include "sim_watch.h"
 

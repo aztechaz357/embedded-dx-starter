@@ -132,6 +132,22 @@ requirements:
         text: 数でない値と範囲の外の値は、送る前に理由を出して止める。接続先が断ったときは、その理由を表に出す。STOP のときだけ変えられる設定値は、STOP でないと操作できない
         targets: [tool]
 
+  - id: REQ-TOOL-07
+    text: 見たい変数を画面で選んで、波形に出せること
+    reason: 目標との差や保護の判定の進み方など、調べたいことによって必要な波形が違うため
+    status: implemented
+    since: 0.9.0
+    specs:
+      - id: SPEC-TOOL-018
+        text: 接続先から変数の一覧（SPEC-PARAM-006）を受け取って並べ、チェックした変数（8 個まで）を接続先に伝えて値を受け取る。一覧を返さない接続先では、変数の一覧を出さない
+        targets: [tool]
+      - id: SPEC-TOOL-019
+        text: 選んだ変数を、同じ時間軸で描く。単位が同じグラフがあれば重ね、なければグラフを足す。選び直しても、続けて選んでいる変数の波形は残す
+        targets: [tool]
+      - id: SPEC-TOOL-020
+        text: 選んだ変数の、表示中の範囲を、SPEC-TOOL-011 の CSV とは別の CSV ファイルに保存できる
+        targets: [tool]
+
   - id: REQ-TOOL-04
     text: 観測した波形を残し、後から見直せること
     reason: 不具合の報告やレビューで、そのときの波形を共有・再確認するため

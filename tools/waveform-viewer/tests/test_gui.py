@@ -1,4 +1,4 @@
-"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07〜09、操作パネルと設定値の表 UT-PNL-01〜05）. 画面を出さない Qt（offscreen）で動かす."""
+"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07〜10、操作パネル・設定値の表・変数の一覧 UT-PNL-01〜06）. 画面を出さない Qt（offscreen）で動かす."""
 
 from __future__ import annotations
 
@@ -393,3 +393,97 @@ def test_change_marks_and_threshold_line(app, tmp_path):
     assert win.change_marks.count == 0
     assert [line.value() for line in win.oc_lines] == [15, -15]
     assert win.parameter_panel.isHidden()
+
+
+def window_with_variables():
+    """変数の一覧（12 個）と 0〜0.10 s の波形を受け取った画面と、送った行を記録する取得元を作る."""
+    win, src = window_with_parameters("RUN")
+    fill(win.controller.buffer, [Sample(0.01 * k, "RUN", 50, 200, 10) for k in range(1, 11)])
+    names = [("freq_hz", "Hz"), ("target_hz", "Hz"), ("run_cmd", "-"), ("oc_count", "回")]
+    for name, unit in [*names, *((f"x{i}", "X") for i in range(8))]:
+        win.acquisition.variables.feed(f"# var {name} {unit}")
+    win.acquisition.variables.feed("# end vars")
+    win.refresh()
+    return win, src
+
+
+# UT-PNL-06 変数をチェックで選ぶ
+#
+# - **目的**: 見たい変数を画面で選び、上限を超えて選べないことを確認する。
+# - **技法**: 操作のテスト（送った行を記録する取得元）、境界値分析（8 個）
+# - **手順**:
+#   1. 12 個の一覧を受け取り、target_hz と run_cmd を選ぶ
+#   2. 合わせて 8 個になるまで選ぶ
+#   3. すべて外す
+#   4. 断った返事を受け取る
+# - **期待値**:
+#   - 始め: いつも出ている freq_hz は、チェックが付いたまま操作できない
+#   - 手順 1: "watch target_hz"、"watch target_hz,run_cmd" を送る
+#   - 手順 2: 残りの変数は選べなくなる。選んだ変数は外せる
+#   - 手順 3: "watch off" を送る
+#   - 手順 4: 理由が出る
+# - **Verifies**: SPEC-TOOL-018
+def test_variable_checks_send_watch(app):
+    win, src = window_with_variables()
+    panel = win.variable_panel
+    checks = panel.checks
+    assert not panel.isHidden()
+    assert checks["freq_hz"].isChecked() and not checks["freq_hz"].isEnabled()
+    checks["target_hz"].click()
+    checks["run_cmd"].click()
+    assert src.sent == ["watch target_hz", "watch target_hz,run_cmd"]
+    for i in range(6):
+        checks[f"x{i}"].click()
+    win.refresh()
+    assert not checks["x6"].isEnabled() and checks["x5"].isEnabled()
+    for name in ("target_hz", "run_cmd", *(f"x{i}" for i in range(6))):
+        checks[name].click()
+    assert src.sent[-1] == "watch off"
+    win.acquisition.variables.feed("# error watch 理由")
+    win.refresh()
+    assert checks["x6"].isEnabled() and panel.message.text() == "理由"
+
+
+# UT-GUI-10 選んだ変数を、単位の同じグラフに重ね、なければグラフを足す
+#
+# - **目的**: 目標と実際の値を重ねて見られ、選択を外すと今までの 3 段に戻ることを確認する。
+# - **技法**: 画面のスモークテスト、状態遷移テスト（なし → 3 つ → 1 つ → なし）
+# - **手順**:
+#   1. target_hz・run_cmd・oc_count が選ばれ、0.05〜0.07 s の値を受け取り、設定値を変えた返事も受け取る
+#   2. 表示中の範囲を CSV で保存する
+#   3. oc_count だけにする
+#   4. 選択をなくす
+# - **期待値**:
+#   - 手順 1: target_hz は周波数のグラフに重なり、単位なしと「回」のグラフが 1 つずつ増える。変更の縦線は 5 段すべてに出る
+#   - 手順 2: 1 行目は名前、続いて 3 行。今までの CSV の保存は変わらない
+#   - 手順 3: 増えたグラフは 1 つで、今までの波形が残る
+#   - 手順 4: 3 段だけになり、周波数のグラフの線は 1 本
+# - **Verifies**: SPEC-TOOL-016 SPEC-TOOL-019 SPEC-TOOL-020
+def test_selected_variables_are_drawn_by_unit(app, tmp_path):
+    win, _ = window_with_variables()
+    store = win.acquisition.variables
+    store.feed("# ok watch target_hz,run_cmd,oc_count")
+    for k in (5, 6, 7):
+        store.feed(f"@0.0{k},50.0000,1.0000,{k}.0000")
+    win.acquisition.parameters.feed("# ok set accel_rate_hz_s 100 0.05")
+    win.refresh()
+    curves = win.trace_curves
+    assert curves.curves["target_hz"] in win.plots[0].items
+    assert list(curves.extra) == ["", "回"]
+    assert list(curves.curves["oc_count"].getData()[1]) == [5, 6, 7]
+    assert win.change_marks.count == 5
+    path = tmp_path / "v.csv"
+    assert win.save_variables(path) == 3
+    text = path.read_text(encoding="utf-8").splitlines()
+    assert text[:2] == ["time_s,target_hz,run_cmd,oc_count", "0.05,50.0000,1.0000,5.0000"]
+    assert win.save_csv(tmp_path / "w.csv") == 11
+
+    store.feed("# ok watch oc_count")
+    win.refresh()
+    assert list(curves.extra) == ["回"]
+    assert list(curves.curves["oc_count"].getData()[1]) == [5, 6, 7]
+
+    store.feed("# ok watch off")
+    win.refresh()
+    assert curves.extra == {} and curves.curves == {}
+    assert len(win.plots[0].listDataItems()) == 1 and win.plots[0].legend is None

@@ -52,7 +52,7 @@ flowchart TB
 | コンポーネントテスト | `UT-` | 136 | UT-APP 27、UT-AVEC 8、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MW 24、UT-OPT 10、UT-PMSM 7、UT-SCMD 8、UT-STM 14、UT-TASK 9、UT-VEC 16 |
 | コンポーネント統合テスト | `IT-` | 23 | IT-CTRL 5、IT-HSIM 5、IT-SCMD 3、IT-SDBG 4、IT-STM 3、IT-SWCH 3 |
 | システムテスト | `ST-`・`VB-`・`RT-` | 44 | RT 10、ST 11、ST-RT 8、VB 15 |
-| システム統合テスト | `SIT-` | 6 | SIT-TOOL 6 |
+| システム統合テスト | `SIT-` | 7 | SIT-TOOL 7 |
 | 受け入れテスト | `AT-` | 6 | AT 6 |
 | 静的な検査（テストレベルではない） | `SA-` | 5 | SA 5 |
 
@@ -667,6 +667,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | SIT-TOOL-04 | `test_observes_and_controls_firmware`<br>評価ボードの UART につなぎ、運転・過負荷・異常リセット・停止を観測して操作する | 前提: 仮想評価ボードが実時間で動いている<br>1. つないで、STOP の行が届くまで待つ<br>2. run 20 を送り、20 Hz の RUN になるまで待つ<br>3. モータの軸を固定し、run 50 を送って FAULT になるまで待つ<br>4. 軸の固定を外し、reset を送って STOP、run 10 を送って RUN になるまで待つ<br>5. stop を送り、STOP になるまで待つ | ・手順 1〜5: それぞれの状態の行が届く（計算機が遅いことがあるので 30 s まで待つ）<br>・届いた時刻は増え続け、間隔はすべて制御周期の 0.01 s（行が欠けていない） | SPEC-TOOL-006<br>SPEC-TOOL-009 |
 | SIT-TOOL-05 | `test_keeps_receiving_after_firmware_rejects_command`<br>評価ボードが指令を断っても、波形の受信を続ける | 1. STOP の行が届いたら load 5 を送り、捨てた行が増えるまで待つ<br>2. その後に届いた行を調べる | ・手順 1: 理由の行を、変換できない行として数える<br>・手順 2: 受信は続き、状態は STOP のまま | SPEC-TOOL-006<br>SPEC-TOOL-007 |
 | SIT-TOOL-06 | `test_changes_parameters_of_built_sim_inv`<br>ビルド済みの sim_inv の設定値を、運転中に変える | 前提: C 版だけ（Rust 版はまだ対応していない）<br>1. 取得を始めて params を送り、一覧が届くまで待つ<br>2. run 50 で RUN になるまで待ち、V/f 比を 3 に、過電流しきい値を 10 に変える指令を送る<br>3. 周波数が 50 Hz になるまで待つ | ・手順 1: 7 つの設定値が届き、範囲は最小 ≦ 今の値 ≦ 最大<br>・手順 2: V/f 比は成功、過電流しきい値は STOP のときだけという理由で断られる<br>・手順 3: 電圧は 150 V（3 V/Hz × 50 Hz）。捨てた行はない | SPEC-TOOL-015<br>SPEC-TOOL-016<br>SPEC-TOOL-017 |
+| SIT-TOOL-07 | `test_watches_variables_of_built_sim_inv`<br>ビルド済みの sim_inv の変数を選んで受け取る | 前提: C 版だけ（Rust 版はまだ対応していない）<br>1. 取得を始めて vars を送り、一覧が届くまで待つ<br>2. 一覧の 8 つすべてを選び、run 50 で 20 Hz を超えるまで待つ | ・手順 1: 8 つの変数が届く<br>・手順 2: 同じ時刻の出力周波数・電圧・電流は、波形の行の値と一致する。目標周波数は 50 Hz になる。捨てた行はない | SPEC-TOOL-018<br>SPEC-TOOL-019 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:tool:SIT:end -->
@@ -812,13 +813,13 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-TASK-01 | SPEC-TASK-002 割り込みの間隔の最小・最大、設定した周期と間隔の差（絶対値）の最大（ジッタ）、割り込みの処理時間の最大を、 32 ビットのカウンタで計測する。カウンタが一周しても正しく計測し、計測は途中でやり直せる | `clear_timing`, `control_task_get_timing`, `control_task_on_control`, `control_task_on_timer`, `control_task_reset_timing`, `update_exec`, `update_interval` | UT-TASK-03, UT-TASK-04, UT-TASK-05, UT-TASK-08 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-003 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | `control_task_get_status`, `control_task_get_timing`, `control_task_on_control`, `control_task_on_protect`, `control_task_on_timer`, `control_task_reset_fault`, `control_task_reset_timing`, `control_task_start`, `control_task_stop` | UT-TASK-02, UT-TASK-06, UT-TASK-07 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-004 割り込み禁止区間を出るときは、入る前の状態に戻す。入る前から禁止されていれば、禁止のままにする | `ControlPort` | UT-TASK-06 | ✅ |
-| REQ-PARAM-01 | SPEC-PARAM-001 設定値の一覧（名前・今の値・範囲・単位・変えられるとき）を返す。名前と値を指定すると設定値を 1 つ変え、 次の制御周期から使う。返事には、変えた後の値と時刻を入れる | `app_get_param`, `app_set_param`, `apply_one`, `sim_inverter_get_inductance_h`, `sim_inverter_get_load_ohm`, `vf_get_param`, `vf_set_param` | IT-HSIM-05, IT-SDBG-01, IT-SDBG-02, ST-RT-07, UT-APP-25, UT-MW-21, UT-SCMD-11 | ✅ |
-| REQ-PARAM-01 | SPEC-PARAM-002 範囲の外の値・数でない値・整数だけの値に指定した整数でない値・知らない名前は、理由を返して断る。 断ったときは、前の値のまま動き続ける | `app_get_param_range`, `app_set_param`, `param_check`, `vf_get_param_range`, `vf_set_param` | IT-SDBG-03, IT-SDBG-04, UT-MW-21, UT-MW-24 | ✅ |
-| REQ-PARAM-02 | SPEC-PARAM-003 過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、起動したときの値より大きくできない。 判定回数は 1 以上とする。変えても、過電流の判定が続いた回数は 0 に戻さない | `app_get_param_range`, `app_set_param`, `param_check`, `vf_get_param_range`, `vf_set_param` | IT-SDBG-03, ST-RT-07, UT-APP-25, UT-APP-26, UT-APP-27, UT-MW-22, UT-MW-23 | ✅ |
-| REQ-PARAM-03 | SPEC-PARAM-004 模擬モータの負荷抵抗とインダクタンスを、動作中にいつでも変えられる。変えた瞬間の電流は変えない | `sim_inverter_set_inductance_h`, `sim_motor_set_inductance` | IT-HSIM-05, IT-SDBG-02, UT-DRV-04 | ✅ |
-| REQ-PARAM-03 | SPEC-PARAM-005 模擬モータの抵抗 × 制御周期 ÷ インダクタンスが 1 を超える組み合わせは、理由を出して断る。 負荷抵抗を変える指令（SPEC-SIM-007 の load）でも同じとする | `apply_one`, `sim_inverter_get_max_load_ohm`, `sim_inverter_get_min_inductance_h`, `sim_motor_max_resistance`, `sim_motor_min_inductance` | IT-HSIM-05, IT-SCMD-03, IT-SDBG-03, UT-DRV-04 | ✅ |
-| REQ-PARAM-04 | SPEC-PARAM-006 計測できる変数の一覧（名前・単位）を返す。V/f 制御では、出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数・ゲートの状態・負荷抵抗とする | `app_get_oc_count`, `app_get_run_cmd`, `app_get_target_hz`, `apply_one`, `sim_inverter_is_gate_on`, `sim_motor_is_gate_on`, `vf_get_target_hz` | IT-SWCH-01, IT-SWCH-02, UT-SCMD-11 | ✅ |
-| REQ-PARAM-04 | SPEC-PARAM-007 名前で選んだ変数（8 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として出す。選ばなければ出力は変わらない。知らない名前・重複・多すぎる指定は理由を返して断り、前の選択のままとする | ❌ | IT-SWCH-02, IT-SWCH-03, ST-RT-08 | ❌ |
+| REQ-PARAM-01 | SPEC-PARAM-001 設定値の一覧（名前・今の値・範囲・単位・変えられるとき）を返す。名前と値を指定すると設定値を 1 つ変え、 次の制御周期から使う。返事には、変えた後の値と時刻を入れる | `app_get_param`, `app_set_param`, `apply_one`, `sim_inverter_get_inductance_h`, `sim_inverter_get_load_ohm`, `typedef enum {`, `vf_get_param`, `vf_set_param` | IT-HSIM-05, IT-SDBG-01, IT-SDBG-02, ST-RT-07, UT-APP-25, UT-MW-21, UT-SCMD-11 | ✅ |
+| REQ-PARAM-01 | SPEC-PARAM-002 範囲の外の値・数でない値・整数だけの値に指定した整数でない値・知らない名前は、理由を返して断る。 断ったときは、前の値のまま動き続ける | `app_get_param_range`, `app_set_param`, `param_check`, `typedef enum {`, `vf_get_param_range`, `vf_set_param` | IT-SDBG-03, IT-SDBG-04, UT-MW-21, UT-MW-24 | ✅ |
+| REQ-PARAM-02 | SPEC-PARAM-003 過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、起動したときの値より大きくできない。 判定回数は 1 以上とする。変えても、過電流の判定が続いた回数は 0 に戻さない | `app_get_param_range`, `app_set_param`, `param_check`, `typedef enum {`, `vf_get_param_range`, `vf_set_param` | IT-SDBG-03, ST-RT-07, UT-APP-25, UT-APP-26, UT-APP-27, UT-MW-22, UT-MW-23 | ✅ |
+| REQ-PARAM-03 | SPEC-PARAM-004 模擬モータの負荷抵抗とインダクタンスを、動作中にいつでも変えられる。変えた瞬間の電流は変えない | `sim_inverter_set_inductance_h`, `sim_motor_set_inductance`, `typedef enum {` | IT-HSIM-05, IT-SDBG-02, UT-DRV-04 | ✅ |
+| REQ-PARAM-03 | SPEC-PARAM-005 模擬モータの抵抗 × 制御周期 ÷ インダクタンスが 1 を超える組み合わせは、理由を出して断る。 負荷抵抗を変える指令（SPEC-SIM-007 の load）でも同じとする | `apply_one`, `sim_inverter_get_max_load_ohm`, `sim_inverter_get_min_inductance_h`, `sim_motor_max_resistance`, `sim_motor_min_inductance`, `typedef enum {` | IT-HSIM-05, IT-SCMD-03, IT-SDBG-03, UT-DRV-04 | ✅ |
+| REQ-PARAM-04 | SPEC-PARAM-006 計測できる変数の一覧（名前・単位）を返す。V/f 制御では、出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数・ゲートの状態・負荷抵抗とする | `app_get_oc_count`, `app_get_run_cmd`, `app_get_target_hz`, `apply_one`, `sim_inverter_is_gate_on`, `sim_motor_is_gate_on`, `typedef struct {`, `vf_get_target_hz` | IT-SWCH-01, IT-SWCH-02, UT-SCMD-11 | ✅ |
+| REQ-PARAM-04 | SPEC-PARAM-007 名前で選んだ変数（8 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として出す。選ばなければ出力は変わらない。知らない名前・重複・多すぎる指定は理由を返して断り、前の選択のままとする | `typedef struct {` | IT-SWCH-02, IT-SWCH-03, ST-RT-08 | ✅ |
 | REQ-FW-01 | SPEC-FW-001 電源を入れると、マイコンを 170 MHz で動かし、キャリア周波数 10 kHz の PWM と 0.01 s の制御周期を始め、STOP で待つ | `SysTick_Handler`, `board_init`, `board_inverter_init`, `board_start_interrupts`, `inverter_app_init`, `inverter_app_on_control_period`, `main` | テスト | ✅ |
 | REQ-FW-01 | SPEC-FW-002 UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | `inverter_app_execute`, `inverter_app_on_record`, `inverter_app_report`, `main`, `send_row` | テスト | ✅ |
 | REQ-FW-01 | SPEC-FW-003 UART の指令で、制御周期の間隔・ジッタ・処理時間（SPEC-TASK-002）を出力し、計測をやり直せる | `inverter_app_execute`, `send_timing` | テスト | ✅ |
