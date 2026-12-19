@@ -4,6 +4,7 @@ __pycache__/
 build/
 build-rs/
 build-asp3/
+build-asp3-tasks/
 dist/
 wheels/
 *.egg-info

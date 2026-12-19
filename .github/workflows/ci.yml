@@ -169,11 +169,11 @@ jobs:
         working-directory: tools/virtual-board
         run: just test-integration
 
-      # TOPPERS/ASP3 の 1 ms・5 ms・10 ms のタスク（今のファームウェアとは別のもの）
+      # TOPPERS/ASP3 のタスクでモータを制御するファームウェア（同じ 15 件のテストと、タスクの周期のテスト）
       - name: ASP3 を使うファームウェアのクロスビルド
         run: just asp3
 
-      - name: 仮想評価ボードのテスト（ASP3 のタスクの周期）
+      - name: 仮想評価ボードのテスト（ASP3 を使うファームウェア）
         working-directory: tools/virtual-board
         run: just test-asp3
 
@@ -186,7 +186,9 @@ jobs:
             tools/virtual-board/build/*.html
             tools/virtual-board/build/*.csv
             tools/virtual-board/build-asp3/*.html
-            tools/virtual-board/build-asp3/*.txt
+            tools/virtual-board/build-asp3/*.csv
+            tools/virtual-board/build-asp3-tasks/*.html
+            tools/virtual-board/build-asp3-tasks/*.txt
           if-no-files-found: ignore
 
   rust:

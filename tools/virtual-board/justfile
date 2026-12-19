@@ -13,19 +13,26 @@ install:
     ./install_renode.sh
 
 # C 版のファームウェアの自動テスト（結果は build/report.html、UART の記録は build/VB-*.csv）
-test: (_test firmware "build" "nucleo_g474re.robot")
+test: (_test firmware "build" "nucleo_g474re")
 
 # Rust 版のファームウェアの自動テスト（結果は build-rs/ に出る）
-test-rs: (_test firmware_rs "build-rs" "nucleo_g474re.robot")
+test-rs: (_test firmware_rs "build-rs" "nucleo_g474re")
 
-# TOPPERS/ASP3 の 1 ms・5 ms・10 ms のタスクの自動テスト（先に C 版のフォルダで just asp3。結果は build-asp3/ に出る）
-test-asp3: (_test firmware_asp3 "build-asp3" "asp3_tasks.robot")
+# TOPPERS/ASP3 を使うファームウェアの自動テスト（先に C 版のフォルダで just asp3）
+test-asp3: test-asp3-control test-asp3-tasks
 
-_test elf out robot:
+# ASP3 版の制御を、ASP3 を使わない版と同じテストで確かめる（結果は build-asp3/ に出る）
+test-asp3-control: (_test firmware_asp3 "build-asp3" "nucleo_g474re" "nucleo_g474re_asp3")
+
+# ASP3 のタスクの周期と、処理が間に合わないときの動作を確かめる（結果は build-asp3-tasks/ に出る）
+test-asp3-tasks: (_test firmware_asp3 "build-asp3-tasks" "asp3_tasks" "nucleo_g474re_asp3")
+
+_test elf out robot board="nucleo_g474re":
     test -f "{{elf}}" || { echo "ファームウェアがない（先に just stm32 か just asp3 でビルドする）: {{elf}}"; exit 1; }
     mkdir -p {{out}}
     cd {{out}} && uv run --no-project --python 3.12 --with-requirements ../requirements.txt \
-        {{renode}}/renode-test --variable "FIRMWARE:{{elf}}" ../tests/{{robot}}
+        {{renode}}/renode-test --variable "FIRMWARE:{{elf}}" \
+        --variable "BOARD:{{justfile_directory()}}/{{board}}.resc" ../tests/{{robot}}.robot
 
 # 波形表示ツールと C 版のファームウェアをつなぐシステム統合テスト（SIT-TOOL-04・05）
 test-integration: (_test_integration firmware)

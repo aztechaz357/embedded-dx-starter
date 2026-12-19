@@ -84,7 +84,6 @@ static void uart_init(void)
 }
 
 /** @brief UART の受信割り込み（バッファがいっぱいなら捨てる） */
-void LPUART1_IRQHandler(void);
 void LPUART1_IRQHandler(void)
 {
     if ((LPUART1->ISR & USART_ISR_RXNE) != 0U) {

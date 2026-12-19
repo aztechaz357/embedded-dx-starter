@@ -52,7 +52,7 @@ stm32:
     cmake --build build-stm32 -j
     arm-none-eabi-size build-stm32/bin/stm32_link_check build-stm32/bin/nucleo_g474re.elf
 
-# TOPPERS/ASP3 で 1 ms・5 ms・10 ms のタスクを動かすファームウェアをビルド（Python 3 も必要。build-asp3/bin/nucleo_g474re_asp3.elf・.bin）
+# TOPPERS/ASP3 のタスクでモータを制御するファームウェアをビルド（Python 3 も必要。build-asp3/bin/nucleo_g474re_asp3.elf・.bin）
 asp3:
     cmake -S . -B build-asp3 -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DENABLE_ASP3=ON
     cmake --build build-asp3 -j --target asp3_firmware

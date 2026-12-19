@@ -27,6 +27,7 @@
  *  割込み番号（NVIC の番号 + 16）
  */
 #define TMAX_INTNO    (101 + 16) /* 最大値 */
+#define INTNO_TIM1_UP (25 + 16)
 #define INTNO_TIM2    (28 + 16)
 #define INTNO_LPUART1 (91 + 16)
 

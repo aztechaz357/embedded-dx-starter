@@ -15,7 +15,7 @@ just test      # C 版の自動テスト 15 件（約 45 秒）。結果は buil
 just test-rs   # Rust 版の自動テスト（同じ 15 件）。結果は build-rs/ に出る
 just test-integration      # 波形表示ツールと C 版のファームウェアをつなぐシステム統合テスト（2 件）
 just test-integration-rs   # 同じテストを Rust 版のファームウェアで行う
-just test-asp3 # リアルタイム OS（ASP3）の試作の自動テスト 5 件（先に C 版のフォルダで just asp3。結果は build-asp3/）
+just test-asp3 # リアルタイム OS（ASP3）を使う C 版の自動テスト。同じ 15 件とタスクの 7 件（先に C 版のフォルダで just asp3。結果は build-asp3/ と build-asp3-tasks/）
 just run       # C 版を実時間で動かす（Rust 版は just run-rs）
 ```
 
@@ -47,7 +47,7 @@ uv run waveform-viewer --serial socket://localhost:3456
 |---|---|
 | `nucleo_g474re.repl` | 基板の構成（番地・割り込み番号・配線） |
 | `nucleo_g474re.resc` | 起動スクリプト |
-| `nucleo_g474re_asp3.resc` | ASP3 の試作用の起動スクリプト。割り込みに入ったときの CPU の状態を、実機に合わせて補う |
+| `nucleo_g474re_asp3.resc` | ASP3 を使うファームウェア用の起動スクリプト。割り込みに入ったときの CPU の状態を、実機に合わせて補う |
 | `peripherals/Stm32G4Tim1.cs` | TIM1。デューティ比・MOE・ピンの設定からモータの電圧を決め、ADC の変換と更新割り込みを起こす。ブレーキ入力（PB12）でその場で遮断する |
 | `peripherals/Stm32G4Adc.cs` | ADC1 の注入変換。起動の順序を守らないと応答しない |
 | `peripherals/Stm32G4Rcc.cs` | クロック。設定から 170 MHz を計算し、供給していない周辺回路は動かさない |

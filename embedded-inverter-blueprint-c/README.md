@@ -71,7 +71,7 @@ app_main/・firmware/   [main]            DI とシミュレーション実行 /
 | just | タスクランナー | CC0-1.0 |
 | GoogleTest v1.15.2 | テスト（FetchContent で取得） | BSD-3-Clause |
 | CMSIS Core / Device G4（STM32 のレジスタ定義。FetchContent で取得） | 実機の HAL のビルド・テスト | Apache-2.0 |
-| asp3_core（TOPPERS/ASP3。FetchContent で取得） | リアルタイム OS の試作（`rtos/`） | TOPPERS ライセンス（無償。配布には著作権の表示などの条件あり） |
+| asp3_core（TOPPERS/ASP3。FetchContent で取得） | リアルタイム OS を使うファームウェア（`rtos/`） | TOPPERS ライセンス（無償。配布には著作権の表示などの条件あり） |
 | Arm GNU Toolchain（`arm-none-eabi-gcc`） | 実機の HAL のクロスビルド | GPL-3.0（ランタイム例外付き。生成物に制約なし） |
 | gcovr（`uvx` で実行） | カバレッジレポート（HTML / LCOV） | BSD-3-Clause |
 | uv / uvx | Python ツール実行 | Apache-2.0 / MIT |
@@ -155,13 +155,13 @@ cd ../tools/virtual-board && just install && just test   # 仮想評価ボード
 UART（115200 bps）の入出力は実時間モードと同じ形式で、`run <Hz>` / `stop` / `reset` のほかに、制御周期のジッタを出す `timing` と、計測をやり直す `timing reset` があります。
 **実機では未確認**です。実機で確かめる手順は [テスト設計書](docs/design/test-design.md) の 10 章にあります。
 
-### リアルタイム OS（ASP3）の試作
+### リアルタイム OS（ASP3）を使うファームウェア
 
-リアルタイム OS の TOPPERS/ASP3 で、1 ms・5 ms・10 ms のタスクを動かす試作です（モータの制御はしません）。詳しくは [rtos/README.md](rtos/README.md)、用語の意味は[用語集](../GLOSSARY.md) を参照してください。
+リアルタイム OS の TOPPERS/ASP3 のタスクで、上のファームウェアと同じ制御を動かします。制御は 10 ms のタスクにあり、1 ms と 5 ms のタスクへ分けるのは次の段階です。詳しくは [rtos/README.md](rtos/README.md)、用語の意味は[用語集](../GLOSSARY.md) を参照してください。
 
 ```bash
 just asp3                                      # ビルドする
-cd ../tools/virtual-board && just test-asp3    # 仮想評価ボードで、タスクの周期を確かめる
+cd ../tools/virtual-board && just test-asp3    # 仮想評価ボードで、制御とタスクの周期を確かめる
 ```
 
 ### 実時間モード（波形表示ツール向け）

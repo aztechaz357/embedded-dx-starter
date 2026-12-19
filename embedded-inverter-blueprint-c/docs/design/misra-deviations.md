@@ -10,6 +10,8 @@ C 版のコードを、cppcheck の MISRA アドオンで検査しています�
 |---|---|---|
 | `layers/`（全層）、`library/` | ✅ | 制御ソフト本体 |
 | `firmware/`、`app_main/sim_command.c` | ✅ | ファームウェアに入る |
+| `rtos/app/` | ✅ | ASP3 を使うファームウェアに入る。ASP3 の宣言は、抜き書き（`rtos/check/`）を読む |
+| `rtos/target/`、ASP3 のカーネル | — | TOPPERS のコードと、それを書き換えたもの。ASP3 の書き方に合わせる |
 | `app_main/` のそのほか | — | PC で動くシミュレータだけの部品で、ファームウェアに入らない |
 | `tests/` | — | C++（GoogleTest）のため対象外 |
 | CMSIS のヘッダ | — | ST・Arm のコード。マクロや型を解釈するために読むが、その中の指摘は出さない |
@@ -31,7 +33,7 @@ C 版のコードを、cppcheck の MISRA アドオンで検査しています�
 | D-01 | 15.5 | 推奨 | `layers/*` `firmware/*` `app_main/sim_command.c` | 関数の途中で return する | 異常や対象外のときに先に抜ける書き方で、正常な処理の入れ子を浅くするため。途中で抜けるときに後始末を忘れないことは、分岐カバレッジ 100%（app・middleware・library・実機の HAL）のテストで確かめる。割り込み禁止区間の関数（`control_task.c`）は途中で return しない |
 | D-02 | 11.5 | 推奨 | `layers/03_hal/*` | `void *` を HAL の実装の構造体へのポインタに変換する | 上位層が実装の型を知らずに済むよう、HAL の関数は `void *ctx` を受け取る（依存性逆転）。ctx と関数の組は `sim_inverter_as_hal()`・`sim_vec_inverter_as_hal()`・`stm32_inverter_as_hal()` の中だけで作るので、型は食い違わない |
 | D-03 | 11.4 | 推奨 | `layers/03_hal/nucleo_g474re/*` | 整数をポインタに変換する | CMSIS のマクロ（`TIM1`・`GPIOA` など）が、周辺回路の番地をポインタにするため。番地は ST のヘッダの定義だけを使い、自分で書かない。使うのはボード（`board.c`）だけにし、`stm32_inverter` は番地を使わずポインタを注入で受け取る |
-| D-04 | 21.6 | 必要 | `firmware/main.c` `app_main/sim_command.c` | 標準入出力ライブラリを使う | ファームウェアが使うのは、文字列を作る `snprintf` だけ（大きさを必ず渡す）。制御周期の割り込みからは呼ばない。ファイルを読む関数は PC のシミュレータだけが使う |
+| D-04 | 21.6 | 必要 | `firmware/inverter_app.c` `rtos/app/periodic_tasks.c` `app_main/sim_command.c` | 標準入出力ライブラリを使う | ファームウェアが使うのは、文字列を作る `snprintf` だけ（大きさを必ず渡す）。制御周期の割り込みとタスクからは呼ばない。ファイルを読む関数は PC のシミュレータだけが使う |
 | D-05 | 21.3 | 必要 | `app_main/sim_command.c` | 動的にメモリを確保する | 指令ファイルを読む関数（`sim_script_load`・`sim_script_free`）だけが使い、ファームウェアからは呼ばない |
 | D-06 | 11.5 | 推奨 | `app_main/sim_command.c` | `realloc` の戻り値（`void *`）を変換する | D-05 と同じ |
 | D-07 | 22.8 | 必要 | `app_main/sim_command.c` | `strtod` の前に `errno` を 0 にしない | `errno` を使わず、戻り値で判定する。大きすぎる値は無限大になるので `isfinite` と範囲の検査で、数でない文字は読み終えた位置で拒む。小さすぎて 0 に丸められた値は、そのまま使ってよい |

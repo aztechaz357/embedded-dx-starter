@@ -286,7 +286,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     subgraph FW["ファームウェア nucleo_g474re.elf（実機と同じもの）"]
-        MAIN["main.c<br/>組み立て・UART の指令と記録"]
+        MAIN["main.c・inverter_app.c<br/>組み立て・UART の指令と記録"]
         BOARD["board.c（HAL 層）<br/>クロック・ピン・UART・割り込み"]
         TASK["control_task ＋ app_state<br/>＋ inverter_io"]
         DRV["stm32_inverter"]
@@ -315,6 +315,8 @@ flowchart LR
 | CPU の異常 | HardFault で MOE だけを 0 にして止まる | 端子をオフのレベルに保つ設定（OSSI・OSSR）を残したまま遮断する |
 | 遮断信号 | PB12（TIM1 の BKIN）。Low で遮断し、内部プルダウンを使う | 配線が外れたら遮断側になる。外部の回路は 4.7 kΩ 程度で 3.3 V にプルアップする |
 | デバッガで止めたとき | TIM1 も止める（DBGMCU） | 電圧を出したまま制御だけが止まることを防ぐ |
+
+この表は、リアルタイム OS を使わないファームウェアのものである。リアルタイム OS の ASP3 を使うファームウェアは、同じ本体（`firmware/inverter_app.c`）をタスクから呼ぶ。優先度の違いは [rtos/README.md](../../rtos/README.md) にある。
 
 仮想モータで動かして分かったこと: 負荷 20 N·m を急に掛けると、相電流が 15 A を超えてからゲートを遮断するまで約 18 ms 掛かった。計測が 10 ms ごとで、計測値が振幅の 86.6〜100% の間で変わるため、しきい値の近くでは 1 制御周期では検出できないことがある。計測値がしきい値を超えた周期のうちには遮断しており、仕様（SPEC-PROT-003）は満たす。そのため、4.2 節のハードウェアの遮断を加えた。過電流が 3 周期続くまで待つようにした（ADR-10）後は、ソフトウェアの遮断がさらに 2 周期（20 ms）遅れる（仮想評価ボードの VB-05 は 50 ms 以内を合格とする）。U-V 間の短絡では、15 A を超えてから 0.02 ms 以内に遮断し、電流は 50 A を超えない（平均電圧による目安）。
 
@@ -892,7 +894,8 @@ embedded-inverter-blueprint-c/
 ├── library/             include/lib_math.h       src/lib_math.c
 ├── app_main/main.c                 # DI とシナリオ（PC 用。--control で V/f 制御とベクトル制御を選ぶ）
 ├── scenarios/                      # sim_inv --commands 用の指令ファイル
-├── firmware/                       # NUCLEO-G474RE 用の main.c・リンカスクリプト
+├── firmware/                       # NUCLEO-G474RE 用の main.c・inverter_app.c（本体）・リンカスクリプト
+├── rtos/                           # リアルタイム OS（ASP3）を使うファームウェア。本体は inverter_app.c を使う
 ├── tests/                          # GoogleTest。テストレベルごとのフォルダ（テスト設計書 2 章を参照）
 ├── cmake/check_layer_dependencies.cmake・check_layer_includes.cmake   # 層の検査
 └── CMakeLists.txt

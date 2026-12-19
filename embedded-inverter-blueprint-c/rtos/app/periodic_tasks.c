@@ -1,24 +1,25 @@
 /**
  * @file periodic_tasks.c
- * @brief TOPPERS/ASP3 で動かす 1 ms・5 ms・10 ms のタスクの実装
+ * @brief TOPPERS/ASP3 で動かすタスクと割り込みの実装（periodic_tasks.h を参照）
+ *
+ * タスクどうしと割り込みで共有するデータは、制御の処理（ControlPort）と同じ割り込み禁止区間で守る。
+ * ASP3 の loc_cpu は PWM の更新割り込みを止めないので、使わない。割り込み禁止区間の中では、ASP3 の機能を呼ばない。
  */
 #include "periodic_tasks.h"
 
 #include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "board.h"
+#include "inverter_app.h"
 #include "kernel_cfg.h"
 
-#define LINE_SIZE       128U  /**< UART の 1 行の最大の長さ [byte] */
-#define COMMAND_POLL_US 10000 /**< UART の受信を確かめる間隔 [us] */
-#define MAX_LOAD_MS     20L   /**< load で指定できる時間の上限 [ms] */
-#define MAX_LOAD_RUNS   100L  /**< load で指定できる回数の上限 */
-#define LED_TOGGLE_N    50U   /**< LED を反転する間隔 [10 ms のタスクの起動回数] */
+#define INDEX_PWM   PERIODIC_COUNT /**< PWM の更新割り込みの、計測結果の添字 */
+#define STAT_COUNT  (PERIODIC_COUNT + 1) /**< 計測結果の数 */
+#define REPLY_COUNT 4U /**< 送る前の返事をためる数（2 のべき乗） */
 
-/** @brief 周期タスク 1 つの計測結果（時間の単位は CPU のサイクル） */
+/** @brief 周期タスク（または割り込み）1 つの計測結果（時間の単位は CPU のサイクル） */
 typedef struct PeriodStat {
     uint32_t count;        /**< 起動した回数 */
     uint32_t last;         /**< 前回起動した時刻 */
@@ -27,22 +28,33 @@ typedef struct PeriodStat {
     uint32_t exec_max;     /**< 起動してから処理が終わるまでの時間の最大 */
 } PeriodStat;
 
+/** @brief 表示のタスクに渡す返事 */
+typedef struct QueuedReply {
+    bool show_tasks;     /**< true なら、タスクごとの計測結果を送る */
+    InverterReply reply; /**< 指令への返事 */
+} QueuedReply;
+
 intptr_t g_lost[PERIODIC_COUNT];
-static PeriodStat g_stat[PERIODIC_COUNT]; /**< 計測結果（排他: loc_cpu） */
-static uint32_t g_load_us;   /**< 10 ms のタスクの負荷 [us]（排他: loc_cpu） */
-static uint32_t g_load_runs; /**< 負荷を掛ける残りの回数（排他: loc_cpu） */
+volatile uint32_t g_test_load_us;
+volatile uint32_t g_test_load_runs;
+static PeriodStat g_stat[STAT_COUNT];      /**< 計測結果（排他: 割り込み禁止） */
+static QueuedReply g_replies[REPLY_COUNT]; /**< 送る前の返事（排他: 割り込み禁止） */
+static uint32_t g_reply_head; /**< 次に入れる位置（排他: 割り込み禁止） */
+static uint32_t g_reply_tail; /**< 次に取り出す位置（排他: 割り込み禁止） */
 
 /** @brief すべての計測結果を、まだ計測していない状態に戻す */
 static void reset_stats(void)
 {
+    const unsigned int saved = board_irq_lock();
     int i;
 
-    (void)loc_cpu();
-    for (i = 0; i < PERIODIC_COUNT; i++) {
+    for (i = 0; i < STAT_COUNT; i++) {
         g_stat[i] = (PeriodStat){.interval_min = UINT32_MAX};
+    }
+    for (i = 0; i < PERIODIC_COUNT; i++) {
         g_lost[i] = 0;
     }
-    (void)unl_cpu();
+    board_irq_unlock(saved);
 }
 
 /**
@@ -52,7 +64,8 @@ static void reset_stats(void)
  */
 static void record_start(PeriodStat *stat, uint32_t now)
 {
-    (void)loc_cpu();
+    const unsigned int saved = board_irq_lock();
+
     if (stat->count > 0U) {
         const uint32_t interval = now - stat->last; /* 符号なしなので、カウンタが一周しても正しい */
 
@@ -65,44 +78,56 @@ static void record_start(PeriodStat *stat, uint32_t now)
     }
     stat->last = now;
     stat->count++;
-    (void)unl_cpu();
+    board_irq_unlock(saved);
 }
 
 /**
  * @brief 処理時間を記録する
- * @param stat 計測結果
- * @param exec 起動してから処理が終わるまでの時間
+ * @param stat  計測結果
+ * @param start 起動した時刻
  */
-static void record_end(PeriodStat *stat, uint32_t exec)
+static void record_end(PeriodStat *stat, uint32_t start)
 {
-    (void)loc_cpu();
+    const unsigned int saved = board_irq_lock();
+    const uint32_t exec = board_cycle_count() - start;
+
     if (exec > stat->exec_max) {
         stat->exec_max = exec;
     }
-    (void)unl_cpu();
+    board_irq_unlock(saved);
 }
 
-/**
- * @brief 10 ms のタスクが、今回掛ける負荷を取り出す
- * @return 負荷 [us]。掛けないときは 0
- */
-static uint32_t take_load_us(void)
+void init_routine(EXINF exinf)
 {
-    uint32_t load_us = 0U;
+    (void)exinf;
+    reset_stats();
+    inverter_app_init();
+}
 
-    (void)loc_cpu();
-    if (g_load_runs > 0U) {
-        g_load_runs--;
-        load_us = g_load_us;
-    }
-    (void)unl_cpu();
-    return load_us;
+void pwm_update_handler(void)
+{
+    const uint32_t start = board_cycle_count();
+
+    record_start(&g_stat[INDEX_PWM], start);
+    inverter_app_on_pwm_update();
+    record_end(&g_stat[INDEX_PWM], start);
+}
+
+void uart_receive_handler(void)
+{
+    LPUART1_IRQHandler();
+    (void)wup_tsk(TSK_COMMAND); /* すでに起こしてあるときのエラーは無視してよい */
+}
+
+void cpu_fault_handler(void *excinf)
+{
+    (void)excinf;
+    inverter_app_on_cpu_fault();
 }
 
 void periodic_task(EXINF exinf)
 {
     PeriodStat *const stat = &g_stat[exinf];
-    uint32_t runs = 0U;
 
     for (;;) {
         uint32_t start;
@@ -110,33 +135,94 @@ void periodic_task(EXINF exinf)
         (void)slp_tsk(); /* 周期通知で起こされるまで待つ */
         start = board_cycle_count();
         record_start(stat, start);
-
-        /* 制御の処理は、ここに入れる予定。今は 10 ms のタスクの負荷と LED だけ */
-        if (exinf == INDEX_10MS) {
-            runs++;
-            board_led_set(((runs / LED_TOGGLE_N) % 2U) != 0U);
-            board_delay_us(take_load_us());
-        }
-        record_end(stat, board_cycle_count() - start);
+        /* 1 ms・5 ms ごとの処理は、ここに入れる予定 */
+        record_end(stat, start);
     }
 }
 
-/** @brief 計測結果を、周期タスクごとに 1 行ずつ表示する */
-static void send_timing(void)
+void control_period_task(EXINF exinf)
 {
-    static const char *const names[PERIODIC_COUNT] = {"1ms", "5ms", "10ms"};
+    PeriodStat *const stat = &g_stat[exinf];
+
+    for (;;) {
+        uint32_t start;
+
+        (void)slp_tsk(); /* 周期通知で起こされるまで待つ */
+        start = board_cycle_count();
+        record_start(stat, start);
+        inverter_app_on_control_period();
+        if (g_test_load_runs > 0U) {
+            g_test_load_runs--;
+            board_delay_us(g_test_load_us);
+        }
+        record_end(stat, start);
+        (void)wup_tsk(TSK_REPORT);
+    }
+}
+
+/** @brief 返事を表示のタスクに渡す（いっぱいなら捨てる） @param item 返事 */
+static void push_reply(const QueuedReply *item)
+{
+    const unsigned int saved = board_irq_lock();
+
+    if ((g_reply_head - g_reply_tail) < REPLY_COUNT) {
+        g_replies[g_reply_head % REPLY_COUNT] = *item;
+        g_reply_head++;
+    }
+    board_irq_unlock(saved);
+}
+
+/** @brief 返事を 1 つ取り出す @param[out] item 返事 @return 取り出せたら true */
+static bool pop_reply(QueuedReply *item)
+{
+    const unsigned int saved = board_irq_lock();
+    const bool found = g_reply_head != g_reply_tail;
+
+    if (found) {
+        *item = g_replies[g_reply_tail % REPLY_COUNT];
+        g_reply_tail++;
+    }
+    board_irq_unlock(saved);
+    return found;
+}
+
+void command_task(EXINF exinf)
+{
+    char line[INVERTER_LINE_SIZE];
+
+    (void)exinf;
+    for (;;) {
+        while (board_uart_read_line(line, sizeof line)) {
+            QueuedReply item = {.show_tasks = strcmp(line, "timing tasks") == 0};
+
+            if (!item.show_tasks) {
+                if (strcmp(line, "timing reset") == 0) {
+                    reset_stats();
+                }
+                inverter_app_execute(line, &item.reply);
+            }
+            if (item.show_tasks || (item.reply.kind != INVERTER_REPLY_NONE)) {
+                push_reply(&item);
+                (void)wup_tsk(TSK_REPORT);
+            }
+        }
+        (void)slp_tsk(); /* UART で次の文字が届くまで待つ */
+    }
+}
+
+/** @brief 計測結果を、周期タスクと PWM の更新割り込みごとに 1 行ずつ送る */
+static void send_task_timing(void)
+{
+    static const char *const names[STAT_COUNT] = {"1ms", "5ms", "10ms", "pwm"};
     int i;
 
-    for (i = 0; i < PERIODIC_COUNT; i++) {
-        char line[LINE_SIZE];
-        PeriodStat stat;
-        intptr_t lost;
+    for (i = 0; i < STAT_COUNT; i++) {
+        char line[INVERTER_LINE_SIZE];
+        const unsigned int saved = board_irq_lock(); /* 同じ時点の値をまとめて読む */
+        const PeriodStat stat = g_stat[i];
+        const intptr_t lost = (i < PERIODIC_COUNT) ? g_lost[i] : 0;
 
-        (void)loc_cpu(); /* 同じ時点の値をまとめて読む */
-        stat = g_stat[i];
-        lost = g_lost[i];
-        (void)unl_cpu();
-
+        board_irq_unlock(saved);
         if (stat.count < 2U) {
             (void)snprintf(line, sizeof line, "# task=%s not measured\n", names[i]);
         } else {
@@ -151,67 +237,20 @@ static void send_timing(void)
     }
 }
 
-/**
- * @brief `load <ms> <回数>` の引数を読み、負荷を設定する
- * @param text `load ` の後ろの文字列
- * @return 引数が正しければ true
- */
-static bool set_load(const char *text)
+void report_task(EXINF exinf)
 {
-    char *ms_end;
-    char *runs_end;
-    const long ms = strtol(text, &ms_end, 10);
-    const long runs = strtol(ms_end, &runs_end, 10);
-
-    if ((ms_end == text) || (runs_end == ms_end) || (*runs_end != '\0')) {
-        return false;
-    }
-    if ((ms < 1L) || (ms > MAX_LOAD_MS) || (runs < 1L) || (runs > MAX_LOAD_RUNS)) {
-        return false;
-    }
-    (void)loc_cpu();
-    g_load_us = (uint32_t)ms * 1000U;
-    g_load_runs = (uint32_t)runs;
-    (void)unl_cpu();
-    return true;
-}
-
-/**
- * @brief UART で受け取った 1 行を実行する
- * @param line 1 行
- */
-static void handle_line(const char *line)
-{
-    static const char load[] = "load ";
-
-    if (line[0] == '\0') {
-        return;
-    }
-    if (strcmp(line, "timing") == 0) {
-        send_timing();
-        return;
-    }
-    if (strcmp(line, "timing reset") == 0) {
-        reset_stats();
-        return;
-    }
-    if ((strncmp(line, load, sizeof load - 1U) == 0) && set_load(&line[sizeof load - 1U])) {
-        return;
-    }
-    board_uart_write("# command error\n");
-}
-
-void command_task(EXINF exinf)
-{
-    char line[LINE_SIZE];
+    QueuedReply item;
 
     (void)exinf;
-    reset_stats();
-    board_uart_write("# ASP3 periodic tasks: 1 ms, 5 ms, 10 ms\n");
     for (;;) {
-        while (board_uart_read_line(line, sizeof line)) {
-            handle_line(line);
+        (void)slp_tsk(); /* 制御周期が終わるか、返事ができるまで待つ */
+        inverter_app_report();
+        while (pop_reply(&item)) {
+            if (item.show_tasks) {
+                send_task_timing();
+            } else {
+                inverter_app_send_reply(&item.reply);
+            }
         }
-        (void)dly_tsk(COMMAND_POLL_US);
     }
 }
