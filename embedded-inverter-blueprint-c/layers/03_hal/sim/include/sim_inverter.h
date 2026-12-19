@@ -79,6 +79,14 @@ float sim_inverter_get_inductance_h(const SimInverter *inv);
 float sim_inverter_get_min_inductance_h(const SimInverter *inv, float dt_s);
 
 /**
+ * @brief 模擬モータのゲートが有効かを返す
+ * @param inv 模擬インバータ
+ * @return true: 有効 / false: 遮断
+ * @trace SPEC-PARAM-006
+ */
+bool sim_inverter_is_gate_on(const SimInverter *inv);
+
+/**
  * @brief 模擬モータの時間を 1 ステップ進める
  * @param inv  模擬インバータ
  * @param dt_s 積分刻み [s]

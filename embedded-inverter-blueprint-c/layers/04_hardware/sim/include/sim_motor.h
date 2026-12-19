@@ -105,6 +105,14 @@ void sim_motor_open_gate(SimMotor *m);
  */
 float sim_motor_get_current_a(const SimMotor *m);
 
+/**
+ * @brief ゲートが有効かを取得する
+ * @param m 模擬モータ
+ * @return true: 有効 / false: 遮断
+ * @trace SPEC-PARAM-006
+ */
+bool sim_motor_is_gate_on(const SimMotor *m);
+
 #ifdef __cplusplus
 }
 #endif

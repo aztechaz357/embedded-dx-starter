@@ -89,6 +89,11 @@ float sim_inverter_get_min_inductance_h(const SimInverter *inv, float dt_s)
     return sim_motor_min_inductance(&inv->motor, dt_s);
 }
 
+bool sim_inverter_is_gate_on(const SimInverter *inv)
+{
+    return sim_motor_is_gate_on(&inv->motor);
+}
+
 void sim_inverter_step(SimInverter *inv, float dt_s)
 {
     sim_motor_step(&inv->motor, dt_s);

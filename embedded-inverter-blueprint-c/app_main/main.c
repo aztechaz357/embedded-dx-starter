@@ -36,7 +36,9 @@
 #include "sim_input.h"
 #include "sim_inverter.h"
 #include "sim_options.h"
+#include "sim_target.h"
 #include "sim_vec_inverter.h"
+#include "sim_watch.h"
 
 /** @brief 標準シナリオ（0.1 s で 50 Hz 運転、1.5 s で負荷抵抗を 5 Ω に急減） */
 static SimTimedCommand g_scenario[] = {
@@ -55,12 +57,15 @@ static SimTimedCommand g_vec_scenario[] = {
  * @param cmd    指令
  * @param step   今の制御周期の番号
  * @param target 反映する先
- * @trace SPEC-SIM-007 SPEC-VEC-023 SPEC-PARAM-001 SPEC-PARAM-005
+ * @param watch  選んだ変数
+ * @trace SPEC-SIM-007 SPEC-VEC-023 SPEC-PARAM-001 SPEC-PARAM-005 SPEC-PARAM-006
  */
-static void apply_one(const SimCommand *cmd, long step, const SimTarget *target)
+static void apply_one(const SimCommand *cmd, long step, const SimTarget *target, SimWatch *watch)
 {
     if (cmd->kind == SIM_CMD_DEBUG) {
-        sim_debug_execute(cmd->text, target, (double)step * SIM_DT_S, stdout);
+        if (!sim_watch_execute(cmd->text, target, watch, stdout)) {
+            sim_debug_execute(cmd->text, target, (double)step * SIM_DT_S, stdout);
+        }
     } else if (target->control == SIM_CONTROL_VECTOR) {
         sim_command_apply_vec(cmd, target->vapp, target->pmsm);
     } else if (!sim_command_apply(cmd, target->app, target->motor)) {
@@ -122,10 +127,12 @@ static bool load_scenario(const SimOptions *opt, SimScript *script)
  * @param step     今の制御周期の番号
  * @param use_stdin true: 標準入力から届いた指令も反映する
  * @param target   指令を反映する先
+ * @param watch    選んだ変数
  * @return true: 続ける / false: quit を受け取った
  * @trace SPEC-SIM-007
  */
-static bool apply_commands(SimScript *script, long step, bool use_stdin, const SimTarget *target)
+static bool apply_commands(SimScript *script, long step, bool use_stdin, const SimTarget *target,
+                           SimWatch *watch)
 {
     const SimCommand *cmd;
     char line[SIM_INPUT_LINE];
@@ -134,7 +141,7 @@ static bool apply_commands(SimScript *script, long step, bool use_stdin, const S
         if (cmd->kind == SIM_CMD_QUIT) {
             return false;
         }
-        apply_one(cmd, step, target);
+        apply_one(cmd, step, target, watch);
     }
     while (use_stdin && sim_input_poll(line, sizeof line)) {
         SimCommand in;
@@ -144,7 +151,7 @@ static bool apply_commands(SimScript *script, long step, bool use_stdin, const S
             if (in.kind == SIM_CMD_QUIT) {
                 return false;
             }
-            apply_one(&in, step, target);
+            apply_one(&in, step, target, watch);
             break;
         case SIM_CMD_PARSE_ERROR:
             (void)fprintf(stderr, "sim_inv: 指令を無視しました（%s）\n", err);
@@ -239,6 +246,7 @@ int main(int argc, char *argv[])
     VecInverterIo vio;
     VecAppContext vapp;
     SimTarget target;
+    SimWatch watch = {0U, {0U}};
     long last_step;
     long k;
     double t0 = 0.0;
@@ -290,7 +298,7 @@ int main(int argc, char *argv[])
         if (opt.realtime) {
             sim_clock_sleep_until(t0 + (double)k * SIM_DT_S);
         }
-        if (!apply_commands(&script, k, use_stdin, &target)) {
+        if (!apply_commands(&script, k, use_stdin, &target, &watch)) {
             break; /* quit */
         }
 
@@ -300,6 +308,7 @@ int main(int argc, char *argv[])
             app_tick(&app, dt);
             printf("%.2f,%s,%.2f,%.2f,%.3f\n", t, app_state_name(app_get_state(&app)),
                    app_get_freq_hz(&app), app_get_voltage_v(&app), app_get_current_a(&app));
+            sim_watch_print(&watch, &target, (double)t, stdout);
         }
         if (opt.realtime && (fflush(stdout) == EOF || ferror(stdout))) {
             break; /* 出力先が閉じられた */

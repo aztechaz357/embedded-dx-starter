@@ -12,7 +12,7 @@
 
 | 実装 | 対象の仕様（実装済） | 実装へのトレースあり | 検証ありの仕様 | 未トレース |
 |---|---:|---:|---:|---:|
-| C 言語版 | 97 | 88 / 88 | 97 / 97 | ✅ 0 |
+| C 言語版 | 99 | 89 / 90 | 99 / 99 | ❌ 1 |
 | Rust 版 | 91 | 82 / 82 | 91 / 91 | ✅ 0 |
 | 波形表示ツール（Python） | 17 | 15 / 15 | 17 / 17 | ✅ 0 |
 
@@ -170,7 +170,7 @@
 | REQ-TASK-02 | **SPEC-TASK-004** 割り込み禁止区間を出るときは、入る前の状態に戻す。入る前から禁止されていれば、禁止のままにする | [ControlPort](../../embedded-inverter-blueprint-c/layers/01_app/include/control_task.h) | [UT-TASK-06](../../embedded-inverter-blueprint-c/tests/component/test_control_task.cpp) | [ControlTask::lock](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | [UT-TASK-06](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | 対象外 | 対象外 | ✅ |
 | REQ-TASK-02 | **SPEC-TASK-005** アプリケーションを登録するまでは、割り込みが起きても何もしない | 対象外 | 対象外 | [ControlTask::install](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::on_timer](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs)<br>[ControlTask::with](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | [UT-TASK-02](../../embedded-inverter-blueprint-rs/crates/01_app/src/control_task.rs) | 対象外 | 対象外 | ✅ |
 
-### PARAM — 設定値の変更
+### PARAM — 設定値の変更と変数の計測
 
 | 要求 | 仕様 | C 言語版 実装 | C 言語版 検証 | Rust 版 実装 | Rust 版 検証 | 波形表示ツール（Python） 実装 | 波形表示ツール（Python） 検証 | 判定 |
 |---|---|---|---|---|---|---|---|---|
@@ -179,6 +179,8 @@
 | REQ-PARAM-02 | **SPEC-PARAM-003** 過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、起動したときの値より大きくできない。 判定回数は 1 以上とする。変えても、過電流の判定が続いた回数は 0 に戻さない | [app_set_param](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[app_get_param_range](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[param_check](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_param.h)<br>[vf_get_param_range](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h)<br>[vf_set_param](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | [UT-APP-25](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-26](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-APP-27](../../embedded-inverter-blueprint-c/tests/component/test_app_state.cpp)<br>[UT-MW-22](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[UT-MW-23](../../embedded-inverter-blueprint-c/tests/component/test_middleware_vf.cpp)<br>[IT-SDBG-03](../../embedded-inverter-blueprint-c/tests/integration/test_sim_debug.cpp)<br>[ST-RT-07](../../embedded-inverter-blueprint-c/tests/system/test_sim_realtime.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
 | REQ-PARAM-03 | **SPEC-PARAM-004** 模擬モータの負荷抵抗とインダクタンスを、動作中にいつでも変えられる。変えた瞬間の電流は変えない | [sim_inverter_set_inductance_h](../../embedded-inverter-blueprint-c/layers/03_hal/sim/include/sim_inverter.h)<br>[sim_motor_set_inductance](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_motor.h) | [UT-DRV-04](../../embedded-inverter-blueprint-c/tests/component/test_hardware_sim_motor.cpp)<br>[IT-HSIM-05](../../embedded-inverter-blueprint-c/tests/integration/test_hal_sim.cpp)<br>[IT-SDBG-02](../../embedded-inverter-blueprint-c/tests/integration/test_sim_debug.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
 | REQ-PARAM-03 | **SPEC-PARAM-005** 模擬モータの抵抗 × 制御周期 ÷ インダクタンスが 1 を超える組み合わせは、理由を出して断る。 負荷抵抗を変える指令（SPEC-SIM-007 の load）でも同じとする | [apply_one](../../embedded-inverter-blueprint-c/app_main/main.c)<br>[sim_inverter_get_max_load_ohm](../../embedded-inverter-blueprint-c/layers/03_hal/sim/include/sim_inverter.h)<br>[sim_inverter_get_min_inductance_h](../../embedded-inverter-blueprint-c/layers/03_hal/sim/include/sim_inverter.h)<br>[sim_motor_max_resistance](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_motor.h)<br>[sim_motor_min_inductance](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_motor.h) | [UT-DRV-04](../../embedded-inverter-blueprint-c/tests/component/test_hardware_sim_motor.cpp)<br>[IT-HSIM-05](../../embedded-inverter-blueprint-c/tests/integration/test_hal_sim.cpp)<br>[IT-SCMD-03](../../embedded-inverter-blueprint-c/tests/integration/test_sim_command_apply.cpp)<br>[IT-SDBG-03](../../embedded-inverter-blueprint-c/tests/integration/test_sim_debug.cpp) | [SimInverter::max_load_ohm](../../embedded-inverter-blueprint-rs/crates/03_hal_sim/src/lib.rs)<br>[SimMotor::max_resistance_ohm](../../embedded-inverter-blueprint-rs/crates/04_hardware_sim/src/lib.rs)<br>[apply](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs)<br>[Target::apply](../../embedded-inverter-blueprint-rs/crates/app_main/src/main.rs) | [IT-HSIM-05](../../embedded-inverter-blueprint-rs/crates/03_hal_sim/tests/integration_hal_sim.rs)<br>[UT-DRV-04](../../embedded-inverter-blueprint-rs/crates/04_hardware_sim/src/lib.rs)<br>[IT-SCMD-03](../../embedded-inverter-blueprint-rs/crates/app_main/src/command.rs) | 対象外 | 対象外 | ✅ |
+| REQ-PARAM-04 | **SPEC-PARAM-006** 計測できる変数の一覧（名前・単位）を返す。V/f 制御では、出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数・ゲートの状態・負荷抵抗とする | [apply_one](../../embedded-inverter-blueprint-c/app_main/main.c)<br>[app_get_target_hz](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[app_get_run_cmd](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[app_get_oc_count](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h)<br>[vf_get_target_hz](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h)<br>[sim_inverter_is_gate_on](../../embedded-inverter-blueprint-c/layers/03_hal/sim/include/sim_inverter.h)<br>[sim_motor_is_gate_on](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_motor.h) | [UT-SCMD-11](../../embedded-inverter-blueprint-c/tests/component/test_sim_command.cpp)<br>[IT-SWCH-01](../../embedded-inverter-blueprint-c/tests/integration/test_sim_watch.cpp)<br>[IT-SWCH-02](../../embedded-inverter-blueprint-c/tests/integration/test_sim_watch.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
+| REQ-PARAM-04 | **SPEC-PARAM-007** 名前で選んだ変数（8 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として出す。選ばなければ出力は変わらない。知らない名前・重複・多すぎる指定は理由を返して断り、前の選択のままとする | ❌ | [IT-SWCH-02](../../embedded-inverter-blueprint-c/tests/integration/test_sim_watch.cpp)<br>[IT-SWCH-03](../../embedded-inverter-blueprint-c/tests/integration/test_sim_watch.cpp)<br>[ST-RT-08](../../embedded-inverter-blueprint-c/tests/system/test_sim_realtime.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ❌ |
 
 ### FW — 評価ボードのファームウェア
 
@@ -294,6 +296,8 @@
 | SPEC-PARAM-003 | ●2 | ●3 |  |  |  |  |  |  |  | ○7 |
 | SPEC-PARAM-004 |  |  | ●1 | ●1 |  |  |  |  |  | ○3 |
 | SPEC-PARAM-005 |  |  | ●2 | ●2 | ●1 |  |  |  |  | ○4 |
+| SPEC-PARAM-006 | ●3 | ●1 | ●1 | ●1 | ●1 |  |  |  |  | ○3 |
+| SPEC-PARAM-007 |  |  |  |  |  |  |  |  |  | ○3 |
 | SPEC-FW-001 |  |  | ●3 |  |  |  | ●4 |  |  |  |
 | SPEC-FW-002 |  |  |  |  |  |  | ●5 |  |  |  |
 | SPEC-FW-003 |  |  |  |  |  |  | ●2 |  |  |  |
@@ -446,6 +450,9 @@
 | 01_app | [layers/01_app/include/app_state.h](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h) | app_get_freq_hz | 実装 | SPEC-CMD-007 |
 | 01_app | [layers/01_app/include/app_state.h](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h) | app_get_voltage_v | 実装 | SPEC-CMD-007 |
 | 01_app | [layers/01_app/include/app_state.h](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h) | app_get_current_a | 実装 | SPEC-CMD-007 |
+| 01_app | [layers/01_app/include/app_state.h](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h) | app_get_target_hz | 実装 | SPEC-PARAM-006 |
+| 01_app | [layers/01_app/include/app_state.h](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h) | app_get_run_cmd | 実装 | SPEC-PARAM-006 |
+| 01_app | [layers/01_app/include/app_state.h](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h) | app_get_oc_count | 実装 | SPEC-PARAM-006 |
 | 01_app | [layers/01_app/include/app_state.h](../../embedded-inverter-blueprint-c/layers/01_app/include/app_state.h) | app_state_name | 実装 | SPEC-CMD-008, SPEC-CMD-009 |
 | 01_app | [layers/01_app/include/app_vec.h](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h) | vec_app_init | 実装 | SPEC-CMD-001, SPEC-VEC-005, SPEC-PROT-012 |
 | 01_app | [layers/01_app/include/app_vec.h](../../embedded-inverter-blueprint-c/layers/01_app/include/app_vec.h) | vec_app_start | 実装 | SPEC-CMD-002, SPEC-PROT-006, SPEC-VEC-012 |
@@ -502,6 +509,7 @@
 | 02_middleware | [layers/02_middleware/include/control_vf.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | oc_filter_update | 実装 | SPEC-PROT-011, SPEC-PROT-012 |
 | 02_middleware | [layers/02_middleware/include/control_vf.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | oc_filter_get_count | 実装 | SPEC-PROT-011 |
 | 02_middleware | [layers/02_middleware/include/control_vf.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | vf_get_freq_hz | 実装 | SPEC-CMD-007 |
+| 02_middleware | [layers/02_middleware/include/control_vf.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/control_vf.h) | vf_get_target_hz | 実装 | SPEC-PARAM-006 |
 | 02_middleware | [layers/02_middleware/include/inverter_io.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/inverter_io.h) | HalInverter | 実装 | SPEC-ARCH-001 |
 | 02_middleware | [layers/02_middleware/include/inverter_io.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/inverter_io.h) | inverter_io_measure | 実装 | SPEC-ARCH-001, SPEC-PROT-009 |
 | 02_middleware | [layers/02_middleware/include/inverter_io.h](../../embedded-inverter-blueprint-c/layers/02_middleware/include/inverter_io.h) | inverter_io_output | 実装 | SPEC-ARCH-001, SPEC-VF-004 |
@@ -522,6 +530,7 @@
 | 03_hal | [layers/03_hal/sim/include/sim_inverter.h](../../embedded-inverter-blueprint-c/layers/03_hal/sim/include/sim_inverter.h) | sim_inverter_set_inductance_h | 実装 | SPEC-PARAM-004 |
 | 03_hal | [layers/03_hal/sim/include/sim_inverter.h](../../embedded-inverter-blueprint-c/layers/03_hal/sim/include/sim_inverter.h) | sim_inverter_get_inductance_h | 実装 | SPEC-PARAM-001 |
 | 03_hal | [layers/03_hal/sim/include/sim_inverter.h](../../embedded-inverter-blueprint-c/layers/03_hal/sim/include/sim_inverter.h) | sim_inverter_get_min_inductance_h | 実装 | SPEC-PARAM-005 |
+| 03_hal | [layers/03_hal/sim/include/sim_inverter.h](../../embedded-inverter-blueprint-c/layers/03_hal/sim/include/sim_inverter.h) | sim_inverter_is_gate_on | 実装 | SPEC-PARAM-006 |
 | 03_hal | [layers/03_hal/sim/include/sim_inverter.h](../../embedded-inverter-blueprint-c/layers/03_hal/sim/include/sim_inverter.h) | sim_inverter_step | 実装 | SPEC-SIM-001 |
 | 03_hal | [layers/03_hal/sim/include/sim_inverter.h](../../embedded-inverter-blueprint-c/layers/03_hal/sim/include/sim_inverter.h) | sim_inverter_as_hal | 実装 | SPEC-ARCH-001 |
 | 03_hal | [layers/03_hal/sim/include/sim_vec_inverter.h](../../embedded-inverter-blueprint-c/layers/03_hal/sim/include/sim_vec_inverter.h) | sim_vec_inverter_init | 実装 | SPEC-VEC-018 |
@@ -560,6 +569,7 @@
 | 04_hardware | [layers/04_hardware/sim/include/sim_motor.h](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_motor.h) | sim_motor_apply_voltage | 実装 | SPEC-SIM-001 |
 | 04_hardware | [layers/04_hardware/sim/include/sim_motor.h](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_motor.h) | sim_motor_open_gate | 実装 | SPEC-SIM-001 |
 | 04_hardware | [layers/04_hardware/sim/include/sim_motor.h](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_motor.h) | sim_motor_get_current_a | 実装 | SPEC-SIM-001 |
+| 04_hardware | [layers/04_hardware/sim/include/sim_motor.h](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_motor.h) | sim_motor_is_gate_on | 実装 | SPEC-PARAM-006 |
 | 04_hardware | [layers/04_hardware/sim/include/sim_pmsm.h](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_pmsm.h) | sim_pmsm_init | 実装 | SPEC-VEC-018 |
 | 04_hardware | [layers/04_hardware/sim/include/sim_pmsm.h](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_pmsm.h) | sim_pmsm_set_load_torque | 実装 | SPEC-VEC-020 |
 | 04_hardware | [layers/04_hardware/sim/include/sim_pmsm.h](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_pmsm.h) | sim_pmsm_step | 実装 | SPEC-VEC-018, SPEC-VEC-019, SPEC-VEC-020 |
@@ -568,7 +578,7 @@
 | 04_hardware | [layers/04_hardware/sim/include/sim_pmsm.h](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_pmsm.h) | sim_pmsm_open_gate | 実装 | SPEC-VEC-019 |
 | 04_hardware | [layers/04_hardware/sim/include/sim_pmsm.h](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_pmsm.h) | sim_pmsm_get_currents | 実装 | SPEC-VEC-018 |
 | 04_hardware | [layers/04_hardware/sim/include/sim_pmsm.h](../../embedded-inverter-blueprint-c/layers/04_hardware/sim/include/sim_pmsm.h) | sim_pmsm_get_angle_rad | 実装 | SPEC-VEC-018 |
-| app_main | [app_main/main.c](../../embedded-inverter-blueprint-c/app_main/main.c) | apply_one | 実装 | SPEC-SIM-007, SPEC-VEC-023, SPEC-PARAM-001, SPEC-PARAM-005 |
+| app_main | [app_main/main.c](../../embedded-inverter-blueprint-c/app_main/main.c) | apply_one | 実装 | SPEC-SIM-007, SPEC-VEC-023, SPEC-PARAM-001, SPEC-PARAM-005, SPEC-PARAM-006 |
 | app_main | [app_main/main.c](../../embedded-inverter-blueprint-c/app_main/main.c) | load_scenario | 実装 | SPEC-SIM-002, SPEC-SIM-008 |
 | app_main | [app_main/main.c](../../embedded-inverter-blueprint-c/app_main/main.c) | apply_commands | 実装 | SPEC-SIM-007 |
 | app_main | [app_main/main.c](../../embedded-inverter-blueprint-c/app_main/main.c) | run_vector_row | 実装 | SPEC-VEC-010, SPEC-VEC-017, SPEC-VEC-018 |
@@ -712,7 +722,7 @@
 | tests | [tests/component/test_sim_command.cpp](../../embedded-inverter-blueprint-c/tests/component/test_sim_command.cpp) | UT-SCMD-06 | 検証 | SPEC-SIM-008 |
 | tests | [tests/component/test_sim_command.cpp](../../embedded-inverter-blueprint-c/tests/component/test_sim_command.cpp) | UT-SCMD-07 | 検証 | SPEC-SIM-008 |
 | tests | [tests/component/test_sim_command.cpp](../../embedded-inverter-blueprint-c/tests/component/test_sim_command.cpp) | UT-SCMD-09 | 検証 | SPEC-VEC-023 |
-| tests | [tests/component/test_sim_command.cpp](../../embedded-inverter-blueprint-c/tests/component/test_sim_command.cpp) | UT-SCMD-11 | 検証 | SPEC-PARAM-001 |
+| tests | [tests/component/test_sim_command.cpp](../../embedded-inverter-blueprint-c/tests/component/test_sim_command.cpp) | UT-SCMD-11 | 検証 | SPEC-PARAM-001, SPEC-PARAM-006 |
 | tests | [tests/component/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/component/test_sim_options.cpp) | UT-OPT-01 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
 | tests | [tests/component/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/component/test_sim_options.cpp) | UT-OPT-02 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
 | tests | [tests/component/test_sim_options.cpp](../../embedded-inverter-blueprint-c/tests/component/test_sim_options.cpp) | UT-OPT-03 | 検証 | SPEC-SIM-006 |
@@ -757,6 +767,9 @@
 | tests | [tests/integration/test_sim_debug.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_sim_debug.cpp) | IT-SDBG-02 | 検証 | SPEC-PARAM-001, SPEC-PARAM-004 |
 | tests | [tests/integration/test_sim_debug.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_sim_debug.cpp) | IT-SDBG-03 | 検証 | SPEC-PARAM-002, SPEC-PARAM-003, SPEC-PARAM-005 |
 | tests | [tests/integration/test_sim_debug.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_sim_debug.cpp) | IT-SDBG-04 | 検証 | SPEC-PARAM-002 |
+| tests | [tests/integration/test_sim_watch.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_sim_watch.cpp) | IT-SWCH-01 | 検証 | SPEC-PARAM-006 |
+| tests | [tests/integration/test_sim_watch.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_sim_watch.cpp) | IT-SWCH-02 | 検証 | SPEC-PARAM-006, SPEC-PARAM-007 |
+| tests | [tests/integration/test_sim_watch.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_sim_watch.cpp) | IT-SWCH-03 | 検証 | SPEC-PARAM-007 |
 | tests | [tests/system/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/system/test_sim_realtime.cpp) | ST-RT-01 | 検証 | SPEC-SIM-005, SPEC-SIM-006 |
 | tests | [tests/system/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/system/test_sim_realtime.cpp) | ST-RT-02 | 検証 | SPEC-SIM-005 |
 | tests | [tests/system/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/system/test_sim_realtime.cpp) | ST-RT-03 | 検証 | SPEC-SIM-006 |
@@ -764,6 +777,7 @@
 | tests | [tests/system/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/system/test_sim_realtime.cpp) | ST-RT-05 | 検証 | SPEC-SIM-008 |
 | tests | [tests/system/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/system/test_sim_realtime.cpp) | ST-RT-06 | 検証 | SPEC-SIM-007, SPEC-SIM-008 |
 | tests | [tests/system/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/system/test_sim_realtime.cpp) | ST-RT-07 | 検証 | SPEC-PARAM-001, SPEC-PARAM-003 |
+| tests | [tests/system/test_sim_realtime.cpp](../../embedded-inverter-blueprint-c/tests/system/test_sim_realtime.cpp) | ST-RT-08 | 検証 | SPEC-PARAM-007 |
 | tests | [tests/system/test_sim_scenario.cpp](../../embedded-inverter-blueprint-c/tests/system/test_sim_scenario.cpp) | ST-01 | 検証 | SPEC-CMD-001, SPEC-SIM-002, SPEC-SIM-003 |
 | tests | [tests/system/test_sim_scenario.cpp](../../embedded-inverter-blueprint-c/tests/system/test_sim_scenario.cpp) | ST-02 | 検証 | SPEC-CMD-002, SPEC-CMD-003, SPEC-VF-001, SPEC-VF-005, SPEC-SIM-001, SPEC-SIM-002 |
 | tests | [tests/system/test_sim_scenario.cpp](../../embedded-inverter-blueprint-c/tests/system/test_sim_scenario.cpp) | ST-03 | 検証 | SPEC-VF-002, SPEC-VF-007, SPEC-SIM-001 |

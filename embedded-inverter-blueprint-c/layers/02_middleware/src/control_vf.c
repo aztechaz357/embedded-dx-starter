@@ -179,3 +179,8 @@ float vf_get_freq_hz(const VfController *vf)
 {
     return vf->freq_hz;
 }
+
+float vf_get_target_hz(const VfController *vf)
+{
+    return vf->target_hz;
+}

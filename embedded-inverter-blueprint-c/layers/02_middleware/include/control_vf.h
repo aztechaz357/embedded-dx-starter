@@ -186,6 +186,14 @@ unsigned int oc_filter_get_count(const OcFilter *filter);
  */
 float vf_get_freq_hz(const VfController *vf);
 
+/**
+ * @brief 目標周波数を取得する
+ * @param vf 制御器
+ * @return 目標周波数 [Hz]
+ * @trace SPEC-PARAM-006
+ */
+float vf_get_target_hz(const VfController *vf);
+
 #ifdef __cplusplus
 }
 #endif

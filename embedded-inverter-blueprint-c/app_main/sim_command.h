@@ -13,8 +13,8 @@
  * | `torque <N·m>`  | 仮想 PMSM の負荷トルクを変える（ベクトル制御） |
  * | `quit`          | シミュレーションを終える                     |
  *
- * 設定値を見る・変える指令（`params`・`set <名前> <値>`）は、行をそのまま SimCommand::text に入れて返す。
- * 中身の解析と実行は sim_debug.h で行い、ファームウェアでは使えない。
+ * 設定値の指令（`params`・`set <名前> <値>`）と変数の指令（`vars`・`watch <名前>,…`）は、行をそのまま
+ * SimCommand::text に入れて返す。中身の解析と実行は sim_debug.h・sim_watch.h で行い、ファームウェアでは使えない。
  *
  * 前後の空白と行末の CR は無視する。空の行は指令なしとして読み飛ばす。
  * 選んだ制御方式のモータにない量を変える指令（V/f 制御の torque、ベクトル制御の load）は、反映するときに無視する。
@@ -52,7 +52,7 @@ typedef enum {
     SIM_CMD_RESET,   /**< 異常リセット */
     SIM_CMD_LOAD,    /**< 負荷抵抗の変更（value: 抵抗 [Ω]） */
     SIM_CMD_QUIT,    /**< 終了 */
-    SIM_CMD_DEBUG,   /**< 設定値を見る・変える指令（text: 行の全体） */
+    SIM_CMD_DEBUG,   /**< 設定値と変数の指令（text: 行の全体） */
     SIM_CMD_TORQUE   /**< 負荷トルクの変更（value: トルク [N·m]） */
 } SimCmdKind;
 

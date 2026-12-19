@@ -59,3 +59,8 @@ float sim_motor_get_current_a(const SimMotor *m)
 {
     return m->current_a;
 }
+
+bool sim_motor_is_gate_on(const SimMotor *m)
+{
+    return m->gate_on;
+}

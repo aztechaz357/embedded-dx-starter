@@ -50,8 +50,8 @@ flowchart TB
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
 | コンポーネントテスト | `UT-` | 136 | UT-APP 27、UT-AVEC 8、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MW 24、UT-OPT 10、UT-PMSM 7、UT-SCMD 8、UT-STM 14、UT-TASK 9、UT-VEC 16 |
-| コンポーネント統合テスト | `IT-` | 20 | IT-CTRL 5、IT-HSIM 5、IT-SCMD 3、IT-SDBG 4、IT-STM 3 |
-| システムテスト | `ST-`・`VB-`・`RT-` | 43 | RT 10、ST 11、ST-RT 7、VB 15 |
+| コンポーネント統合テスト | `IT-` | 23 | IT-CTRL 5、IT-HSIM 5、IT-SCMD 3、IT-SDBG 4、IT-STM 3、IT-SWCH 3 |
+| システムテスト | `ST-`・`VB-`・`RT-` | 44 | RT 10、ST 11、ST-RT 8、VB 15 |
 | システム統合テスト | `SIT-` | 6 | SIT-TOOL 6 |
 | 受け入れテスト | `AT-` | 6 | AT 6 |
 | 静的な検査（テストレベルではない） | `SA-` | 5 | SA 5 |
@@ -485,7 +485,7 @@ UT-SCMD-08 は Rust 版だけのテスト（行の組み立て）なので、C �
 | UT-SCMD-06 | `ScriptRejectsInvalidLines`<br>誤った指令ファイルは行の番号を付けて拒否する | 1. 誤りを 1 つ含むファイルをそれぞれ読む | ・すべて false<br>・時刻が戻るファイル（2 行目）の理由は "2 行目" で始まる | SPEC-SIM-008 |
 | UT-SCMD-07 | `EmptyScriptHasNoCommands`<br>空の指令ファイルは指令なしになる | 1. "# nothing\n" を読み、周期 0 で sim_script_next を呼ぶ | ・読めて、指令は 0 個、取り出せる指令はない | SPEC-SIM-008 |
 | UT-SCMD-09 | `ParsesTorqueWithinRange`<br>torque で負荷トルクを指定し、範囲の外と値なしは拒否する | 1. "torque 1.5"、"torque 0"、"torque 10" を解析する<br>2. "torque -0.1"、"torque 10.1"、"torque"、"torque abc"、"torque 1 2" を解析する | ・手順 1: SIM_CMD_PARSE_OK、種類 SIM_CMD_TORQUE、値 1.5・0・10<br>・手順 2: SIM_CMD_PARSE_ERROR。範囲の外は理由に "0〜10 N·m"、ほかは "torque には" を含む | SPEC-VEC-023 |
-| UT-SCMD-11 | `KeepsDebugCommandText`<br>設定値の指令は、行をそのまま取り出す | 1. "params"、"set v_per_hz 5" を解析する<br>2. "stop" を解析する | ・手順 1: 種類は SIM_CMD_DEBUG で、text は元の行と同じ<br>・手順 2: text は空の文字列 | SPEC-PARAM-001 |
+| UT-SCMD-11 | `KeepsDebugCommandText`<br>設定値の指令は、行をそのまま取り出す | 1. "params"、"set v_per_hz 5"、"vars"、"watch freq_hz,run_cmd" を解析する<br>2. "stop" を解析する | ・手順 1: 種類は SIM_CMD_DEBUG で、text は元の行と同じ<br>・手順 2: text は空の文字列 | SPEC-PARAM-001<br>SPEC-PARAM-006 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-SCMD:end -->
@@ -563,6 +563,18 @@ HAL の関数を通して模擬モータ・仮想 PMSM を動かし、つなぎ�
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:IT-SDBG:end -->
 
+#### 5.2.6 変数の指令 ＋ Application 層 ＋ 模擬モータ `test_sim_watch`
+
+<!-- usdm:test-cases:c:IT-SWCH:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| IT-SWCH-01 | `ListsVariables`<br>vars で変数の一覧を返す | 1. V/f 制御で vars を実行する<br>2. ベクトル制御で vars を実行する<br>3. vars all、params を実行する | ・手順 1: 8 つの変数が 1 行ずつ出て、最後に "# end vars"<br>・手順 2: "# end vars" だけ<br>・手順 3: vars all は "# error vars"、params は変数の指令ではないので何もしない | SPEC-PARAM-006 |
+| IT-SWCH-02 | `PrintsSelectedValuesInOrder`<br>選んだ変数の今の値を、選んだ順に出す | 1. 何も選ばずに出す<br>2. 8 つすべてを選んで出す<br>3. 50 Hz で運転し、1 周期進めてから出す<br>4. しきい値を 1 A に下げて運転し直し、電流が 1 A を超えた周期で出す<br>5. watch off の後に出す | ・手順 1・5: 何も出ない<br>・手順 2: 抵抗だけ 20、ほかは 0<br>・手順 3: 周波数 0.5、電圧 2、電流 0、目標 50、運転指令 1、判定 0 回、ゲート 1、抵抗 20<br>・手順 4: 判定が続いた回数は 1 | SPEC-PARAM-006<br>SPEC-PARAM-007 |
+| IT-SWCH-03 | `RejectsWithReasonAndKeepsSelection`<br>受け付けない watch は、理由を返して選択を変えない | 1. target_hz を選ぶ<br>2. 知らない名前・名前の一部・空の名前・重複・名前なし・余分な語を指定する | ・すべて "# error watch" と理由が返り、target_hz を出し続ける | SPEC-PARAM-007 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:c:IT-SWCH:end -->
+
 ### 5.3 システムテスト（ST・VB）
 
 `sim_inv` のテストは `tests/system/` に置く。
@@ -611,6 +623,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | ST-RT-05 | `StandardCommandsFileMatchesBuiltInScenario`<br>標準シナリオの指令ファイルで、オプションなしと同じ CSV を出す | 1. sim_inv（オプションなし）を起動する<br>2. sim_inv --commands scenarios/standard.txt を起動する | ・2 つの出力が全行一致する（ヘッダ ＋ 251 行） | SPEC-SIM-008 |
 | ST-RT-06 | `OverloadRecoveryCommandsFile`<br>指令ファイルで過電流から復帰して再運転できる | 1. sim_inv --commands scenarios/overload-recovery.txt --duration 5 を起動する | ・状態は STOP → RUN → FAULT → STOP → RUN → STOP の順に変わる<br>・2.00 s の行は STOP（reset を周期の始めに反映）、2.10 s の行は RUN<br>・4.00 s の quit で終わる（最後の行は 3.99 s、ヘッダ ＋ 400 行） | SPEC-SIM-007<br>SPEC-SIM-008 |
 | ST-RT-07 | `AccelRateChangesWhileRunning`<br>運転中に加減速レートを変えると、加速の傾きが変わる | 1. sim_inv --commands scenarios/tune-accel.txt --duration 0.5 を起動する（0.10 s に run 50、0.20 s にしきい値 10 A、0.30 s に加減速 100 Hz/s） | ・0.29 s の周波数は 10 Hz（50 Hz/s × 0.2 s）、0.39 s は 20 Hz（さらに 100 Hz/s × 0.1 s）<br>・0.20 s の行の前に "# error set oc_threshold_a"、0.30 s の行の前に "# ok set accel_rate_hz_s 100 0.30" | SPEC-PARAM-001<br>SPEC-PARAM-003 |
+| ST-RT-08 | `WatchedVariablesFollowCsvRows`<br>選んだ変数を、CSV の行の次に出す | 1. sim_inv --commands scenarios/watch-vars.txt --duration 0.5 を起動する（0.05 s に watch freq_hz,target_hz,run_cmd、0.10 s に run 50、0.40 s に watch off） | ・"@" の行は 0.05〜0.39 s の 35 行だけで、どれも同じ時刻の CSV の行の次にある<br>・出力周波数は CSV と同じ（小数点以下 2 桁まで）。目標周波数と運転指令は 0.10 s から 50 と 1 | SPEC-PARAM-007 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:ST-RT:end -->
@@ -804,6 +817,8 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-PARAM-02 | SPEC-PARAM-003 過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、起動したときの値より大きくできない。 判定回数は 1 以上とする。変えても、過電流の判定が続いた回数は 0 に戻さない | `app_get_param_range`, `app_set_param`, `param_check`, `vf_get_param_range`, `vf_set_param` | IT-SDBG-03, ST-RT-07, UT-APP-25, UT-APP-26, UT-APP-27, UT-MW-22, UT-MW-23 | ✅ |
 | REQ-PARAM-03 | SPEC-PARAM-004 模擬モータの負荷抵抗とインダクタンスを、動作中にいつでも変えられる。変えた瞬間の電流は変えない | `sim_inverter_set_inductance_h`, `sim_motor_set_inductance` | IT-HSIM-05, IT-SDBG-02, UT-DRV-04 | ✅ |
 | REQ-PARAM-03 | SPEC-PARAM-005 模擬モータの抵抗 × 制御周期 ÷ インダクタンスが 1 を超える組み合わせは、理由を出して断る。 負荷抵抗を変える指令（SPEC-SIM-007 の load）でも同じとする | `apply_one`, `sim_inverter_get_max_load_ohm`, `sim_inverter_get_min_inductance_h`, `sim_motor_max_resistance`, `sim_motor_min_inductance` | IT-HSIM-05, IT-SCMD-03, IT-SDBG-03, UT-DRV-04 | ✅ |
+| REQ-PARAM-04 | SPEC-PARAM-006 計測できる変数の一覧（名前・単位）を返す。V/f 制御では、出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数・ゲートの状態・負荷抵抗とする | `app_get_oc_count`, `app_get_run_cmd`, `app_get_target_hz`, `apply_one`, `sim_inverter_is_gate_on`, `sim_motor_is_gate_on`, `vf_get_target_hz` | IT-SWCH-01, IT-SWCH-02, UT-SCMD-11 | ✅ |
+| REQ-PARAM-04 | SPEC-PARAM-007 名前で選んだ変数（8 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として出す。選ばなければ出力は変わらない。知らない名前・重複・多すぎる指定は理由を返して断り、前の選択のままとする | ❌ | IT-SWCH-02, IT-SWCH-03, ST-RT-08 | ❌ |
 | REQ-FW-01 | SPEC-FW-001 電源を入れると、マイコンを 170 MHz で動かし、キャリア周波数 10 kHz の PWM と 0.01 s の制御周期を始め、STOP で待つ | `SysTick_Handler`, `board_init`, `board_inverter_init`, `board_start_interrupts`, `inverter_app_init`, `inverter_app_on_control_period`, `main` | テスト | ✅ |
 | REQ-FW-01 | SPEC-FW-002 UART（115200 bps）に、制御周期ごとに状態・周波数・電圧・電流を 1 行の CSV（SPEC-SIM-003 と同じ形式）で出力し、 運転・停止・異常リセットの指令（SPEC-SIM-007 と同じ形式）を受け付ける。形式の違う指令と、シミュレータだけの指令は実行せず、理由を出力する | `inverter_app_execute`, `inverter_app_on_record`, `inverter_app_report`, `main`, `send_row` | テスト | ✅ |
 | REQ-FW-01 | SPEC-FW-003 UART の指令で、制御周期の間隔・ジッタ・処理時間（SPEC-TASK-002）を出力し、計測をやり直せる | `inverter_app_execute`, `send_timing` | テスト | ✅ |
