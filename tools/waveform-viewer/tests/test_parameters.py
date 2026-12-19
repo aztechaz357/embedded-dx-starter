@@ -103,9 +103,10 @@ def test_results_update_value_and_history():
 # - **期待値**:
 #   - どれも False で、一覧と変更の記録は変わらない
 # - **Verifies**: SPEC-TOOL-007 SPEC-TOOL-015
-@pytest.mark.parametrize(
-    "line",
-    [
+def test_ignores_other_lines():
+    store = loaded()
+    before = store.parameters
+    for line in (
         "0.01,RUN,50.00,200.00,10.000",
         "",
         "# hello",
@@ -114,13 +115,9 @@ def test_results_update_value_and_history():
         "# param accel_rate_hz_s 50 1",
         "# ok set accel_rate_hz_s 1e 2",
         "# error params この指令に値はいりません",
-    ],
-)
-def test_ignores_other_lines(line):
-    store = loaded()
-    before = store.parameters
-    assert not store.feed(line)
-    assert store.parameters == before and store.changes == ()
+    ):
+        assert not store.feed(line), line
+        assert store.parameters == before and store.changes == ()
 
 
 # UT-PRM-04 入力した値を、送る前に調べて指令にする
