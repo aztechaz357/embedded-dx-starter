@@ -218,7 +218,8 @@ VB-16 設定値を変える指令を断る
     Send And Wait    set oc_threshold_a 5
     Send And Wait    set v_per_hz 2
     Send And Wait    watch target_hz
-    Command Errors Should Be    4
+    Send And Wait    capture on
+    Command Errors Should Be    5
     Log Should Not Contain    \# ok
     Log Should Not Contain    \# param
     Send    run 50

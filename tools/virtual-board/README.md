@@ -20,7 +20,7 @@ just test-integration      # 波形表示ツールと C 版のファームウェ
 just test-integration-tune # 波形表示ツールから、調整用のファームウェアの設定値を変えるテスト（1 件）
 just test-integration-rs   # 同じテストを Rust 版のファームウェアで行う
 just test-asp3 # リアルタイム OS（ASP3）を使う C 版の自動テスト。同じ 16 件とタスクの 10 件（先に C 版のフォルダで just asp3。結果は build-asp3/ と build-asp3-tasks/）
-just test-asp3-tune # ASP3 を使う、調整用のファームウェアの自動テスト（21 件。先に C 版のフォルダで just asp3-tune）
+just test-asp3-tune # ASP3 を使う、調整用のファームウェアの自動テスト（24 件。先に C 版のフォルダで just asp3-tune）
 just test-integration-asp3-tune # 波形表示ツールから、その設定値を変えるテスト（1 件）
 just run       # C 版を実時間で動かす（Rust 版は just run-rs）
 ```

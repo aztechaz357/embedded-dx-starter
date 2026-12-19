@@ -21,6 +21,14 @@ TN-01 設定値と変数の一覧を返す間も、記録の行が抜けない
     Log Should Contain    \# param oc_trip_count ${OC_TRIP_COUNT} 1 ${OC_TRIP_COUNT} 回 stop
     Log Should Contain    \# end params
     Log Should Contain    \# max 4
+    # 1 ms ごとの記録ができるのは、ASP3 を使う版だけ
+    IF    ${TRIP_BY_ROWS}
+        Log Should Not Contain    \# capture
+        Send And Wait    capture on
+        Command Errors Should Be    1
+    ELSE
+        Log Should Contain    \# capture 1
+    END
     Log Should Contain    \# end vars
     Log Should Have No Gaps
     Last Row Should Be    STOP    0    0
@@ -100,6 +108,11 @@ TN-06 いちばん長い指令と返事でも、ASP3 のタスクのスタック
     Send And Wait    params
     Send And Wait    vars
     Send And Wait    timing tasks
+    Send And Wait    capture start
+    Send And Wait    capture on
+    Send And Wait    capture now
+    Run For    5
+    Captures Should Be    now
     Send And Wait    run 50
     Send And Wait    set oc_threshold_a 5
     Log Should Contain    \# ok set oc_threshold_a 14.1235
@@ -107,7 +120,72 @@ TN-06 いちばん長い指令と返事でも、ASP3 のタスクのスタック
     Free Stack Should Be At Least    TSK_COMMAND    512
     Free Stack Should Be At Least    TSK_REPORT    512
 
+TN-07 FAULT の前後の電流を、1 ms ごとに残して送る
+    [Tags]    asp3_only
+    Run For    0.1
+    Send And Wait    capture on
+    Log Should Contain    \# ok capture on
+    Send    run 50
+    Run For    1.5
+    Execute Command    tim1.motor LoadTorque 20
+    Run For    0.5
+    # 送り終わる前から、画面が設定値の一覧を頼む
+    Send And Wait    params
+    Run For    2
+    Last Row Should Be    FAULT    0    0
+    Captures Should Be    fault
+    Captures Should Match Csv
+    Capture Should Show Trip    ${OC_A}    ${OC_TRIP_COUNT}
+    Log Should Have No Gaps
+    Uart Load Should Be Below    115200
+
+TN-08 運転を続けたまま、指令した時刻の前後の電流を見られる
+    [Documentation]    変数を 4 個選んでいても、記録の行が抜けず、送る量が UART の速さに収まる
+    [Tags]    asp3_only
+    Run For    0.1
+    Send And Wait    capture now
+    Log Should Contain    \# error capture 先に capture on を送ってください
+    Send And Wait    watch freq_hz,voltage_v,current_a,target_hz
+    Send And Wait    capture on
+    Send    run 50
+    Run For    1.5
+    Send And Wait    capture now
+    Send And Wait    capture now
+    Log Should Contain    \# error capture 前の記録を送り終わるまで待ってください
+    Send And Wait    params
+    Run For    4.5
+    Last Row Should Be    RUN    50    200
+    Captures Should Be    now
+    Captures Should Match Csv
+    Log Should Have No Gaps
+    Watched Rows Should Match Csv    freq_hz    voltage_v    current_a
+    Uart Load Should Be Below    115200
+
+TN-09 1 ms ごとの記録の有無で、FAULT になる時刻が変わらない
+    [Tags]    asp3_only
+    ${off_s}    ${off_a}=    Trip After Command    capture off
+    ${on_s}    ${on_a}=    Trip After Command    capture on
+    Log To Console    FAULT: off ${off_s} s / ${off_a} A, on ${on_s} s / ${on_a} A
+    Should Be Equal    ${off_s}    ${on_s}
+    # 電流は増え続けるので、遮断が 1 ms 遅れると、ピークも大きくなる
+    Should Be True    abs(${off_a} - ${on_a}) < 0.02
+
 *** Keywords ***
+Trip After Command
+    [Documentation]    指令を 1 つ送ってから過負荷にし、FAULT の行の時刻と、電流のピークを返す
+    [Arguments]    ${line}
+    Create Board
+    Run For    0.1
+    Send And Wait    ${line}
+    Log Should Contain    \# ok ${line}
+    Send    run 50
+    Run For    1.5
+    Execute Command    tim1.motor LoadTorque 20
+    Run For    0.3
+    ${s}=    Fault Time
+    ${peak}=    Number Of    tim1.motor PeakCurrent
+    RETURN    ${s}    ${peak}
+
 Mark Stack
     [Documentation]    スタックの下側の 1536 byte（全体は 2048 byte）に目印を書く。タスクが待っている間に行う
     [Arguments]    ${task}

@@ -21,6 +21,9 @@
 #ifdef INVERTER_TUNE
 #include "inverter_tune.h"
 #endif
+#ifdef INVERTER_CAPTURE
+#include "inverter_capture.h"
+#endif
 #include "sim_command.h"
 #include "stm32_inverter.h"
 
@@ -35,6 +38,9 @@ static uint32_t g_record_count;  /**< 記録した回数（排他: 割り込み�
 #ifdef INVERTER_TUNE
 /** @brief 選んだ変数（送る処理だけが読み書きするので、排他はいらない） */
 static InverterWatch g_watch;
+#endif
+#ifdef INVERTER_CAPTURE
+static InverterCapture g_capture; /**< 1 ms ごとの記録（排他: 割り込み禁止） */
 #endif
 
 void inverter_app_on_pwm_update(void)
@@ -70,6 +76,17 @@ void inverter_app_on_record(void)
     g_record_count++;
     board_irq_unlock(saved);
 }
+
+#ifdef INVERTER_CAPTURE
+void inverter_app_on_capture(uint32_t now_ms)
+{
+    const ControlStatus status = control_task_get_status(&g_task);
+    const unsigned int saved = board_irq_lock();
+
+    inverter_capture_record(&g_capture, now_ms, &status);
+    board_irq_unlock(saved);
+}
+#endif
 
 void inverter_app_on_cpu_fault(void)
 {
@@ -187,7 +204,33 @@ void inverter_app_init(unsigned int control_hz, unsigned int oc_trip_count)
     board_uart_write("time_s,state,freq_hz,voltage_v,current_a\n");
 }
 
-void inverter_app_report(void)
+#ifdef INVERTER_CAPTURE
+/** @brief 1 ms ごとの記録があれば、決まった数の行だけ送る @trace SPEC-FW-016 */
+static void send_capture(void)
+{
+    /* 10 ms ごとに送る行の数。UART で送れる量から決めた（変数を選んでいるときは少なくする） */
+    const unsigned int lines = (g_watch.count > 0U) ? 1U : 3U;
+    unsigned int saved = board_irq_lock();
+    bool sending = inverter_capture_is_ready(&g_capture);
+    unsigned int i;
+
+    board_irq_unlock(saved);
+    for (i = 0U; (i < lines) && sending; i++) {
+        char line[INVERTER_LINE_SIZE];
+
+        sending = inverter_capture_line(&g_capture, line, sizeof line);
+        board_uart_write(line);
+        if (!sending) {
+            saved = board_irq_lock();
+            inverter_capture_finish(&g_capture);
+            board_irq_unlock(saved);
+        }
+    }
+}
+#endif
+
+/** @brief 新しい記録があれば、1 回分を送る @return 送ったら true */
+static bool report_record(void)
 {
     static uint32_t sent;                        /* 最後に送った周期の回数 */
     const unsigned int saved = board_irq_lock(); /* 番号と状態を組で読む */
@@ -195,19 +238,32 @@ void inverter_app_report(void)
     const ControlStatus status = g_recorded;
 
     board_irq_unlock(saved);
-    if (count != sent) { /* 送信が間に合わなかった周期は飛ばす */
-        sent = count;
-        send_row(count - 1U, &status);
-#ifdef INVERTER_TUNE
-        if (g_watch.count > 0U) {
-            char line[INVERTER_LINE_SIZE];
-
-            inverter_tune_row(&g_watch, count - 1U, &status, line, sizeof line);
-            board_uart_write(line);
-        }
-#endif
-        show_state(count, status.state);
+    if (count == sent) {
+        return false;
     }
+    sent = count; /* 送信が間に合わなかった周期は飛ばす */
+    send_row(count - 1U, &status);
+#ifdef INVERTER_TUNE
+    if (g_watch.count > 0U) {
+        char line[INVERTER_LINE_SIZE];
+
+        inverter_tune_row(&g_watch, count - 1U, &status, line, sizeof line);
+        board_uart_write(line);
+    }
+#endif
+    show_state(count, status.state);
+    return true;
+}
+
+void inverter_app_report(void)
+{
+#ifdef INVERTER_CAPTURE
+    if (report_record()) {
+        send_capture();
+    }
+#else
+    (void)report_record();
+#endif
 }
 
 #ifdef INVERTER_TUNE
@@ -225,18 +281,43 @@ static void execute_tune(const char *text, InverterReply *reply)
     inverter_tune_execute(text, &g_task, next, reply);
 }
 
-/** @brief 一覧の返事を送る。長いので、1 行ごとに新しい記録も送り、CSV の行が抜けないようにする
+/** @brief 一覧の返事を送る。長いので、1 行ごとに新しい記録も送り、CSV の行が抜けないようにする。
+ *  その間、1 ms ごとの記録は送らない
  *  @param kind 一覧の種類 */
 static void send_list(InverterReplyKind kind)
 {
     char line[INVERTER_LINE_SIZE];
     size_t i = 0U;
 
+#ifdef INVERTER_CAPTURE
+    if (kind == INVERTER_REPLY_VARS) { /* 1 ms ごとの記録ができることを知らせる */
+        board_uart_write("# capture 1\n");
+    }
+#endif
     while (inverter_tune_list_line(kind, &g_task, i, line, sizeof line)) {
         board_uart_write(line);
-        inverter_app_report();
+        (void)report_record();
         i++;
     }
+}
+#endif
+
+#ifdef INVERTER_CAPTURE
+/**
+ * @brief 1 ms ごとの記録の指令を実行し、返事を作る
+ * @param text       指令の名前より後ろの文字列
+ * @param[out] reply 返事
+ * @trace SPEC-FW-016
+ */
+static void execute_capture(const char *text, InverterReply *reply)
+{
+    const InverterCaptureRequest request = inverter_capture_parse(text);
+    const unsigned int saved = board_irq_lock();
+    const InverterCaptureResult result = inverter_capture_request(&g_capture, request);
+
+    board_irq_unlock(saved);
+    reply->kind = INVERTER_REPLY_TEXT;
+    inverter_capture_reply(request, result, reply->reason, sizeof reply->reason);
 }
 #endif
 
@@ -255,6 +336,17 @@ void inverter_app_execute(const char *line, InverterReply *reply)
         control_task_reset_timing(&g_task);
         return;
     }
+#ifdef INVERTER_CAPTURE
+    {
+        static const char name[] = "capture"; /* 1 ms ごとの記録の指令の名前 */
+        const size_t length = strlen(name);
+
+        if (strncmp(line, name, length) == 0) {
+            execute_capture(&line[length], reply);
+            return;
+        }
+    }
+#endif
     result = sim_command_parse(line, &cmd, reply->reason, sizeof reply->reason);
     if (result == SIM_CMD_PARSE_EMPTY) {
         return;

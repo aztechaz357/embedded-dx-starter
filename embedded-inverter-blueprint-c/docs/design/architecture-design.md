@@ -80,7 +80,7 @@
 | REQ-FW-01 | 評価ボードで、運転・停止・保護の動作を確かめられること | SPEC-FW-001, SPEC-FW-002, SPEC-FW-003, SPEC-FW-004, SPEC-FW-007 | ✅ 実装済 0.8.0 |
 | REQ-FW-02 | 実機とモータがなくても、ファームウェアの動作を確かめられること | SPEC-FW-005, SPEC-FW-006 | ✅ 実装済 0.8.0 |
 | REQ-FW-03 | リアルタイム OS を使うファームウェアで、過電流を 10 ms より早く見つけて止められること | SPEC-FW-008, SPEC-FW-009, SPEC-FW-010, SPEC-FW-011 | ✅ 実装済 0.9.0 |
-| REQ-FW-04 | 仮想評価ボードで、波形を見ながら設定値を調整できること | SPEC-FW-012, SPEC-FW-013, SPEC-FW-014, SPEC-FW-015 | ✅ 実装済 0.9.0 |
+| REQ-FW-04 | 仮想評価ボードで、波形を見ながら設定値を調整できること | SPEC-FW-012, SPEC-FW-013, SPEC-FW-014, SPEC-FW-015, SPEC-FW-016 | ✅ 実装済 0.9.0 |
 
 要求・理由・説明・仕様の全文は [要求仕様書（USDM）](../../../spec/generated/requirements-spec.md)、仕様ごとの実装・検証の対応は [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` から自動生成している。
 <!-- usdm:requirements:end -->
@@ -329,7 +329,7 @@ flowchart LR
 
 #### 調整用のファームウェア
 
-設定値を動作中に変える指令と、変数を選ぶ指令（SPEC-FW-012〜014）は、別のファイル `nucleo_g474re_tune.elf` だけに入れる。同じソースを `INVERTER_TUNE` を定義してビルドし、`firmware/inverter_tune.c` を足したもので、仮想評価ボードだけで使う。書き込み用の `.bin` は作らない。実機に書き込む `nucleo_g474re.elf` は、これらの指令を断る（SPEC-FW-015）。
+設定値を動作中に変える指令と、変数を選ぶ指令（SPEC-FW-012〜014）は、別のファイル `nucleo_g474re_tune.elf` だけに入れる。同じソースを `INVERTER_TUNE` を定義してビルドし、`firmware/inverter_tune.c` を足したもので、仮想評価ボードだけで使う。書き込み用の `.bin` は作らない。実機に書き込む `nucleo_g474re.elf` は、これらの指令を断る（SPEC-FW-015）。ASP3 を使う調整用は、`INVERTER_CAPTURE` も定義して `firmware/inverter_capture.c` を足し、1 ms ごとの電流を記録する（SPEC-FW-016）。
 
 | 項目 | 設計 | 理由 |
 |---|---|---|
@@ -337,8 +337,9 @@ flowchart LR
 | 選んだ変数の値 | CSV の値と一緒に `ControlStatus` へ写し取り、後から送る | 1 行の中で時刻がずれない |
 | 変数の選択の切り替え | 返事を送った直後に、送る処理が切り替える | 返事より前に、新しい選択の行が届くことがない |
 | 一覧の送信 | 1 行ごとに、新しい記録があれば先に送る | 一覧は約 400 文字で 35 ms 掛かり、続けて送ると CSV の行が抜ける |
+| 1 ms ごとの記録 | 保護の判定の後に 1 ms のタスクがメモリへ写し、止めてから表示のタスクが送る | 判定を遅らせない。送っている間は書かないので、読み書きが重ならない |
 
-設計の判断は [debug-tool.md](debug-tool.md) の 9 章にある。
+設計の判断は [debug-tool.md](debug-tool.md) の 9 章と 10 章にある。
 
 仮想モータで動かして分かったこと: 負荷 20 N·m を急に掛けると、相電流が 15 A を超えてからゲートを遮断するまで約 18 ms 掛かった。計測が 10 ms ごとで、計測値が振幅の 86.6〜100% の間で変わるため、しきい値の近くでは 1 制御周期では検出できないことがある。計測値がしきい値を超えた周期のうちには遮断しており、仕様（SPEC-PROT-003）は満たす。そのため、4.2 節のハードウェアの遮断を加えた。過電流が 3 周期続くまで待つようにした（ADR-10）後は、ソフトウェアの遮断がさらに 2 周期（20 ms）遅れる（仮想評価ボードの VB-05 は 50 ms 以内を合格とする）。U-V 間の短絡では、15 A を超えてから 0.02 ms 以内に遮断し、電流は 50 A を超えない（平均電圧による目安）。
 
@@ -921,7 +922,7 @@ embedded-inverter-blueprint-c/
 ├── library/             include/lib_math.h       src/lib_math.c
 ├── app_main/main.c                 # DI とシナリオ（PC 用。--control で V/f 制御とベクトル制御を選ぶ）
 ├── scenarios/                      # sim_inv --commands 用の指令ファイル
-├── firmware/                       # NUCLEO-G474RE 用の main.c・inverter_app.c（本体）・inverter_tune.c（調整用だけ）・リンカスクリプト
+├── firmware/                       # NUCLEO-G474RE 用の main.c・inverter_app.c（本体）・inverter_tune.c・inverter_capture.c（調整用だけ）・リンカスクリプト
 ├── rtos/                           # リアルタイム OS（ASP3）を使うファームウェア。本体は inverter_app.c を使う
 ├── tests/                          # GoogleTest。テストレベルごとのフォルダ（テスト設計書 2 章を参照）
 ├── cmake/check_layer_dependencies.cmake・check_layer_includes.cmake   # 層の検査

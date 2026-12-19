@@ -13,8 +13,10 @@
 typedef intptr_t EXINF; /**< タスクに渡す値 */
 typedef int ER;         /**< エラーコード */
 typedef int ID;         /**< タスクの番号 */
+typedef uint64_t SYSTIM; /**< 起動してからの時間 [us] */
 
-extern ER slp_tsk(void);     /**< 起こされるまで待つ */
-extern ER wup_tsk(ID tskid); /**< タスクを起こす */
+extern ER slp_tsk(void);            /**< 起こされるまで待つ */
+extern ER wup_tsk(ID tskid);        /**< タスクを起こす */
+extern ER get_tim(SYSTIM *p_systim); /**< 起動してからの時間 [us] を読む */
 
 #endif /* KERNEL_H */

@@ -27,7 +27,7 @@ class BoardLog:
     def _rows(self) -> list[tuple[float, str, float, float, float]]:
         rows = []
         for line in self._lines():
-            if line.startswith(("#", "@")) or line == HEADER:
+            if line.startswith(("#", "@", "^")) or line == HEADER:
                 continue
             t, state, freq, volt, cur = line.split(",")
             rows.append((float(t), state, float(freq), float(volt), float(cur)))
@@ -98,7 +98,7 @@ class BoardLog:
         columns = HEADER.split(",")
         lines = self._lines()
         start = next(i for i, line in enumerate(lines) if line.startswith("# ok watch"))
-        data = [line for line in lines[start:] if not line.startswith("#")]
+        data = [line for line in lines[start:] if not line.startswith(("#", "^"))]
         pairs = list(zip(data[::2], data[1::2]))
         if len(pairs) < 100:
             raise AssertionError(f"only {len(pairs)} rows")
@@ -117,7 +117,7 @@ class BoardLog:
         """
         sizes: list[int] = []  # 記録の行と、その次の記録の行までに送ったバイト数
         for line in self._lines():
-            if line[:1] not in ("#", "@") and line != HEADER:
+            if line[:1] not in ("#", "@", "^") and line != HEADER:
                 sizes.append(0)
             if sizes:
                 sizes[-1] += len(line.encode()) + 1
@@ -125,6 +125,57 @@ class BoardLog:
         print(f"UART: {worst} bit/s at most")
         if worst >= int(bits_per_second):
             raise AssertionError(f"UART needs {worst} bit/s")
+
+    def _captures(self) -> list[tuple[str, float, list[tuple[float, float, int]]]]:
+        """送り終わった 1 ms ごとの記録（きっかけ・その時刻・行）. 見出しの数と行の数が違えば失敗にする."""
+        captures = []
+        header: list[str] = []
+        rows: list[tuple[float, float, int]] = []
+        for line in self._lines():
+            if line.startswith(("# capture fault ", "# capture now ")):
+                header, rows = line.split(), []
+            elif line.startswith("^"):
+                t, current, count = line[1:].split(",")
+                rows.append((float(t), float(current), int(count)))
+            elif line == "# end capture":
+                if len(rows) != int(header[4]):
+                    raise AssertionError(f"{len(rows)} rows in {header}")
+                captures.append((header[2], float(header[3]), rows))
+        return captures
+
+    def captures_should_be(self, *causes: str) -> None:
+        """送り終わった記録のきっかけが指定したとおりで、どれも 500 行が 1 ms ごとに並び、401 行目がきっかけの時刻である."""
+        captures = self._captures()
+        if [c[0] for c in captures] != list(causes):
+            raise AssertionError(f"captures are {[c[:2] for c in captures]}, expected {causes}")
+        for cause, trigger_s, rows in captures:
+            first = round(trigger_s * 1000) - 400
+            if [round(r[0] * 1000) for r in rows] != list(range(first, first + 500)):
+                raise AssertionError(f"rows of {cause} {trigger_s} are not 1 ms apart")
+
+    def captures_should_match_csv(self) -> None:
+        """0.01 s ごとの行の電流が、同じ時刻の CSV の行と同じである."""
+        csv = {round(r[0] * 1000): r[4] for r in self._rows()}
+        for cause, trigger_s, rows in self._captures():
+            pairs = [(r, csv[ms]) for r in rows if (ms := round(r[0] * 1000)) in csv]
+            if len(pairs) != 50:
+                raise AssertionError(f"{len(pairs)} common rows in {cause} {trigger_s}")
+            for row, current in pairs:
+                if abs(row[1] - current) > 0.0056:
+                    raise AssertionError(f"{row} does not match {current} A")
+
+    def capture_should_show_trip(self, threshold_a: str, count: str) -> None:
+        """FAULT の直前に、しきい値を超えた行が続き、判定の回数が 1 から count - 1 まで増えている（FAULT の行では 0 に戻る）."""
+        rows = self._captures()[0][2]
+        trip = rows[401 - int(count) : 401]
+        if [r[2] for r in trip] != [*range(1, int(count)), 0]:
+            raise AssertionError(f"counts before the trip: {trip}")
+        if any(abs(r[1]) <= float(threshold_a) - 0.006 for r in trip):
+            raise AssertionError(f"currents before the trip: {trip}")
+
+    def fault_time(self) -> float:
+        """初めて FAULT になった行の時刻を返す."""
+        return next(r[0] for r in self._rows() if r[1] == "FAULT")
 
     def trip_row_should_follow_consecutive_above(self, threshold_a: str, count: str) -> None:
         """計測した電流がしきい値を超えた（または NaN の）行が count 行続いた、その count 行目で FAULT・0 V になっている.

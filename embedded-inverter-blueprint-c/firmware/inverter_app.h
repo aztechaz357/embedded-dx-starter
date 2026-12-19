@@ -6,7 +6,8 @@
  * 違うのは、ここの関数を「いつ、どの優先度で呼ぶか」と、過電流と判定する回数だけである。
  *
  * INVERTER_TUNE を定義してビルドすると、設定値を変える指令と変数を選ぶ指令（inverter_tune.h）も受け付ける
- * 調整用のファームウェアになる。定義しなければ、これらの指令は断る。
+ * 調整用のファームウェアになる。定義しなければ、これらの指令は断る。ASP3 を使う調整用は INVERTER_CAPTURE も定義し、
+ * 1 ms ごとの電流をためて送る（inverter_capture.h）。
  *
  * | 関数 | 呼ぶところ |
  * |---|---|
@@ -14,6 +15,7 @@
  * | inverter_app_on_pwm_update | PWM の更新割り込み |
  * | inverter_app_on_control_period | 制御周期ごと（リアルタイム OS を使わない版） |
  * | inverter_app_on_protect・inverter_app_on_output・inverter_app_on_record | 1 ms・5 ms・10 ms ごと（ASP3 を使う版） |
+ * | inverter_app_on_capture | 1 ms ごとの保護の判定の後（INVERTER_CAPTURE を定義したとき） |
  * | inverter_app_execute | 指令を 1 行受け取ったとき（UART に送らないので、すぐ終わる） |
  * | inverter_app_report・inverter_app_send_reply | 優先度のいちばん低い処理（UART に送り終わるまで待つ） |
  */
@@ -21,6 +23,7 @@
 #define INVERTER_APP_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #define INVERTER_RECORD_HZ  100U /**< 記録の周波数 [Hz]（0.01 s） */
 #define INVERTER_CONTROL_HZ 100U /**< OS を使わない版の、制御周期の周波数 [Hz] */
@@ -74,6 +77,9 @@ void inverter_app_on_output(void);
 
 /** @brief 今の状態を、記録の 1 行分として残す（inverter_app_report が送る） @trace SPEC-FW-002 */
 void inverter_app_on_record(void);
+
+/** @brief 今の電流を、1 ms ごとの記録に残す @param now_ms 今の時刻 [ms]（記録の行と同じ 0 秒から数える） @trace SPEC-FW-016 */
+void inverter_app_on_capture(uint32_t now_ms);
 
 /** @brief CPU の異常のときの処理（PWM の出力を止める。戻らない） @trace SPEC-FW-004 */
 void inverter_app_on_cpu_fault(void);

@@ -49,9 +49,9 @@ flowchart TB
 <!-- usdm:test-levels:c:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 142 | UT-APP 27、UT-AVEC 10、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MW 24、UT-OPT 10、UT-PMSM 8、UT-SCMD 8、UT-STM 14、UT-TASK 10、UT-VEC 18 |
+| コンポーネントテスト | `UT-` | 149 | UT-APP 27、UT-AVEC 10、UT-CAP 7、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MW 24、UT-OPT 10、UT-PMSM 8、UT-SCMD 8、UT-STM 14、UT-TASK 10、UT-VEC 18 |
 | コンポーネント統合テスト | `IT-` | 32 | IT-CTRL 5、IT-HSIM 6、IT-SCMD 3、IT-SDBG 5、IT-STM 3、IT-SWCH 5、IT-TUNE 5 |
-| システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 52 | RT 10、ST 11、ST-RT 9、TN 6、VB 16 |
+| システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 55 | RT 10、ST 11、ST-RT 9、TN 9、VB 16 |
 | システム統合テスト | `SIT-` | 9 | SIT-TOOL 9 |
 | 受け入れテスト | `AT-` | 6 | AT 6 |
 | 静的な検査（テストレベルではない） | `SA-` | 5 | SA 5 |
@@ -496,6 +496,24 @@ UT-SCMD-08 は Rust 版だけのテスト（行の組み立て）なので、C �
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-SCMD:end -->
 
+#### 5.1.13 1 ms ごとの記録 `test_inverter_capture`
+
+調整用のファームウェアの記録（`firmware/inverter_capture.c`）は、マイコンに依存しないので PC で確かめる。C 言語版だけにある。
+
+<!-- usdm:test-cases:c:UT-CAP:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| UT-CAP-01 | `KeepsRowsAroundFault`<br>FAULT の前 400 ms と後 100 ms を、時刻の順に残す | 1. capture on の後、運転中の行を 600 行、判定の回数が 1〜4 の行を 4 行、FAULT の行を 99 行ためる<br>2. FAULT の行をもう 1 行ためて、送る | ・手順 1: まだ送らない<br>・手順 2: 見出しは FAULT の時刻と 500 行。行は 1 ms ごとで、401 行目が FAULT。その前の 4 行の回数は 1〜4。運転中の行の電流は、その時刻の値 | SPEC-FW-016 |
+| UT-CAP-02 | `SendsOnlyStoredRows`<br>始めてすぐに FAULT になったら、ためた分だけを送る | 1. capture on の直後の行を FAULT にして、100 行ためて送る<br>2. reset した後の運転中の行を 1 行、FAULT の行を 100 行ためて送る | ・手順 1: 100 行で、最初の行が FAULT の時刻<br>・手順 2: 101 行で、最初の行が FAULT の 1 ms 前 | SPEC-FW-016 |
+| UT-CAP-03 | `FaultTriggersOnlyOnce`<br>FAULT が続いている間は、送り終わっても同じ記録を繰り返さない | 1. 記録を 1 つ送り終えてから、FAULT のまま 1000 行ためる<br>2. もう 1 つの記録を送っている間に、RUN に戻り、また FAULT になり、送り終わった後も FAULT が続く<br>3. capture off の間に RUN から FAULT になり、その後に capture on にして 1000 行ためる | ・手順 1〜3: 送る記録はできない | SPEC-FW-016 |
+| UT-CAP-04 | `NowKeepsRowsAroundRequest`<br>指令した時刻の前後を残す。その間に FAULT になったら、FAULT の前後を残す | 1. 500 行ためて capture now を実行し、100 行ためて送る<br>2. 500 行ためて capture now を実行し、50 行の後に FAULT になる | ・手順 1: きっかけは now で、401 行目が指令の次の行<br>・手順 2: きっかけは fault で、401 行目が FAULT の時刻 | SPEC-FW-016 |
+| UT-CAP-05 | `RejectsInvalidRequests`<br>読めない指令と、受け付けられない時の指令を断る | 1. 値なし・知らない語・余分な語・空白なしの指令を実行する<br>2. 始める前と、指令の後の行をためている間と、送っている間に capture now を実行する<br>3. 空白とタブのある指令を実行する | ・手順 1: 選べる語を返す<br>・手順 2: 始める前は「先に capture on」、ほかは「送り終わるまで待つ」ことを返す<br>・手順 3: 受け付ける | SPEC-FW-016 |
+| UT-CAP-06 | `OffStopsRecording`<br>capture off でやめる。送っている記録は最後まで送る | 1. 始めないで、FAULT にして 1000 行ためる<br>2. capture on で 50 行ためて off にし、もう一度 on にして、50 行の後に FAULT にする<br>3. 送っている間に off にし、送り終わってから RUN と FAULT を繰り返す | ・手順 1: 送る記録はできない<br>・手順 2: off にする前の行は入らず、150 行になる<br>・手順 3: 150 行をすべて送り、次の記録はできない | SPEC-FW-016 |
+| UT-CAP-07 | `RowsAreNumericAndTimed`<br>どの電流も数として送り、抜けた時間があっても時刻がずれない | 1. 1.23・-1.23・-0.004・400・-400 A と、+∞・-∞・NaN の行をためる<br>2. 3 ms 空けて 1 行ためた後、capture now の行を 100 行ためて送る | ・手順 1: 0.01 A に丸めた値。400 A は上限の 327.66 A、測れなかった値は 999.999<br>・手順 2: 空けた後の行は 3 ms 後の時刻で、最後の行も正しい時刻 | SPEC-FW-016 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:c:UT-CAP:end -->
+
 ### 5.2 コンポーネント統合テスト（IT）
 
 `tests/integration/` に置く。下の層から順に本物をつなぎ（ボトムアップ）、つなぎ目で値と呼び出しが正しく伝わることを確かめる。
@@ -656,7 +674,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 #### 5.3.3 仮想評価ボード `tools/virtual-board`
 
-実機と同じファームウェア（`nucleo_g474re.elf`）を動かし、UART の指令で操作する。結果は、UART の記録と、仮想モータの電流・回転速度で確かめる。テストコードは [nucleo_g474re.robot](../../../tools/virtual-board/tests/nucleo_g474re.robot)（この表は手で書いているので、テストを変えたら直す）。リアルタイム OS の ASP3 を使うファームウェア（`nucleo_g474re_asp3.elf`）も、同じ 16 件で確かめる。調整用のファームウェア（`nucleo_g474re_tune.elf`）は、VB-16 を除く 15 件と TN-01〜05（[tuning.robot](../../../tools/virtual-board/tests/tuning.robot)）で確かめる。Rust 版の調整用も同じ 20 件である。ASP3 を使う調整用のファームウェア（`nucleo_g474re_asp3_tune.elf`）は、同じ 20 件と TN-06 で確かめる。タスクの周期のテスト（RT-01〜07）は [rtos/README.md](../../rtos/README.md) にある。
+実機と同じファームウェア（`nucleo_g474re.elf`）を動かし、UART の指令で操作する。結果は、UART の記録と、仮想モータの電流・回転速度で確かめる。テストコードは [nucleo_g474re.robot](../../../tools/virtual-board/tests/nucleo_g474re.robot)（この表は手で書いているので、テストを変えたら直す）。リアルタイム OS の ASP3 を使うファームウェア（`nucleo_g474re_asp3.elf`）も、同じ 16 件で確かめる。調整用のファームウェア（`nucleo_g474re_tune.elf`）は、VB-16 を除く 15 件と TN-01〜05（[tuning.robot](../../../tools/virtual-board/tests/tuning.robot)）で確かめる。Rust 版の調整用も同じ 20 件である。ASP3 を使う調整用のファームウェア（`nucleo_g474re_asp3_tune.elf`）は、同じ 20 件と TN-06〜09 で確かめる。タスクの周期のテスト（RT-01〜07）は [rtos/README.md](../../rtos/README.md) にある。
 
 | ID | 目的 | 手順 | 期待値 | 検証する仕様 |
 |---|---|---|---|---|
@@ -675,13 +693,16 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | VB-13 | ソフトウェアの判定にかからない遮断でも FAULT になる | 検出回路のレベルを 2 A に下げて `run 50` | ピーク 2〜3 A で遮断し、FAULT | SPEC-FW-007、SPEC-PROT-009 |
 | VB-14 | 遮断信号の配線が外れていたら運転できない | 配線を外して起動し、`reset`・`run 50` → つないで `reset`・`run 50` | つなぐまで FAULT、つなぐと RUN | SPEC-FW-007 |
 | VB-15 | 運転中に電流を測れなくなったら遮断する | 運転中に ADC を応答なしにする → 戻して軸を止め、`reset` → `run 30` | FAULT・ゲート遮断 → STOP → RUN・30 Hz | SPEC-HW-014 |
-| VB-16 | 設定値を変える指令を断る | 停止中に `params`・`set`・`watch` を送り、`run 50` | 4 つとも理由を返して断り、200 V（4 V/Hz）で運転する。調整用では行わない | SPEC-FW-015 |
+| VB-16 | 設定値を変える指令を断る | 停止中に `params`・`set`・`watch`・`capture` を送り、`run 50` | 5 つとも理由を返して断り、200 V（4 V/Hz）で運転する。調整用では行わない | SPEC-FW-015 |
 | TN-01 | 一覧を返す間も、記録の行が抜けない | `params` → `vars` | 設定値 5 つと、選べる数 4 を返す。CSV は 0.01 s ごとに抜けない | SPEC-FW-012・014 |
 | TN-02 | 運転中に変えた値で動く | 加速中に加減速レートを 100 Hz/s、50 Hz で V/f 比を 3 V/Hz にする | 1 制御周期の変化が 0.5 → 1 Hz、電圧が 200 → 150 V。運転を続ける | SPEC-FW-012 |
 | TN-03 | 範囲の外の値と、運転中の保護の値の変更を断る | 停止中に 16 A と 4 回、運転中に 5 A を指定し、負荷 20 N·m | 理由を返して断る。標準のしきい値（15 A）と回数で FAULT になる | SPEC-FW-012・013 |
 | TN-04 | 下げた過電流しきい値で遮断する | 停止中に 3 A にして `run 50` | 計測値が 3 A を超えた行が 3 行続いた周期に FAULT、ゲート遮断。電流のピークは 15 A 未満 | SPEC-FW-013 |
 | TN-05 | 変数を 4 個選んでも、UART で送れる量に収まる | 4 個選んで `run 50`、途中で `params`、最後に 5 個を指定 | CSV の行が抜けず、同じ時刻と値の行が付く。どの 0.1 s も 115200 bit/s 未満。5 個は断る | SPEC-FW-014 |
 | TN-06 | ASP3 のタスクのスタックに余裕がある | スタックに目印を書き、長い指令と一覧を送る。ASP3 を使う版だけで行う | 指令と表示のタスクに、512 byte 以上の目印が残る | SPEC-FW-012・014 |
+| TN-07 | FAULT の前後の電流を、1 ms ごとに残して送る | `capture on`、`run 50`、負荷 20 N·m。送っている間に `params` | 500 行が 1 ms ごとに並び、0.01 s ごとの値が CSV と同じ。FAULT の前に、15 A を超えた行と判定の回数 1〜4 が続く。CSV の行は抜けず、どの 0.1 s も 115200 bit/s 未満 | SPEC-FW-016 |
+| TN-08 | 運転を続けたまま、指令した時刻の前後を見られる | `capture on` の前に `capture now`。変数を 4 個選んで運転し、`capture now` を 2 回 | 始める前と、送り終わる前は断る。500 行が並び、運転を続ける。CSV と変数の行は抜けず、どの 0.1 s も 115200 bit/s 未満 | SPEC-FW-016・014 |
+| TN-09 | 記録の有無で、FAULT になる時刻が変わらない | `capture off` と `capture on` で、同じ時刻に負荷 20 N·m | FAULT の行の時刻が同じで、電流のピークの差が 0.02 A 未満 | SPEC-FW-016 |
 
 ### 5.4 システム統合テスト（SIT）
 
@@ -877,7 +898,8 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-FW-04 | SPEC-FW-012 調整用のファームウェアは、UART の指令で、V/f 比・加減速レート・出力電圧上限・過電流しきい値・過電流の判定回数の 一覧を返し、1 つずつ変える。範囲・断る理由・返事の形式は、シミュレータ（SPEC-PARAM-001・002）と同じとする | `ParamEntry`, `inverter_tune_execute`, `inverter_tune_list_line` | IT-TUNE-01, IT-TUNE-02 | ✅ |
 | REQ-FW-04 | SPEC-FW-013 調整用のファームウェアでも、過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、 起動したときの値より大きくできない（SPEC-PARAM-003 と同じ）。ハードウェアの遮断（SPEC-HW-015）の電流は変えられない | `ParamEntry`, `inverter_tune_execute` | IT-TUNE-02, IT-TUNE-03 | ✅ |
 | REQ-FW-04 | SPEC-FW-014 調整用のファームウェアは、名前で選んだ変数（出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数のうち 4 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として送る。4 個選んでも CSV の行は抜けない | `ParamEntry`, `inverter_tune_execute`, `inverter_tune_list_line`, `inverter_tune_row` | IT-TUNE-01, IT-TUNE-04, IT-TUNE-05 | ✅ |
-| REQ-FW-04 | SPEC-FW-015 調整用でないファームウェア（実機に書き込むもの）は、設定値を変える指令と変数を選ぶ指令を断り、動作を変えない | — | テスト | ✅ |
+| REQ-FW-04 | SPEC-FW-015 調整用でないファームウェア（実機に書き込むもの）は、設定値を変える指令・変数を選ぶ指令・1 ms ごとの記録の指令を断り、動作を変えない | — | テスト | ✅ |
+| REQ-FW-04 | SPEC-FW-016 ASP3 を使う調整用のファームウェアは、UART の指令で 1 ms ごとの記録を始めると、FAULT になったときか、指令したときに、 その前 400 ms と後 100 ms の電流と、過電流の判定が続いた回数を、1 ms ごとに 1 行として送る。 記録は保護の判定の後に値を写すだけで、出力・FAULT になる時刻・CSV の行を変えない | `execute_capture`, `inverter_app_on_capture`, `inverter_capture_line`, `inverter_capture_record`, `inverter_capture_request`, `send_capture`, `static const char *const g_names[] = {"o` | UT-CAP-01, UT-CAP-02, UT-CAP-03, UT-CAP-04, UT-CAP-05, UT-CAP-06, UT-CAP-07 | ✅ |
 
 全実装の対応と XDDP 形式のマトリクスは [トレーサビリティマトリクス](../../../spec/generated/traceability-matrix.md) を参照。この表は `spec/usdm/*.yaml` とソースのタグから自動生成している。
 <!-- usdm:spec-trace:c:end -->
