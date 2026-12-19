@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>動作の説明アニメーション</title>
+  <style>
+    :root {
+      --bg: #f7f8fa; --card: #ffffff; --text: #1d2330; --muted: #5b6577;
+      --border: #e2e6ee; --accent: #2457d6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #12151b; --card: #1b2029; --text: #e6e9ef; --muted: #9aa3b2;
+        --border: #2b3240; --accent: #5b8cff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text); line-height: 1.6;
+      font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    }
+    main { max-width: 1040px; margin: 0 auto; padding: 40px 20px 56px; }
+    h1 { margin: 0 0 4px; font-size: 1.8rem; }
+    .lead { margin: 0 0 28px; color: var(--muted); }
+    a { color: var(--accent); }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 20px; margin-bottom: 24px;
+    }
+    .card h2 { margin: 0 0 4px; font-size: 1.15rem; }
+    .card p { margin: 0 0 14px; color: var(--muted); font-size: .95rem; }
+    video { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 6px; background: #12151b; display: block; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>動作の説明アニメーション</h1>
+  <p class="lead">波形と数値は、シミュレータ（sim_inv）が実際に出した結果を使っています。<a href="../">トップに戻る</a></p>
+<!-- animations -->
+</main>
+</body>
+</html>

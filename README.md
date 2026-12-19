@@ -15,6 +15,7 @@
 |---|---|
 | [トップ](https://aztechaz357.github.io/embedded-dx-starter/) | 最新のシミュレーション波形と各レポートへのリンク |
 | [設計書](https://aztechaz357.github.io/embedded-dx-starter/docs/) | Doxygen + Graphviz + Mermaid（構造図・状態遷移図・シーケンス図・呼び出しグラフ） |
+| [動作の説明アニメーション](https://aztechaz357.github.io/embedded-dx-starter/animations/) | 制御周期の流れ・V/f 制御と異常停止・過電流の判定・ベクトル制御の動画（作り方は [tools/animations](tools/animations/README.md)） |
 | [カバレッジ](https://aztechaz357.github.io/embedded-dx-starter/coverage/) | gcovr による行・分岐カバレッジ |
 | [アーキテクチャ設計書・テスト設計書](https://aztechaz357.github.io/embedded-dx-starter/design/) | クラス図・アクティビティ図・シーケンス図・タイミングチャート・状態遷移図、テストケースとトレーサビリティ（[Rust 版](https://aztechaz357.github.io/embedded-dx-starter/rs/design/)） |
 | [要求仕様書（USDM）・トレーサビリティ](https://aztechaz357.github.io/embedded-dx-starter/spec/) | USDM 形式の要求仕様書・仕様書・トレーサビリティマトリクス（XDDP 形式）、Excel のダウンロード（C・Rust 共通） |

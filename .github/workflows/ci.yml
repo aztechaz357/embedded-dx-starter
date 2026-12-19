@@ -6,6 +6,7 @@
 #     + Rust 版の分岐カバレッジ（nightly）
 #     + 要求・仕様のトレーサビリティ検査（USDM → 実装 → テスト）
 #     + 波形表示ツール（Python）の ruff・pytest（Linux・Windows）
+#     + 動作の説明アニメーション（Manim）の ruff・pytest・書き出し
 name: CI
 
 on:
@@ -371,3 +372,54 @@ jobs:
 
       - name: Build the package (uv build)
         run: uv build --out-dir "$RUNNER_TEMP/dist"
+
+  # 動作の説明アニメーション（tools/animations）: 製品コードと内容がずれていないこと・全部を書き出せること
+  animations:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: tools/animations
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: tools/animations/uv.lock
+
+      # Manim の文字の描画（Pango）のビルドに使うライブラリと、日本語フォント
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config libcairo2-dev libpango1.0-dev fonts-noto-cjk
+
+      - name: Build sim_inv (C)
+        working-directory: embedded-inverter-blueprint-c
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build -j --target sim_inv
+
+      - name: ruff
+        run: |
+          uv run --frozen ruff format --check .
+          uv run --frozen ruff check .
+
+      # SIM_INV_REQUIRED: sim_inv がなければ、記録との比較を飛ばさずに失敗にする
+      - name: pytest
+        env:
+          SIM_INV_REQUIRED: "1"
+        run: uv run --frozen pytest -rs
+
+      - name: Render animations
+        run: uv run --frozen render-animations --quality low
+
+      - name: Upload animations
+        uses: actions/upload-artifact@v4
+        with:
+          name: animations
+          path: |
+            tools/animations/build/*.mp4
+            tools/animations/build/index.html
