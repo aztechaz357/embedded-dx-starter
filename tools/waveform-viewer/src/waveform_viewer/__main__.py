@@ -94,7 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--scenario",
         metavar="FILE",
-        help="テストシナリオ（UML の状態遷移図）を実行する（--virtual-board と --headless のとき）",
+        help="テストシナリオ（UML の状態遷移図）を実行する（--virtual-board のとき。--headless なら 1 回実行して合否を返す）",
     )
     p.add_argument(
         "--headless", action="store_true", help="画面を開かず、件数を 1 秒ごとに表示する"
@@ -197,8 +197,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(f"記録のファイルがありません: {args.file}")
     scenario = None
     if args.scenario:
-        if not (args.virtual_board and args.headless):
-            parser.error("--scenario は、--virtual-board と --headless と一緒に使います")
+        if not args.virtual_board:
+            parser.error("--scenario は、--virtual-board と一緒に使います")
         try:
             scenario = load(args.scenario)
         except ScenarioError as e:
@@ -209,7 +209,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         controller = DisplayController(acq.buffer, window_s=args.window)
         controller.trigger_enabled = not args.no_trigger
-        return run_gui(acq, controller, args.speed)
+        return run_gui(acq, controller, args.speed, args.scenario)
     if scenario is not None:
         return run_scenario(acq, scenario)
     return run_headless(acq)

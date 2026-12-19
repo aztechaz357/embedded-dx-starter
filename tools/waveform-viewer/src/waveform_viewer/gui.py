@@ -1,4 +1,4 @@
-"""波形表示の画面（pyqtgraph + Qt）: 周波数・電圧・電流の 3 段グラフと状態の帯（SPEC-TOOL-001〜005）、操作パネル（SPEC-TOOL-009〜010）、記録と再生（SPEC-TOOL-011〜012）、設定値の表（SPEC-TOOL-015〜017）、変数の選択（SPEC-TOOL-018〜021）、1 ms ごとの記録（SPEC-TOOL-023〜024）.
+"""波形表示の画面（pyqtgraph + Qt）: 周波数・電圧・電流の 3 段グラフと状態の帯（SPEC-TOOL-001〜005）、操作パネル（SPEC-TOOL-009〜010）、記録と再生（SPEC-TOOL-011〜012）、設定値の表（SPEC-TOOL-015〜017）、変数の選択（SPEC-TOOL-018〜021）、1 ms ごとの記録（SPEC-TOOL-023〜024）、テストシナリオ（SPEC-TOOL-033〜034）.
 
 表示の判断はすべて :class:`waveform_viewer.display.DisplayController` が行い、この画面はその結果を描くだけにする。
 """
@@ -26,6 +26,8 @@ from waveform_viewer.display import (
 )
 from waveform_viewer.parameters import Change, Parameter
 from waveform_viewer.recording import DEFAULT_REPLAY_SPEED, FileSource, save_csv
+from waveform_viewer.scenario_run import Step
+from waveform_viewer.scenario_view import ScenarioPanel
 from waveform_viewer.variables import Traces, Variable, save_traces
 
 #: 状態の帯の色（RGBA）
@@ -52,6 +54,9 @@ MAX_DURATION_S = 60.0
 CHANGE_COLOR = (30, 130, 200)
 #: 縦線に添える文字の色（波形と重なっても読めるように、黒い背景を付ける）
 CHANGE_TEXT_COLOR = (150, 210, 255)
+#: テストシナリオの段階が変わった時刻の縦線と、文字の色
+STAGE_COLOR = (200, 160, 40)
+STAGE_TEXT_COLOR = (255, 225, 120)
 #: 縦軸の幅 [画素]（すべての段でそろえ、同じ時刻が縦に並ぶようにする）
 AXIS_WIDTH = 64
 #: 選んだ変数の線の色（一覧の順に使う。3 段のグラフの線と重ならない色にする）
@@ -770,17 +775,29 @@ class TraceCurves:
 
 # @trace SPEC-TOOL-016
 class ChangeMarks:
-    """設定値を変えた時刻に、すべてのグラフへ縦線を引く（1 段目に内容を書く）."""
+    """設定値や段階が変わった時刻に、すべてのグラフへ縦線を引く（1 段目に内容を書く）."""
 
-    def __init__(self, plots: list[pg.PlotItem]) -> None:
+    def __init__(
+        self,
+        plots: list[pg.PlotItem],
+        color: tuple[int, int, int] = CHANGE_COLOR,
+        text_color: tuple[int, int, int] = CHANGE_TEXT_COLOR,
+        top: float = 0.95,
+    ) -> None:
         """線を引くグラフを決める.
 
         Args:
             plots: グラフ（上から順）
+            color: 線の色
+            text_color: 文字の色
+            top: 文字の高さ（0 が下の端、1 が上の端）
 
         """
         self._plots = plots
-        self._shown: tuple[Change, ...] = ()
+        self._color = color
+        self._text_color = text_color
+        self._top = top
+        self._shown: tuple[Change | Step, ...] = ()
         self._lines: list[tuple[pg.PlotItem, pg.InfiniteLine]] = []
 
     def set_plots(self, plots: list[pg.PlotItem]) -> None:
@@ -795,11 +812,11 @@ class ChangeMarks:
         self._plots = plots
         self.show(shown)
 
-    def show(self, changes: tuple[Change, ...]) -> None:
+    def show(self, changes: tuple[Change | Step, ...]) -> None:
         """変更の記録に合わせて、線を引き直す（変わっていなければ何もしない）.
 
         Args:
-            changes: 反映された変更
+            changes: 反映された変更か、入った段階
 
         """
         if changes == self._shown:
@@ -808,15 +825,15 @@ class ChangeMarks:
             plot.removeItem(line)
         self._lines = []
         self._shown = changes
-        pen = pg.mkPen(CHANGE_COLOR, width=1, style=QtCore.Qt.PenStyle.DashLine)
+        pen = pg.mkPen(self._color, width=1, style=QtCore.Qt.PenStyle.DashLine)
         for i, change in enumerate(changes):
             for plot in self._plots:
                 first = plot is self._plots[0]
                 # 続けて変えたときに文字が重ならないよう、高さを 3 段に分ける
                 opts = {
-                    "color": CHANGE_TEXT_COLOR,
+                    "color": self._text_color,
                     "fill": (0, 0, 0, 200),
-                    "position": 0.95 - 0.12 * (i % 3),
+                    "position": self._top - 0.12 * (i % 3),
                     "anchors": [(0, 0.5)] * 2,
                 }
                 line = pg.InfiniteLine(
@@ -873,7 +890,12 @@ class WaveformWindow(QtWidgets.QMainWindow):
         self.variable_panel.capture.save_button.clicked.connect(self._ask_save_capture)
         split.addWidget(self.variable_panel)
         split.addWidget(self.graphics)
-        split.addWidget(self.parameter_panel)
+        self.scenario_panel = ScenarioPanel(acquisition)
+        self.scenario_panel.started.connect(self._on_scenario_started)
+        self.side = QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
+        self.side.addWidget(self.parameter_panel)
+        self.side.addWidget(self.scenario_panel)
+        split.addWidget(self.side)
         split.setStretchFactor(1, 1)
         layout.addWidget(split, stretch=1)
         self.status = QtWidgets.QLabel()
@@ -902,6 +924,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
             self.plots[-1].addItem(line)
         self._show_oc_threshold(OC_THRESHOLD_A)
         self.change_marks = ChangeMarks(self.plots)
+        self.stage_marks = ChangeMarks(self.plots, STAGE_COLOR, STAGE_TEXT_COLOR, 0.35)
         self.trace_curves = TraceCurves(self.graphics, self.plots)
         self.capture_curves = CaptureCurves(self.graphics, self.plots)
         self.trigger_lines: list[pg.InfiniteLine] = []  #: トリガ時刻の縦線（3 段それぞれ）
@@ -944,6 +967,11 @@ class WaveformWindow(QtWidgets.QMainWindow):
         motor = self.acquisition.motor
         changes = store.changes if motor is None else (*store.changes, *motor.parameters.changes)
         self.change_marks.show(changes)
+        self.scenario_panel.update_state()
+        self.stage_marks.show(self.scenario_panel.steps)
+        self.side.setVisible(
+            not (self.parameter_panel.isHidden() and self.scenario_panel.isHidden())
+        )
         threshold = store.get("oc_threshold_a")
         self._show_oc_threshold(OC_THRESHOLD_A if threshold is None else threshold.value)
 
@@ -960,7 +988,8 @@ class WaveformWindow(QtWidgets.QMainWindow):
         arranged = self.trace_curves.arrange(shown, tuple(known))
         captured = self.capture_curves.show(self.acquisition.captures.latest)
         if arranged or captured:
-            self.change_marks.set_plots([*self.plots, *self._extra_plots()])
+            for marks in (self.change_marks, self.stage_marks):
+                marks.set_plots([*self.plots, *self._extra_plots()])
         self.trace_curves.show(traces)
 
     def _extra_plots(self) -> list[pg.PlotItem]:
@@ -1034,6 +1063,11 @@ class WaveformWindow(QtWidgets.QMainWindow):
         else:
             self.controller.resume()
         self.refresh()
+
+    def _on_scenario_started(self) -> None:
+        """シナリオを始めたら、止めてある波形を流れる表示に戻す."""
+        if self.controller.mode is not Mode.LIVE:
+            self.controller.resume()
 
     def show_all(self) -> None:
         """データ全体を止めて表示する（再開で流れる表示に戻る）."""
@@ -1127,6 +1161,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
         if not Path(path).is_file():
             self.record_message.setText(f"読み込めません: {path}")  # 今の接続はそのまま
             return
+        self.scenario_panel.abort()
         if self.acquisition is not None:
             self.acquisition.stop()
         buffer: SampleBuffer = self.controller.buffer
@@ -1142,6 +1177,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
         self.control_panel.acquisition = acq
         self.parameter_panel.set_acquisition(acq)
         self.variable_panel.set_acquisition(acq)
+        self.scenario_panel.set_acquisition(acq)
         self._update_title()
         self.record_message.setText(f"読込: {Path(path).name}")
         self.refresh()
@@ -1265,6 +1301,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
 
         """
         self.timer.stop()
+        self.scenario_panel.abort()
         if self.acquisition is not None:
             self.acquisition.stop()
         super().closeEvent(event)  # type: ignore[arg-type]
@@ -1274,6 +1311,7 @@ def run_gui(
     acquisition: Acquisition,
     controller: DisplayController,
     replay_speed: float = DEFAULT_REPLAY_SPEED,
+    scenario: str | None = None,
 ) -> int:
     """画面を開いて取得を始め、ウィンドウが閉じられるまで動かす.
 
@@ -1281,6 +1319,7 @@ def run_gui(
         acquisition: 取得スレッド（まだ始めていないもの）
         controller: 表示の判断
         replay_speed: 画面から記録を読み込むときの再生の速さの初期値
+        scenario: 始めに開いておくテストシナリオのファイル（None なら開かない）
 
     Returns:
         終了コード（0: 正常 / 1: 最後の取得元で異常）
@@ -1288,6 +1327,8 @@ def run_gui(
     """
     app = pg.mkQApp("waveform-viewer")
     win = WaveformWindow(controller, acquisition, replay_speed)
+    if scenario is not None:
+        win.scenario_panel.open(scenario)
     acquisition.start()
     win.start()
     win.show()

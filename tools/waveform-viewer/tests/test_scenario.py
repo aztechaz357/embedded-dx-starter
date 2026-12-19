@@ -462,7 +462,7 @@ def test_board_disconnection_is_error(board):
 # - **手順**:
 #   1. --virtual-board --headless --scenario で、合格になるシナリオと、不合格になるシナリオを実行する
 #   2. つながらない接続先で実行する
-#   3. 書き方の誤ったシナリオ、--serial、--headless なしで起動する
+#   3. 書き方の誤ったシナリオと、--serial で起動する
 # - **期待値**:
 #   - 手順 1: 終了コードは 0 と 1。段階の時刻と名前、結果が出る
 #   - 手順 2: 1
@@ -495,10 +495,9 @@ def test_headless_scenario_returns_result(tmp_path, monkeypatch, capsys):
     connect(monkeypatch)
     assert main(options) == 1 and "refused" in capsys.readouterr().err
 
-    for wrong in (["--serial", "COM99", *options[1:]], [options[0], *options[2:]]):
-        with pytest.raises(SystemExit) as e:
-            main(wrong)
-        assert e.value.code == 2
+    with pytest.raises(SystemExit) as e:
+        main(["--serial", "COM99", *options[1:]])
+    assert e.value.code == 2
     path.write_text("graph TD", encoding="utf-8")
     with pytest.raises(SystemExit) as e:
         main(options)
