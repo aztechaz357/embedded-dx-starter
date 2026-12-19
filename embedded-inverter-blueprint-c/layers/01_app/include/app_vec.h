@@ -178,7 +178,7 @@ unsigned int vec_app_get_oc_count(const VecAppContext *app);
 /**
  * @brief ベクトル制御器を読み取り専用で返す（積分項・電圧の制限の計測と、ゲインの読み出しに使う）
  * @param app コンテキスト
- * @return ベクトル制御器（vec_get_param・vec_get_param_range に渡せる）
+ * @return ベクトル制御器（vec_get_param に渡せる）
  * @trace SPEC-PARAM-008 SPEC-PARAM-009
  */
 const VecController *vec_app_get_controller(const VecAppContext *app);
@@ -190,6 +190,15 @@ const VecController *vec_app_get_controller(const VecAppContext *app);
  * @trace SPEC-PARAM-008 SPEC-PARAM-009
  */
 const VfController *vec_app_get_ramp(const VecAppContext *app);
+
+/**
+ * @brief ゲインと上限の値を変えてよい範囲と条件を返す
+ * @param app コンテキスト
+ * @param id  パラメータ
+ * @return 範囲と条件
+ * @trace SPEC-PARAM-008
+ */
+ParamRange vec_app_get_param_range(const VecAppContext *app, VecParam id);
 
 /**
  * @brief ゲインと上限の値を 1 つ変える（STOP のときだけの値は、RUN と FAULT の間は断る）

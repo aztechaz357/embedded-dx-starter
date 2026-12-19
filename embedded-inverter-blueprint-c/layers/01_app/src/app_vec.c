@@ -212,6 +212,11 @@ const VfController *vec_app_get_ramp(const VecAppContext *app)
     return &app->ramp;
 }
 
+ParamRange vec_app_get_param_range(const VecAppContext *app, VecParam id)
+{
+    return vec_get_param_range(&app->vec, id);
+}
+
 ParamResult vec_app_set_param(VecAppContext *app, VecParam id, float value)
 {
     return vec_set_param(&app->vec, id, value, app->state == INV_STATE_STOP);

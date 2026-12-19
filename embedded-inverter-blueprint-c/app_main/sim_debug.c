@@ -136,7 +136,7 @@ static ParamRange param_range(const ParamEntry *entry, const SimTarget *target)
         range = vf_get_param_range(vec_app_get_ramp(target->vapp), (VfParam)entry->id);
         break;
     case PARAM_AT_VEC:
-        range = vec_get_param_range(vec_app_get_controller(target->vapp), (VecParam)entry->id);
+        range = vec_app_get_param_range(target->vapp, (VecParam)entry->id);
         break;
     case PARAM_AT_PMSM:
         base = *target->pmsm_base;

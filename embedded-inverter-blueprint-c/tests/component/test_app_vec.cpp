@@ -523,11 +523,11 @@ TEST_F(VecAppTest, ExposesInternalValues)
  * @par 技法
  * 状態遷移（STOP・RUN・FAULT）× 設定値の種類
  * @par 手順
- * -# STOP で過電流しきい値を 5 A、q 軸電流の上限を 4 A にする。16 A も指定する
+ * -# STOP で過電流しきい値を 5 A、q 軸電流の上限を 4 A にする。16 A も指定する。上限の範囲を読む
  * -# 運転を始め、保護と上限の値、ゲインと加減速レートを変えようとする
  * -# 6 A を流して FAULT にし、しきい値を 15 A に戻そうとする
  * @par 期待値
- * - 手順 1: 5 A と 4 A は受け付け、16 A は範囲の外
+ * - 手順 1: 5 A と 4 A は受け付け、16 A は範囲の外。q 軸電流の上限の最大は、始めの 10 A のまま
  * - 手順 2: 保護と上限の値は断り、ゲインと加減速レートは受け付ける
  * - 手順 3: 3 回目の判定で FAULT になり、しきい値の変更は断る
  */
@@ -536,6 +536,7 @@ TEST_F(VecAppTest, ProtectionParamsOnlyWhileStopped)
     EXPECT_EQ(vec_app_set_ramp_param(&app_, VF_PARAM_OC_THRESHOLD, 5.0f), PARAM_OK);
     EXPECT_EQ(vec_app_set_ramp_param(&app_, VF_PARAM_OC_THRESHOLD, 16.0f), PARAM_OUT_OF_RANGE);
     EXPECT_EQ(vec_app_set_param(&app_, VEC_PARAM_IQ_MAX, 4.0f), PARAM_OK);
+    EXPECT_EQ(vec_app_get_param_range(&app_, VEC_PARAM_IQ_MAX).max, 10.0f);
 
     vec_app_start(&app_, 10.0f);
     Tick(1);
