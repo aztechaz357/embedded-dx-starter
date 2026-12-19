@@ -80,29 +80,30 @@ void app_reset_fault(AppContext *app)
     app->state = INV_STATE_STOP;
 }
 
-/* 制御周期処理（Doxygen コメントとシーケンス図は app_state.h の宣言に書く） */
-void app_tick(AppContext *app, float dt_s)
+void app_protect(AppContext *app)
 {
-    /* FAULT 中も毎周期計測し、ハードウェア遮断の古い記録がリセット後に残らないようにする */
+    /* FAULT 中も毎回計測し、ハードウェア遮断の古い記録がリセット後に残らないようにする */
     const InverterInput in = inverter_io_measure(&app->io);
 
     app->current_a = in.current_a;
 
-    /* 過電流保護は全状態に優先する（FAULT 中は判定を繰り返さない） */
+    /* FAULT 中は判定を繰り返さない */
     if (app->state != INV_STATE_FAULT) {
-        /* 過電流が OC_TRIP_COUNT 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ */
-        const bool oc_tripped =
-            oc_filter_update(&app->oc_filter, vf_is_overcurrent(&app->vf.cfg, app->current_a));
+        /* 過電流が oc_trip_count 回続いたときだけトリップし、ノイズでの誤トリップを防ぐ */
+        const bool oc_tripped = oc_filter_update(&app->oc_filter, app->vf.cfg.oc_trip_count,
+                                                 vf_is_overcurrent(&app->vf.cfg, app->current_a));
         if (in.hw_tripped || oc_tripped) {
             app->state = INV_STATE_FAULT;
             app->run_cmd = false;
             vf_reset(&app->vf);
             oc_filter_reset(&app->oc_filter);
             app_shutdown_output(app);
-            return;
         }
     }
+}
 
+void app_control(AppContext *app, float dt_s)
+{
     switch (app->state) {
     case INV_STATE_STOP:
         if (app->run_cmd) {
@@ -118,6 +119,13 @@ void app_tick(AppContext *app, float dt_s)
         /* ゲート遮断を維持し、app_reset_fault() を待つ */
         break;
     }
+}
+
+void app_tick(AppContext *app, float dt_s)
+{
+    /* 過電流保護は全状態に優先する。トリップした周期は FAULT なので、app_control は出力しない */
+    app_protect(app);
+    app_control(app, dt_s);
 }
 
 InvState app_get_state(const AppContext *app)

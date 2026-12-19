@@ -27,7 +27,7 @@ namespace {
 
 constexpr float kDt = 0.01f;      ///< V/f 制御の制御周期 [s]
 constexpr float kVecDt = 1e-4f;   ///< ベクトル制御の制御周期 [s]
-constexpr VfConfig kVf = {4.0f, 200.0f, 50.0f, 15.0f};  ///< 製品と同じ V/f 制御の設定
+constexpr VfConfig kVf = {4.0f, 200.0f, 50.0f, 15.0f, OC_TRIP_COUNT};  ///< 製品と同じ V/f 制御の設定
 
 /** @brief V/f 制御のソフトを模擬モータ（20 Ω、0.5 H）につなぐフィクスチャ */
 class VfLoopTest : public ::testing::Test {

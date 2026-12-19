@@ -113,8 +113,9 @@ void vec_app_tick(VecAppContext *app, float dt_s)
 
     /* 過電流保護は全状態に優先する（FAULT 中は判定を繰り返さない） */
     if (app->state != INV_STATE_FAULT) {
-        /* 過電流が OC_TRIP_COUNT 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ */
-        const bool oc_tripped = oc_filter_update(&app->oc_filter, overcurrent);
+        /* 過電流が oc_trip_count 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ */
+        const bool oc_tripped =
+            oc_filter_update(&app->oc_filter, app->ramp.cfg.oc_trip_count, overcurrent);
         if (in.hw_tripped || oc_tripped) {
             app->state = INV_STATE_FAULT;
             app->run_cmd = false;

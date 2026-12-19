@@ -40,6 +40,7 @@ VfConfig DefaultConfig()
     cfg.max_voltage_v = 200.0f;
     cfg.accel_rate_hz_s = 50.0f;
     cfg.oc_threshold_a = 15.0f;
+    cfg.oc_trip_count = OC_TRIP_COUNT;
     return cfg;
 }
 
@@ -371,7 +372,7 @@ bool UpdateTimes(OcFilter *filter, bool overcurrent, unsigned int n)
 {
     bool tripped = false;
     for (unsigned int i = 0U; i < n; ++i) {
-        tripped = oc_filter_update(filter, overcurrent);
+        tripped = oc_filter_update(filter, OC_TRIP_COUNT, overcurrent);
     }
     return tripped;
 }
@@ -394,8 +395,8 @@ TEST(OcFilterTest, DoesNotTripBeforeNConsecutive)
 {
     OcFilter filter{};
     oc_filter_reset(&filter);
-    EXPECT_FALSE(oc_filter_update(&filter, true));
-    EXPECT_FALSE(oc_filter_update(&filter, true));
+    EXPECT_FALSE(oc_filter_update(&filter, OC_TRIP_COUNT, true));
+    EXPECT_FALSE(oc_filter_update(&filter, OC_TRIP_COUNT, true));
     EXPECT_EQ(oc_filter_get_count(&filter), 2U);
 }
 
@@ -420,7 +421,7 @@ TEST(OcFilterTest, TripsOnNConsecutiveAndSaturates)
     oc_filter_reset(&filter);
     EXPECT_TRUE(UpdateTimes(&filter, true, OC_TRIP_COUNT));
     EXPECT_EQ(oc_filter_get_count(&filter), OC_TRIP_COUNT);
-    EXPECT_TRUE(oc_filter_update(&filter, true));
+    EXPECT_TRUE(oc_filter_update(&filter, OC_TRIP_COUNT, true));
     EXPECT_EQ(oc_filter_get_count(&filter), OC_TRIP_COUNT);
 }
 
@@ -446,12 +447,12 @@ TEST(OcFilterTest, NormalSampleResetsCount)
     OcFilter filter{};
     oc_filter_reset(&filter);
     (void)UpdateTimes(&filter, true, OC_TRIP_COUNT - 1U);
-    EXPECT_FALSE(oc_filter_update(&filter, false));
+    EXPECT_FALSE(oc_filter_update(&filter, OC_TRIP_COUNT, false));
     EXPECT_EQ(oc_filter_get_count(&filter), 0U);
 
     EXPECT_FALSE(UpdateTimes(&filter, true, OC_TRIP_COUNT - 1U));
     EXPECT_EQ(oc_filter_get_count(&filter), 2U);
-    EXPECT_TRUE(oc_filter_update(&filter, true));
+    EXPECT_TRUE(oc_filter_update(&filter, OC_TRIP_COUNT, true));
 }
 
 /**
@@ -477,8 +478,39 @@ TEST(OcFilterTest, ResetClearsCount)
 
     oc_filter_reset(&filter);
     EXPECT_EQ(oc_filter_get_count(&filter), 0U);
-    EXPECT_FALSE(oc_filter_update(&filter, true));
+    EXPECT_FALSE(oc_filter_update(&filter, OC_TRIP_COUNT, true));
     EXPECT_EQ(oc_filter_get_count(&filter), 1U);
+}
+
+/**
+ * @test UT-MW-20 トリップに要る連続の回数を指定でき、0 なら必ずトリップする
+ * @par 目的
+ * 判定の間隔に合わせて回数を変えられることと、設定を忘れて 0 になっても保護が働くことを確認する。
+ * @verifies SPEC-PROT-011
+ * @par 技法
+ * 境界値分析（N = 5 に対する 4・5 回、N = 0）
+ * @pre oc_filter_reset 直後（連続の数 0）
+ * @par 手順
+ * -# N = 5 で、過電流を 4 回入れる
+ * -# もう 1 回入れる
+ * -# リセットし、N = 0 で、過電流でない判定を 1 回入れる
+ * @par 期待値
+ * - 手順 1: 戻り値はすべて false
+ * - 手順 2: 戻り値 = true、連続の数 = 5
+ * - 手順 3: 戻り値 = true
+ */
+TEST(OcFilterTest, TripCountIsConfigurableAndZeroAlwaysTrips)
+{
+    OcFilter filter{};
+    oc_filter_reset(&filter);
+    for (int k = 0; k < 4; ++k) {
+        EXPECT_FALSE(oc_filter_update(&filter, 5U, true));
+    }
+    EXPECT_TRUE(oc_filter_update(&filter, 5U, true));
+    EXPECT_EQ(oc_filter_get_count(&filter), 5U);
+
+    oc_filter_reset(&filter);
+    EXPECT_TRUE(oc_filter_update(&filter, 0U, false));
 }
 
 }  // namespace

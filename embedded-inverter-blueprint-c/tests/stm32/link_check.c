@@ -68,7 +68,7 @@ int main(void)
 {
     static const Stm32InverterConfig cfg = {CORE_CLOCK_HZ, 10000U, 1000U, 320.0f, 0.95f,
                                             0.02f,         2048.0f, 1U,   2U};
-    static const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f};
+    static const VfConfig vf = {4.0f, 200.0f, 50.0f, 15.0f, OC_TRIP_COUNT};
     static const ControlPort control_port = {irq_lock, irq_unlock, cycle_count};
     const Stm32InverterPort port = {TIM1, ADC1, ADC12_COMMON, delay_us};
     static HalInverter hal;

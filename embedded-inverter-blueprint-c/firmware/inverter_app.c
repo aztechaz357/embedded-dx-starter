@@ -136,7 +136,8 @@ void inverter_app_init(void)
     static const VfConfig vf_cfg = {.v_per_hz = 4.0f,
                                     .max_voltage_v = 200.0f,
                                     .accel_rate_hz_s = 50.0f,
-                                    .oc_threshold_a = 15.0f};
+                                    .oc_threshold_a = 15.0f,
+                                    .oc_trip_count = OC_TRIP_COUNT};
     static const ControlPort port = {board_irq_lock, board_irq_unlock, board_cycle_count};
     static HalInverter hal;
     InverterIo io;

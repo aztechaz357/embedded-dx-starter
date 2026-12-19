@@ -20,7 +20,7 @@
  *     App->>IO: vec_inverter_io_measure()（三相の電流・機械角・ハードウェア遮断）
  *     App->>VEC: vec_update_speed → vec_sincos → vec_clarke → vec_park
  *     App->>VF: vf_is_overcurrent(各相の電流) → oc_filter_update
- *     alt 過電流が OC_TRIP_COUNT 周期連続 またはハードウェア遮断 (最優先)
+ *     alt 過電流が oc_trip_count 周期連続 またはハードウェア遮断 (最優先)
  *         App->>IO: vec_inverter_io_shutdown()
  *         Note over App: state = FAULT
  *     else RUN 状態
@@ -69,7 +69,7 @@ typedef struct VecAppContext {
  * @brief アプリケーションを初期化する（STOP 状態から開始）
  * @param app      アプリケーションコンテキスト
  * @param io       注入する入出力（HAL をつないだもの。コピーされる）
- * @param ramp_cfg 速度の目標のランプ（accel_rate_hz_s）と過電流しきい値（oc_threshold_a）
+ * @param ramp_cfg 速度の目標のランプ（accel_rate_hz_s）と過電流の判定（oc_threshold_a・oc_trip_count）
  * @param vec_cfg  電流制御・速度制御のパラメータ
  * @trace SPEC-CMD-001 SPEC-VEC-005 SPEC-PROT-012
  */
@@ -102,7 +102,7 @@ void vec_app_reset_fault(VecAppContext *app);
  * @brief 制御周期ごとの処理（計測 → 過電流とハードウェア遮断の判定 → 状態別処理）
  *
  * - 三相の電流と機械角は、状態によらず毎周期計測し、速度と dq 軸の電流を求める
- * - 三相のどれか 1 つでも過電流（絶対値がしきい値を超える、または NaN）である周期が OC_TRIP_COUNT 回続いたら FAULT にする
+ * - 三相のどれか 1 つでも過電流（絶対値がしきい値を超える、または NaN）である周期が oc_trip_count 回続いたら FAULT にする
  * - STOP から RUN に移るときは、前の運転の積分項を消す（vec_reset）
  * - RUN では、速度の目標を V/f 制御と同じランプで変え、0 Hz に達したら STOP にする。
  *   それ以外は q 軸電流の目標を速度制御で、d 軸電流の目標を 0 A として、電圧を三相で指令する

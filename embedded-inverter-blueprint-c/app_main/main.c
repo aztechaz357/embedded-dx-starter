@@ -204,6 +204,7 @@ int main(int argc, char *argv[])
         .max_voltage_v = 200.0f,
         .accel_rate_hz_s = 50.0f,
         .oc_threshold_a = 15.0f,
+        .oc_trip_count = OC_TRIP_COUNT,
     };
     const VecConfig vec_cfg = {
         .current_kp = 6.0f,
