@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from waveform_viewer import commands
 from waveform_viewer.buffer import SampleBuffer
 from waveform_viewer.parameters import ParameterStore
-from waveform_viewer.samples import CSV_HEADER, parse_line
+from waveform_viewer.samples import CSV_HEADER, VECTOR_CSV_HEADER, parse_line
 from waveform_viewer.sources import Source
 from waveform_viewer.variables import VariableStore
 
@@ -122,7 +122,7 @@ class Acquisition:
         """取得スレッドの本体: 行を変換してバッファに入れる. 例外は ``error`` に残して終わる."""
         try:
             for line in self.source.lines():
-                if line.strip() == CSV_HEADER or self._feed_reply(line):
+                if line.strip() in (CSV_HEADER, VECTOR_CSV_HEADER) or self._feed_reply(line):
                     continue
                 sample = parse_line(line)
                 with self._lock:

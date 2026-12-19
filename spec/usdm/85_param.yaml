@@ -27,6 +27,30 @@ parameters:
     value: 0.05〜5
     unit: H
     text: 模擬モータのインダクタンスを変えてよい範囲
+  - name: param_vec_current_kp
+    value: 0.5〜20
+    unit: V/A
+    text: ベクトル制御の電流制御の比例ゲインを変えてよい範囲
+  - name: param_vec_current_ki
+    value: 0〜3000
+    unit: V/(A·s)
+    text: ベクトル制御の電流制御の積分ゲインを変えてよい範囲
+  - name: param_vec_speed_kp
+    value: 0〜5
+    unit: A/Hz
+    text: ベクトル制御の速度制御の比例ゲインを変えてよい範囲
+  - name: param_vec_speed_ki
+    value: 0〜50
+    unit: A/(Hz·s)
+    text: ベクトル制御の速度制御の積分ゲインを変えてよい範囲
+  - name: param_vec_iq_max_min_a
+    value: 0.5
+    unit: A
+    text: ベクトル制御の q 軸電流の目標の上限の最小。最大は起動したときの値
+  - name: param_pmsm_range
+    value: 1/4〜4
+    unit: 倍
+    text: 仮想 PMSM の定数を変えてよい範囲（標準の値に対する倍率）
 
 requirements:
   - id: REQ-PARAM-01
@@ -61,6 +85,13 @@ requirements:
           判定回数は 1 以上とする。変えても、過電流の判定が続いた回数は 0 に戻さない
         targets: [c]
         note: 判定が続いた回数を 0 に戻すと、変更を繰り返すだけでトリップを遅らせることができてしまうため
+      - id: SPEC-PARAM-008
+        text: >-
+          ベクトル制御では、電流制御と速度制御のゲイン・加減速レートを動作中にいつでも変えられる。q 軸電流の目標の上限と
+          電圧の上限は、過電流の判定の値（SPEC-PARAM-003）と同じく、STOP のときだけ、起動したときの値以下に変えられる
+        params: [param_vec_current_kp, param_vec_current_ki, param_vec_speed_kp, param_vec_speed_ki, param_vec_iq_max_min_a, param_max_voltage_min_v]
+        targets: [c]
+        note: Rust 版は、C 版で形式を確かめてからそろえる
 
   - id: REQ-PARAM-03
     text: モータの条件を変えても、意味のある計算結果が得られること
@@ -78,6 +109,13 @@ requirements:
           模擬モータの抵抗 × 制御周期 ÷ インダクタンスが 1 を超える組み合わせは、理由を出して断る。
           負荷抵抗を変える指令（SPEC-SIM-007 の load）でも同じとする
         note: 1 を超えると実際のモータにない振動が出て、2 を超えると発散する。標準のインダクタンス（0.5 H）では 50 Ω まで使える
+      - id: SPEC-PARAM-010
+        text: >-
+          仮想 PMSM の巻線抵抗・インダクタンス・鎖交磁束・慣性モーメント・粘性摩擦の係数と負荷トルクを、動作中にいつでも変えられる。
+          変えた瞬間の電流・速度・角度は変えない。範囲の端のどの組み合わせでも、計算が発散しない
+        params: [param_pmsm_range]
+        targets: [c]
+        note: 制御が使うモータの定数は変えないので、定数がずれたときの動きを確かめられる。極対数は、制御とモータで一致が必要なので変えられない
 
   - id: REQ-PARAM-04
     text: 制御の内部の変数を選んで、動作中に計測できること
@@ -88,8 +126,19 @@ requirements:
       - id: SPEC-PARAM-006
         text: 計測できる変数の一覧（名前・単位）を返す。V/f 制御では、出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数・ゲートの状態・負荷抵抗とする
         targets: [c]
-        note: ベクトル制御の変数は、後の段階で足す。Rust 版は、C 版で形式を確かめてからそろえる
+        note: ベクトル制御の変数は SPEC-PARAM-009。Rust 版は、C 版で形式を確かめてからそろえる
       - id: SPEC-PARAM-007
         text: 名前で選んだ変数（8 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として出す。選ばなければ出力は変わらない。知らない名前・重複・多すぎる指定は理由を返して断り、前の選択のままとする
         targets: [c]
         note: Rust 版は、C 版で形式を確かめてからそろえる
+      - id: SPEC-PARAM-009
+        text: >-
+          ベクトル制御では、SPEC-PARAM-006 の負荷抵抗の代わりに、回転速度・d 軸と q 軸の電流・q 軸電流の目標・d 軸と q 軸の電圧指令・
+          電流制御と速度制御の積分項・電圧を上限に収めたか・負荷トルクを計測できる
+        targets: [c]
+        note: Rust 版は、C 版で形式を確かめてからそろえる
+      - id: SPEC-PARAM-011
+        text: >-
+          ベクトル制御では、選んだ変数を出す間隔に 10 ms（既定）か 1 ms を選べる。V/f 制御の 1 ms と、ほかの間隔は、理由を返して断る
+        targets: [c]
+        note: V/f 制御のシミュレータは 10 ms ごとに計算するので、細かくしても新しい値がない

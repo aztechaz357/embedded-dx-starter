@@ -40,6 +40,38 @@ void sim_vec_inverter_init(SimVecInverter *inv, const SimVecInverterConfig *cfg)
 void sim_vec_inverter_set_load_torque(SimVecInverter *inv, float load_nm);
 
 /**
+ * @brief 負荷トルクを返す
+ * @param inv 模擬インバータ
+ * @return 負荷トルク [N·m]
+ * @trace SPEC-PARAM-009
+ */
+float sim_vec_inverter_get_load_torque(const SimVecInverter *inv);
+
+/**
+ * @brief 動作中に仮想 PMSM の定数を変える（極対数は変わらない。sim_pmsm_set_config を参照）
+ * @param inv 模擬インバータ
+ * @param cfg 新しい定数
+ * @trace SPEC-PARAM-010
+ */
+void sim_vec_inverter_set_config(SimVecInverter *inv, const SimVecInverterConfig *cfg);
+
+/**
+ * @brief 仮想 PMSM の今の定数を返す
+ * @param inv 模擬インバータ
+ * @return 定数
+ * @trace SPEC-PARAM-010
+ */
+SimVecInverterConfig sim_vec_inverter_get_config(const SimVecInverter *inv);
+
+/**
+ * @brief 仮想 PMSM のゲートが有効かを返す
+ * @param inv 模擬インバータ
+ * @return true: 有効 / false: 遮断
+ * @trace SPEC-PARAM-009
+ */
+bool sim_vec_inverter_is_gate_on(const SimVecInverter *inv);
+
+/**
  * @brief 仮想 PMSM の時間を 1 ステップ進める
  * @param inv  模擬インバータ
  * @param dt_s 積分刻み [s]

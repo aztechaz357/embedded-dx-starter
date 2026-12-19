@@ -1,4 +1,4 @@
-"""システム統合テスト（SIT-TOOL-01〜07）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
+"""システム統合テスト（SIT-TOOL-01〜08）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
 
 テスト対象はツールと相手の間のインタフェース（標準入出力・CSV ファイル・UART）で、相手は本物を動かす。
 
@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import itertools
 import os
 import socket
 import subprocess
@@ -193,6 +194,53 @@ def test_watches_variables_of_built_sim_inv():
         assert traces.column("voltage_v")[k] == pytest.approx(s.voltage_v, abs=0.0051)
         assert traces.column("current_a")[k] == pytest.approx(s.current_a, abs=0.00051)
     assert traces.column("target_hz")[-1] == 50.0
+    assert acq.stats().rejected <= 1  # 止めた瞬間に切れた行だけ
+
+
+# SIT-TOOL-08 ビルド済みの sim_inv のベクトル制御を、1 ms ごとに計測しながら調整する
+#
+# - **目的**: ベクトル制御でも、変数を選び、設定値を変え、その結果を波形で確かめられることを確認する。
+# - **技法**: システム統合テスト（実物の sim_inv の標準入出力、標準シナリオなし）
+# - **前提**: C 版だけ（Rust 版はまだ対応していない）
+# - **手順**:
+#   1. --control vector で取得を始め、変数と設定値の一覧が届くまで待つ
+#   2. 間隔を 1 ms にして iq_a・iq_ref_a・load_nm を選び、run 20 で 20 Hz になるまで待つ
+#   3. 負荷トルクを 2 N·m に変え、0.3 s 待つ
+# - **期待値**:
+#   - 手順 1: 18 の変数、15 の設定値、間隔 10 ms と 1 ms
+#   - 手順 2: 値の行は 1 ms ごとに抜けなく届く
+#   - 手順 3: q 軸電流が、2 N·m に必要な 3.3 A（2 ÷ (1.5 × 極対数 2 × 0.2 Wb)）以上に増える。捨てた行はない
+# - **Verifies**: SPEC-TOOL-018 SPEC-TOOL-021
+def test_tunes_vector_control_of_built_sim_inv():
+    path = built_sim_inv("c")
+    if path is None:
+        missing_peer("c", "sim_inv がビルドされていない（C 版の just build）")
+    args = ["--realtime", "--control", "vector", "--manual", "--duration", "0"]
+    acq = Acquisition(ProcessSource([str(path), *args]), SampleBuffer())
+    store = acq.variables
+    acq.start()
+    try:
+        acq.request_variables()
+        acq.request_parameters()
+        wait_until(acq, "一覧の受信", lambda _: bool(store.variables and acq.parameters.parameters))
+        assert len(store.variables) == 18 and store.periods == (10, 1)
+        assert len(acq.parameters.parameters) == 15
+        acq.send(commands.period(1))
+        acq.send(commands.watch(["iq_a", "iq_ref_a", "load_nm"]))
+        acq.send(commands.run(20))
+        wait_until(acq, "20 Hz", lambda s: s.freq_hz == 20.0)
+        before = store.traces(0.0, 60.0).column("iq_a")[-1]
+        acq.send(commands.set_param("load_nm", 2.0))
+        wait_until(acq, "負荷トルクの返事", lambda _: bool(acq.parameters.changes))
+        changed = acq.parameters.changes[0].time_s
+        wait_until(acq, "0.3 s 後", lambda s: s.time_s > changed + 0.3)
+    finally:
+        acq.stop()
+    traces = store.traces(0.0, 60.0)
+    steps = [round((b - a) * 1000) for a, b in itertools.pairwise(traces.time_s)]
+    assert len(steps) > 600 and set(steps) == {1}
+    assert traces.column("load_nm")[-1] == 2.0
+    assert before < 3.0 < 3.3 < traces.column("iq_a")[-1]
     assert acq.stats().rejected <= 1  # 止めた瞬間に切れた行だけ
 
 

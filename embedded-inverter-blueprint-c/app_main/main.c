@@ -40,6 +40,9 @@
 #include "sim_vec_inverter.h"
 #include "sim_watch.h"
 
+/** @brief 1 ms ごとに変数を出すときの、ベクトル制御の周期の数（1 ms ÷ 100 µs） */
+#define SIM_WATCH_FAST_SUBSTEPS 10
+
 /** @brief 標準シナリオ（0.1 s で 50 Hz 運転、1.5 s で負荷抵抗を 5 Ω に急減） */
 static SimTimedCommand g_scenario[] = {
     {10, {SIM_CMD_RUN, 50.0, ""}},
@@ -171,12 +174,13 @@ static bool apply_commands(SimScript *script, long step, bool use_stdin, const S
  * 行の値は、V/f 制御と同じく、その時刻の制御周期を計算した直後の値とする。
  *
  * @param t      行の時刻 [s]
- * @param vapp   ベクトル制御のソフト
- * @param pmsm   仮想 PMSM
- * @trace SPEC-VEC-010 SPEC-VEC-017 SPEC-VEC-018
+ * @param target ベクトル制御のソフトと仮想 PMSM
+ * @param watch  選んだ変数（1 ms ごとなら、行の間にも出す）
+ * @trace SPEC-VEC-010 SPEC-VEC-017 SPEC-VEC-018 SPEC-PARAM-011
  */
-static void run_vector_row(float t, VecAppContext *vapp, SimVecInverter *pmsm)
+static void run_vector_row(float t, const SimTarget *target, const SimWatch *watch)
 {
+    VecAppContext *vapp = target->vapp;
     const float vdt = (float)SIM_VEC_DT_S;
     int j;
 
@@ -189,7 +193,10 @@ static void run_vector_row(float t, VecAppContext *vapp, SimVecInverter *pmsm)
                    vec_app_get_voltage_v(vapp), vec_app_get_current_a(vapp),
                    vec_app_get_speed_hz(vapp), i.d, i.q);
         }
-        sim_vec_inverter_step(pmsm, vdt);
+        if ((j == 0) || (watch->fast && ((j % SIM_WATCH_FAST_SUBSTEPS) == 0))) {
+            sim_watch_print(watch, target, (double)t + ((double)j * SIM_VEC_DT_S), stdout);
+        }
+        sim_vec_inverter_step(target->pmsm, vdt);
     }
 }
 
@@ -246,7 +253,7 @@ int main(int argc, char *argv[])
     VecInverterIo vio;
     VecAppContext vapp;
     SimTarget target;
-    SimWatch watch = {0U, {0U}};
+    SimWatch watch = {0U, {0U}, false};
     long last_step;
     long k;
     double t0 = 0.0;
@@ -281,6 +288,7 @@ int main(int argc, char *argv[])
     target.motor = &motor;
     target.vapp = &vapp;
     target.pmsm = &pmsm;
+    target.pmsm_base = &pmsm_cfg;
 
     if (opt.realtime) {
         use_stdin = sim_input_begin();
@@ -303,7 +311,7 @@ int main(int argc, char *argv[])
         }
 
         if (opt.control == SIM_CONTROL_VECTOR) {
-            run_vector_row(t, &vapp, &pmsm);
+            run_vector_row(t, &target, &watch);
         } else {
             app_tick(&app, dt);
             printf("%.2f,%s,%.2f,%.2f,%.3f\n", t, app_state_name(app_get_state(&app)),

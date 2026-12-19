@@ -81,7 +81,106 @@ static void vec_clear_state(VecController *vec)
 void vec_init(VecController *vec, const VecConfig *cfg)
 {
     vec->cfg = *cfg;
+    vec->base = *cfg;
     vec_clear_state(vec);
+}
+
+ParamRange vec_get_param_range(const VecController *vec, VecParam id)
+{
+    ParamRange range = {0.0f, 0.0f, false, false};
+
+    switch (id) {
+    case VEC_PARAM_CURRENT_KP:
+        range.min = VEC_MIN_CURRENT_KP;
+        range.max = VEC_MAX_CURRENT_KP;
+        break;
+    case VEC_PARAM_CURRENT_KI:
+        range.max = VEC_MAX_CURRENT_KI;
+        break;
+    case VEC_PARAM_SPEED_KP:
+        range.max = VEC_MAX_SPEED_KP;
+        break;
+    case VEC_PARAM_SPEED_KI:
+        range.max = VEC_MAX_SPEED_KI;
+        break;
+    case VEC_PARAM_IQ_MAX:
+        range.min = VEC_MIN_IQ_MAX_A;
+        range.max = vec->base.iq_max_a;
+        range.stop_only = true;
+        break;
+    case VEC_PARAM_MAX_VOLTAGE:
+        range.min = VEC_MIN_MAX_VOLTAGE_V;
+        range.max = vec->base.max_voltage_v;
+        range.stop_only = true;
+        break;
+    default:
+        /* 知らない番号は、何も受け付けない */
+        range.min = 1.0f;
+        range.stop_only = true;
+        break;
+    }
+    return range;
+}
+
+float vec_get_param(const VecController *vec, VecParam id)
+{
+    float value;
+
+    switch (id) {
+    case VEC_PARAM_CURRENT_KP:
+        value = vec->cfg.current_kp;
+        break;
+    case VEC_PARAM_CURRENT_KI:
+        value = vec->cfg.current_ki;
+        break;
+    case VEC_PARAM_SPEED_KP:
+        value = vec->cfg.speed_kp;
+        break;
+    case VEC_PARAM_SPEED_KI:
+        value = vec->cfg.speed_ki;
+        break;
+    case VEC_PARAM_IQ_MAX:
+        value = vec->cfg.iq_max_a;
+        break;
+    case VEC_PARAM_MAX_VOLTAGE:
+        value = vec->cfg.max_voltage_v;
+        break;
+    default:
+        value = 0.0f;
+        break;
+    }
+    return value;
+}
+
+ParamResult vec_set_param(VecController *vec, VecParam id, float value, bool stopped)
+{
+    const ParamRange range = vec_get_param_range(vec, id);
+    const ParamResult result = param_check(&range, value, stopped);
+
+    if (result == PARAM_OK) {
+        switch (id) {
+        case VEC_PARAM_CURRENT_KP:
+            vec->cfg.current_kp = value;
+            break;
+        case VEC_PARAM_CURRENT_KI:
+            vec->cfg.current_ki = value;
+            break;
+        case VEC_PARAM_SPEED_KP:
+            vec->cfg.speed_kp = value;
+            break;
+        case VEC_PARAM_SPEED_KI:
+            vec->cfg.speed_ki = value;
+            break;
+        case VEC_PARAM_IQ_MAX:
+            vec->cfg.iq_max_a = value;
+            break;
+        case VEC_PARAM_MAX_VOLTAGE:
+        default: /* 知らない番号は param_check で断っている */
+            vec->cfg.max_voltage_v = value;
+            break;
+        }
+    }
+    return result;
 }
 
 void vec_reset(VecController *vec)

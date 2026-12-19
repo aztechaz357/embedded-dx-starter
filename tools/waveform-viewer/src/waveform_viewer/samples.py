@@ -1,6 +1,7 @@
 """受信した 1 行をサンプルに変換する（SPEC-TOOL-007）.
 
 行の形式はシミュレータの CSV（SPEC-SIM-003）と同じ ``time_s,state,freq_hz,voltage_v,current_a``。
+ベクトル制御の CSV（SPEC-VEC-017）は後ろに 3 列多い。始めの 5 列だけを使う（残りは変数の選択で見られる）。
 ヘッダ行・形式の違う行・途中で切れた行は ``None`` にして捨て、表示は続ける。
 """
 
@@ -11,6 +12,8 @@ from dataclasses import dataclass
 
 #: CSV のヘッダ行（SPEC-SIM-003）
 CSV_HEADER = "time_s,state,freq_hz,voltage_v,current_a"
+#: ベクトル制御の CSV のヘッダ行（SPEC-VEC-017）
+VECTOR_CSV_HEADER = CSV_HEADER + ",speed_hz,id_a,iq_a"
 
 #: 状態の名前（SPEC-CMD-008）
 STATES = ("STOP", "RUN", "FAULT")
@@ -52,13 +55,13 @@ def parse_line(line: str | bytes) -> Sample | None:
         except UnicodeDecodeError:
             return None
     fields = line.strip().split(",")
-    if len(fields) != 5:
+    if len(fields) not in (5, 8):
         return None
-    time_s, state, freq_hz, voltage_v, current_a = fields
+    state = fields.pop(1)
     if state not in STATES:
         return None
     try:
-        values = [float(v) for v in (time_s, freq_hz, voltage_v, current_a)]
+        values = [float(v) for v in fields]
     except ValueError:
         return None
     if not all(math.isfinite(v) for v in values):

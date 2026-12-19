@@ -78,6 +78,26 @@ void sim_vec_inverter_set_load_torque(SimVecInverter *inv, float load_nm)
     sim_pmsm_set_load_torque(&inv->pmsm, load_nm);
 }
 
+float sim_vec_inverter_get_load_torque(const SimVecInverter *inv)
+{
+    return inv->pmsm.load_nm;
+}
+
+void sim_vec_inverter_set_config(SimVecInverter *inv, const SimVecInverterConfig *cfg)
+{
+    sim_pmsm_set_config(&inv->pmsm, cfg);
+}
+
+SimVecInverterConfig sim_vec_inverter_get_config(const SimVecInverter *inv)
+{
+    return inv->pmsm.cfg;
+}
+
+bool sim_vec_inverter_is_gate_on(const SimVecInverter *inv)
+{
+    return inv->pmsm.gate_on;
+}
+
 void sim_vec_inverter_step(SimVecInverter *inv, float dt_s)
 {
     sim_pmsm_step(&inv->pmsm, dt_s);

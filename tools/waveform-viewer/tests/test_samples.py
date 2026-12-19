@@ -53,6 +53,22 @@ def test_rejects_header_and_broken_lines():
     assert [parse_line(x) for x in broken] == [None] * len(broken)
 
 
+# UT-SMP-08 ベクトル制御の CSV は、始めの 5 列を読む
+#
+# - **目的**: ベクトル制御のシミュレータでも、今までの 3 段のグラフが出ることを確認する。
+# - **技法**: 同値分割（8 列・列の不足・後ろの列が数でない）
+# - **手順**:
+#   1. 8 列の行、7 列の行（途中で切れた行）、8 列目が数でない行を変換する
+# - **期待値**:
+#   - 8 列の行は Sample(1.0, "RUN", 30.0, 42.5, 3.1)、ほかは None
+# - **Verifies**: SPEC-TOOL-007 SPEC-TOOL-021
+def test_parses_vector_control_row():
+    line = "1.00,RUN,30.00,42.50,3.100,29.95,0.012,3.099"
+    assert parse_line(line) == Sample(1.0, "RUN", 30.0, 42.5, 3.1)
+    assert parse_line(line.rsplit(",", 1)[0]) is None
+    assert parse_line(line + "x") is None
+
+
 # UT-SMP-04 サンプルはシミュレータと同じ書式の CSV に戻せる
 #
 # - **目的**: 記録（REQ-TOOL-04）で、シミュレータと同じ CSV 形式に保存できることを確認する。

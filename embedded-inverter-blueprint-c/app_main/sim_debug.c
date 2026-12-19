@@ -2,6 +2,7 @@
  * @file sim_debug.c
  * @brief sim_inv の設定値を、動作中に見る・変える指令の実装（sim_debug.h を参照）
  * @trace SPEC-PARAM-001 SPEC-PARAM-002 SPEC-PARAM-003 SPEC-PARAM-004 SPEC-PARAM-005
+ * @trace SPEC-PARAM-008 SPEC-PARAM-010
  */
 #include "sim_debug.h"
 
@@ -13,38 +14,99 @@
 
 /** @brief 設定値の置き場所 */
 typedef enum {
-    PARAM_AT_VF = 0,    /**< V/f 制御のソフト（app_set_param） */
-    PARAM_AT_LOAD,      /**< 模擬モータの負荷抵抗 */
-    PARAM_AT_INDUCTANCE /**< 模擬モータのインダクタンス */
+    PARAM_AT_VF = 0,     /**< V/f 制御のソフト（id: VfParam） */
+    PARAM_AT_LOAD,       /**< RL の模擬モータの負荷抵抗 */
+    PARAM_AT_INDUCTANCE, /**< RL の模擬モータのインダクタンス */
+    PARAM_AT_RAMP,  /**< ベクトル制御のランプと過電流の判定（id: VfParam） */
+    PARAM_AT_VEC,   /**< ベクトル制御のゲインと上限（id: VecParam） */
+    PARAM_AT_PMSM,  /**< 仮想 PMSM の定数（id: PmsmField） */
+    PARAM_AT_TORQUE /**< 仮想 PMSM の負荷トルク */
 } ParamPlace;
+
+/** @brief 仮想 PMSM の定数の番号 */
+typedef enum {
+    PMSM_R = 0,   /**< 巻線抵抗 */
+    PMSM_L,       /**< インダクタンス */
+    PMSM_FLUX,    /**< 鎖交磁束 */
+    PMSM_INERTIA, /**< 慣性モーメント */
+    PMSM_FRICTION /**< 粘性摩擦の係数 */
+} PmsmField;
 
 /** @brief 設定値の一覧の 1 行 */
 typedef struct {
     const char *name; /**< 名前（指令で使う） */
     const char *unit; /**< 単位 */
     ParamPlace place; /**< 置き場所 */
-    VfParam vf;       /**< 制御パラメータ（PARAM_AT_VF のとき） */
+    int id;           /**< 置き場所の中の番号（使わない置き場所では 0） */
 } ParamEntry;
 
 /** @brief V/f 制御で変えられる設定値（足すときは、ここに 1 行足す） */
 static const ParamEntry g_vf_params[] = {
-    {"v_per_hz", "V/Hz", PARAM_AT_VF, VF_PARAM_V_PER_HZ},
-    {"accel_rate_hz_s", "Hz/s", PARAM_AT_VF, VF_PARAM_ACCEL_RATE},
-    {"max_voltage_v", "V", PARAM_AT_VF, VF_PARAM_MAX_VOLTAGE},
-    {"oc_threshold_a", "A", PARAM_AT_VF, VF_PARAM_OC_THRESHOLD},
-    {"oc_trip_count", "回", PARAM_AT_VF, VF_PARAM_OC_TRIP_COUNT},
-    {"motor_r_ohm", "Ω", PARAM_AT_LOAD, VF_PARAM_V_PER_HZ},
-    {"motor_l_h", "H", PARAM_AT_INDUCTANCE, VF_PARAM_V_PER_HZ},
+    {"v_per_hz", "V/Hz", PARAM_AT_VF, (int)VF_PARAM_V_PER_HZ},
+    {"accel_rate_hz_s", "Hz/s", PARAM_AT_VF, (int)VF_PARAM_ACCEL_RATE},
+    {"max_voltage_v", "V", PARAM_AT_VF, (int)VF_PARAM_MAX_VOLTAGE},
+    {"oc_threshold_a", "A", PARAM_AT_VF, (int)VF_PARAM_OC_THRESHOLD},
+    {"oc_trip_count", "回", PARAM_AT_VF, (int)VF_PARAM_OC_TRIP_COUNT},
+    {"motor_r_ohm", "Ω", PARAM_AT_LOAD, 0},
+    {"motor_l_h", "H", PARAM_AT_INDUCTANCE, 0},
+};
+
+/** @brief ベクトル制御で変えられる設定値（極対数は、制御とモータで一致が必要なので入れない） */
+static const ParamEntry g_vec_params[] = {
+    {"current_kp", "V/A", PARAM_AT_VEC, (int)VEC_PARAM_CURRENT_KP},
+    {"current_ki", "V/(A·s)", PARAM_AT_VEC, (int)VEC_PARAM_CURRENT_KI},
+    {"speed_kp", "A/Hz", PARAM_AT_VEC, (int)VEC_PARAM_SPEED_KP},
+    {"speed_ki", "A/(Hz·s)", PARAM_AT_VEC, (int)VEC_PARAM_SPEED_KI},
+    {"accel_rate_hz_s", "Hz/s", PARAM_AT_RAMP, (int)VF_PARAM_ACCEL_RATE},
+    {"iq_max_a", "A", PARAM_AT_VEC, (int)VEC_PARAM_IQ_MAX},
+    {"max_voltage_v", "V", PARAM_AT_VEC, (int)VEC_PARAM_MAX_VOLTAGE},
+    {"oc_threshold_a", "A", PARAM_AT_RAMP, (int)VF_PARAM_OC_THRESHOLD},
+    {"oc_trip_count", "回", PARAM_AT_RAMP, (int)VF_PARAM_OC_TRIP_COUNT},
+    {"load_nm", "N·m", PARAM_AT_TORQUE, 0},
+    {"motor_r_ohm", "Ω", PARAM_AT_PMSM, (int)PMSM_R},
+    {"motor_l_h", "H", PARAM_AT_PMSM, (int)PMSM_L},
+    {"motor_flux_wb", "Wb", PARAM_AT_PMSM, (int)PMSM_FLUX},
+    {"motor_inertia_kgm2", "kg·m²", PARAM_AT_PMSM, (int)PMSM_INERTIA},
+    {"motor_friction_nms", "N·m·s/rad", PARAM_AT_PMSM, (int)PMSM_FRICTION},
 };
 
 /**
- * @brief 選んだ制御方式の、設定値の数を返す
- * @param target 反映する先
- * @return 設定値の数（ベクトル制御は、まだ 0）
+ * @brief 選んだ制御方式の、設定値の一覧を返す
+ * @param target     反映する先
+ * @param[out] count 設定値の数
+ * @return 一覧の先頭
  */
-static size_t param_count(const SimTarget *target)
+static const ParamEntry *param_table(const SimTarget *target, size_t *count)
 {
-    return (target->control == SIM_CONTROL_VF) ? (sizeof g_vf_params / sizeof g_vf_params[0]) : 0U;
+    if (target->control == SIM_CONTROL_VECTOR) {
+        *count = sizeof g_vec_params / sizeof g_vec_params[0];
+        return g_vec_params;
+    }
+    *count = sizeof g_vf_params / sizeof g_vf_params[0];
+    return g_vf_params;
+}
+
+/**
+ * @brief 仮想 PMSM の定数 1 つの場所を返す
+ * @param cfg 定数
+ * @param id  番号（PmsmField）
+ * @return 値の場所
+ */
+static float *pmsm_field(SimVecInverterConfig *cfg, int id)
+{
+    switch ((PmsmField)id) {
+    case PMSM_L:
+        return &cfg->l_h;
+    case PMSM_FLUX:
+        return &cfg->flux_wb;
+    case PMSM_INERTIA:
+        return &cfg->inertia_kgm2;
+    case PMSM_FRICTION:
+        return &cfg->friction_nms;
+    case PMSM_R:
+    default:
+        return &cfg->r_ohm;
+    }
 }
 
 /**
@@ -57,6 +119,7 @@ static ParamRange param_range(const ParamEntry *entry, const SimTarget *target)
 {
     const float dt = (float)SIM_DT_S;
     ParamRange range = {0.0f, 0.0f, false, false};
+    SimVecInverterConfig base;
 
     switch (entry->place) {
     case PARAM_AT_LOAD:
@@ -69,9 +132,23 @@ static ParamRange param_range(const ParamEntry *entry, const SimTarget *target)
                           sim_inverter_get_min_inductance_h(target->motor, dt));
         range.max = (float)SIM_MAX_INDUCTANCE_H;
         break;
+    case PARAM_AT_RAMP:
+        range = vf_get_param_range(vec_app_get_ramp(target->vapp), (VfParam)entry->id);
+        break;
+    case PARAM_AT_VEC:
+        range = vec_app_get_param_range(target->vapp, (VecParam)entry->id);
+        break;
+    case PARAM_AT_PMSM:
+        base = *target->pmsm_base;
+        range.min = *pmsm_field(&base, entry->id) / SIM_PMSM_RANGE;
+        range.max = *pmsm_field(&base, entry->id) * SIM_PMSM_RANGE;
+        break;
+    case PARAM_AT_TORQUE:
+        range.max = (float)SIM_CMD_MAX_TORQUE_NM;
+        break;
     case PARAM_AT_VF:
     default:
-        range = app_get_param_range(target->app, entry->vf);
+        range = app_get_param_range(target->app, (VfParam)entry->id);
         break;
     }
     return range;
@@ -85,6 +162,7 @@ static ParamRange param_range(const ParamEntry *entry, const SimTarget *target)
  */
 static float param_get(const ParamEntry *entry, const SimTarget *target)
 {
+    SimVecInverterConfig cfg;
     float value;
 
     switch (entry->place) {
@@ -94,12 +172,53 @@ static float param_get(const ParamEntry *entry, const SimTarget *target)
     case PARAM_AT_INDUCTANCE:
         value = sim_inverter_get_inductance_h(target->motor);
         break;
+    case PARAM_AT_RAMP:
+        value = vf_get_param(vec_app_get_ramp(target->vapp), (VfParam)entry->id);
+        break;
+    case PARAM_AT_VEC:
+        value = vec_get_param(vec_app_get_controller(target->vapp), (VecParam)entry->id);
+        break;
+    case PARAM_AT_PMSM:
+        cfg = sim_vec_inverter_get_config(target->pmsm);
+        value = *pmsm_field(&cfg, entry->id);
+        break;
+    case PARAM_AT_TORQUE:
+        value = sim_vec_inverter_get_load_torque(target->pmsm);
+        break;
     case PARAM_AT_VF:
     default:
-        value = app_get_param(target->app, entry->vf);
+        value = app_get_param(target->app, (VfParam)entry->id);
         break;
     }
     return value;
+}
+
+/**
+ * @brief 模擬モータの定数か負荷を変える（検査は済んでいる）
+ * @param entry  設定値（模擬モータの置き場所）
+ * @param target 反映する先
+ * @param value  新しい値
+ */
+static void motor_set(const ParamEntry *entry, const SimTarget *target, float value)
+{
+    SimVecInverterConfig cfg;
+
+    switch (entry->place) {
+    case PARAM_AT_LOAD:
+        sim_inverter_set_load_ohm(target->motor, value);
+        break;
+    case PARAM_AT_INDUCTANCE:
+        sim_inverter_set_inductance_h(target->motor, value);
+        break;
+    case PARAM_AT_TORQUE:
+        sim_vec_inverter_set_load_torque(target->pmsm, value);
+        break;
+    default:
+        cfg = sim_vec_inverter_get_config(target->pmsm);
+        *pmsm_field(&cfg, entry->id) = value;
+        sim_vec_inverter_set_config(target->pmsm, &cfg);
+        break;
+    }
 }
 
 /**
@@ -114,8 +233,15 @@ static ParamResult param_set(const ParamEntry *entry, const SimTarget *target, f
     ParamRange range;
     ParamResult result;
 
-    if (entry->place == PARAM_AT_VF) {
-        return app_set_param(target->app, entry->vf, value);
+    switch (entry->place) {
+    case PARAM_AT_VF:
+        return app_set_param(target->app, (VfParam)entry->id, value);
+    case PARAM_AT_RAMP:
+        return vec_app_set_ramp_param(target->vapp, (VfParam)entry->id, value);
+    case PARAM_AT_VEC:
+        return vec_app_set_param(target->vapp, (VecParam)entry->id, value);
+    default:
+        break;
     }
     range = param_range(entry, target);
     /* 計算で決まる端の値を、丸めの誤差で断らないようにする */
@@ -123,13 +249,20 @@ static ParamResult param_set(const ParamEntry *entry, const SimTarget *target, f
     range.max *= (float)SIM_PARAM_TOLERANCE;
     result = param_check(&range, value, true);
     if (result == PARAM_OK) {
-        if (entry->place == PARAM_AT_LOAD) {
-            sim_inverter_set_load_ohm(target->motor, value);
-        } else {
-            sim_inverter_set_inductance_h(target->motor, value);
-        }
+        motor_set(entry, target, value);
     }
     return result;
+}
+
+/**
+ * @brief 今の状態を返す
+ * @param target 反映する先
+ * @return 選んだ制御方式のソフトの状態
+ */
+static InvState target_state(const SimTarget *target)
+{
+    return (target->control == SIM_CONTROL_VECTOR) ? vec_app_get_state(target->vapp)
+                                                   : app_get_state(target->app);
 }
 
 /**
@@ -139,10 +272,12 @@ static ParamResult param_set(const ParamEntry *entry, const SimTarget *target, f
  */
 static void list_params(const SimTarget *target, FILE *out)
 {
+    size_t count;
     size_t i;
+    const ParamEntry *table = param_table(target, &count);
 
-    for (i = 0U; i < param_count(target); ++i) {
-        const ParamEntry *e = &g_vf_params[i];
+    for (i = 0U; i < count; ++i) {
+        const ParamEntry *e = &table[i];
         const ParamRange r = param_range(e, target);
         (void)fprintf(out, "# param %s %g %g %g %s %s\n", e->name, (double)param_get(e, target),
                       (double)r.min, (double)r.max, e->unit, r.stop_only ? "stop" : "any");
@@ -158,11 +293,13 @@ static void list_params(const SimTarget *target, FILE *out)
  */
 static const ParamEntry *find_param(const char *name, const SimTarget *target)
 {
+    size_t count;
     size_t i;
+    const ParamEntry *table = param_table(target, &count);
 
-    for (i = 0U; i < param_count(target); ++i) {
-        if (strcmp(g_vf_params[i].name, name) == 0) {
-            return &g_vf_params[i];
+    for (i = 0U; i < count; ++i) {
+        if (strcmp(table[i].name, name) == 0) {
+            return &table[i];
         }
     }
     return NULL;
@@ -199,7 +336,7 @@ static void set_param(const char *name, const char *text, const SimTarget *targe
         break;
     case PARAM_NOT_STOPPED:
         (void)fprintf(out, "# error set %s STOP のときだけ変えられます（今は %s）\n", name,
-                      app_state_name(app_get_state(target->app)));
+                      app_state_name(target_state(target)));
         break;
     case PARAM_NOT_INTEGER:
         (void)fprintf(out, "# error set %s 整数で指定してください: %s\n", name, text);

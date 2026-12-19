@@ -1,0 +1,7 @@
+# ベクトル制御の変数を 1 ms ごとに出す例: 負荷トルクをかけた直後の q 軸電流と回転速度を見る
+# sim_inv --control vector --commands scenarios/watch-vector.txt --duration 0.5
+0.05 period 1
+0.05 watch iq_a,speed_hz,load_nm
+0.10 run 30
+0.30 set load_nm 2
+0.40 period 10

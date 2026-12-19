@@ -10,6 +10,7 @@
 | ``set <名前> <値>`` | 設定値を変える（シミュレータのみ）              |
 | ``vars``     | 変数の一覧を返させる（シミュレータのみ）               |
 | ``watch <名前>,…`` | 選んだ変数を出させる（シミュレータのみ）         |
+| ``period <ms>`` | 選んだ変数を出す間隔を変える（ベクトル制御のシミュレータのみ） |
 | ``quit``     | シミュレーションを終える                               |
 
 値の範囲は sim_inv と同じにし、範囲の外の値は送る前に :class:`CommandError` で止める。
@@ -147,6 +148,20 @@ def watch(names: Sequence[str]) -> str:
 
     """
     return "watch " + (",".join(names) or "off")
+
+
+# @trace SPEC-TOOL-021
+def period(period_ms: int) -> str:
+    """選んだ変数を出す間隔を変える指令を作る.
+
+    Args:
+        period_ms: 間隔 [ms]（接続先が一覧で返した値）
+
+    Returns:
+        指令の文字列（改行なし）
+
+    """
+    return f"period {period_ms}"
 
 
 def quit_() -> str:

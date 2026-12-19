@@ -16,6 +16,9 @@
 static void vec_app_shutdown_output(VecAppContext *app)
 {
     app->voltage_v = 0.0f;
+    app->ref_dq.d = 0.0f;
+    app->ref_dq.q = 0.0f;
+    app->voltage_dq = app->ref_dq;
     vec_inverter_io_shutdown(&app->io);
 }
 
@@ -43,6 +46,8 @@ static void vec_app_handle_run(VecAppContext *app, const VecSinCos *sc, float dt
     ref.d = 0.0f;
     ref.q = vec_speed_pi(&app->vec, ref_hz, app->speed_hz, dt_s);
     v_dq = vec_current_pi(&app->vec, &ref, &app->current_dq, LIB_TWO_PI * app->speed_hz, dt_s);
+    app->ref_dq = ref;
+    app->voltage_dq = v_dq;
     app->voltage_v = vec_magnitude(&v_dq);
     v_ab = vec_inv_park(&v_dq, sc);
     v_abc = vec_inv_clarke(&v_ab);
@@ -61,6 +66,8 @@ void vec_app_init(VecAppContext *app, const VecInverterIo *io, const VfConfig *r
     app->speed_hz = 0.0f;
     app->current_dq.d = 0.0f;
     app->current_dq.q = 0.0f;
+    app->ref_dq = app->current_dq;
+    app->voltage_dq = app->current_dq;
     app->current_a = 0.0f;
     app->voltage_v = 0.0f;
 }
@@ -173,4 +180,49 @@ float vec_app_get_current_a(const VecAppContext *app)
 VecDq vec_app_get_current_dq(const VecAppContext *app)
 {
     return app->current_dq;
+}
+
+VecDq vec_app_get_current_ref_dq(const VecAppContext *app)
+{
+    return app->ref_dq;
+}
+
+VecDq vec_app_get_voltage_dq(const VecAppContext *app)
+{
+    return app->voltage_dq;
+}
+
+bool vec_app_get_run_cmd(const VecAppContext *app)
+{
+    return app->run_cmd;
+}
+
+unsigned int vec_app_get_oc_count(const VecAppContext *app)
+{
+    return oc_filter_get_count(&app->oc_filter);
+}
+
+const VecController *vec_app_get_controller(const VecAppContext *app)
+{
+    return &app->vec;
+}
+
+const VfController *vec_app_get_ramp(const VecAppContext *app)
+{
+    return &app->ramp;
+}
+
+ParamRange vec_app_get_param_range(const VecAppContext *app, VecParam id)
+{
+    return vec_get_param_range(&app->vec, id);
+}
+
+ParamResult vec_app_set_param(VecAppContext *app, VecParam id, float value)
+{
+    return vec_set_param(&app->vec, id, value, app->state == INV_STATE_STOP);
+}
+
+ParamResult vec_app_set_ramp_param(VecAppContext *app, VfParam id, float value)
+{
+    return vf_set_param(&app->ramp, id, value, app->state == INV_STATE_STOP);
 }

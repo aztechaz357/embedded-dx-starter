@@ -1,6 +1,6 @@
 /**
  * @file test_middleware_vec.cpp
- * @brief Middleware 層（control_vec）のコンポーネントテスト（UT-VEC-01〜16）
+ * @brief Middleware 層（control_vec）のコンポーネントテスト（UT-VEC-01〜18）
  *
  * @par テスト対象
  * control_vec.h の数学関数（vec_sincos・vec_magnitude）、座標変換（Clarke / Park と逆変換）、
@@ -607,6 +607,79 @@ TEST_F(VecControlTest, SpeedPiLimitsCurrent)
     EXPECT_EQ(vec_speed_pi(&vec_, 100.0f, 0.0f, kVecDt), 10.0f);
     EXPECT_EQ(vec_speed_pi(&vec_, -100.0f, 0.0f, kVecDt), -10.0f);
     EXPECT_NEAR(vec_.speed_integral_a, 0.0025, 1e-8);
+}
+
+/**
+ * @test UT-VEC-17 ゲインはいつでも、上限の値は STOP のときだけ、始めの値より小さい側にだけ変えられる
+ * @par 目的
+ * 調整の途中の操作で、電流と電圧の上限が要求仕様の値を超えないことを確認する。
+ * @verifies SPEC-PARAM-008
+ * @par 技法
+ * 境界値分析（範囲の端とそのすぐ外）、デシジョンテーブル（設定値 × STOP か）、異常系（NaN・知らない番号）
+ * @par 手順
+ * -# 6 つの設定値ごとに、STOP で、最小・最大・最小のすぐ下・最大のすぐ上・NaN を指定する
+ * -# STOP でないときに、範囲の中の値を指定する
+ * -# 知らない番号を指定する
+ * @par 期待値
+ * - 手順 1: 端の値は受け付け、読み出すと同じ値になる。外の値と NaN は断り、前の値のまま
+ * - 手順 2: 4 つのゲインは受け付け、q 軸電流の上限と電圧の上限は断る
+ * - 手順 3: 断る。読み出すと 0
+ */
+TEST_F(VecControlTest, ParamRangeAndCondition)
+{
+    const struct {
+        VecParam id;
+        float min;
+        float max;
+        bool stop_only;
+    } cases[] = {
+        {VEC_PARAM_CURRENT_KP, 0.5f, 20.0f, false},  {VEC_PARAM_CURRENT_KI, 0.0f, 3000.0f, false},
+        {VEC_PARAM_SPEED_KP, 0.0f, 5.0f, false},     {VEC_PARAM_SPEED_KI, 0.0f, 50.0f, false},
+        {VEC_PARAM_IQ_MAX, 0.5f, 10.0f, true},       {VEC_PARAM_MAX_VOLTAGE, 10.0f, 200.0f, true},
+    };
+    for (const auto &c : cases) {
+        EXPECT_EQ(vec_set_param(&vec_, c.id, c.min, true), PARAM_OK) << c.id;
+        EXPECT_EQ(vec_get_param(&vec_, c.id), c.min) << c.id;
+        EXPECT_EQ(vec_set_param(&vec_, c.id, c.max, true), PARAM_OK) << c.id;
+        for (const float bad : {c.min - 0.01f, c.max + 0.01f, std::nanf("")}) {
+            EXPECT_EQ(vec_set_param(&vec_, c.id, bad, true), PARAM_OUT_OF_RANGE) << c.id;
+        }
+        EXPECT_EQ(vec_get_param(&vec_, c.id), c.max) << c.id;
+        EXPECT_EQ(vec_set_param(&vec_, c.id, c.min, false),
+                  c.stop_only ? PARAM_NOT_STOPPED : PARAM_OK)
+            << c.id;
+    }
+    const auto unknown = static_cast<VecParam>(6);
+    EXPECT_NE(vec_set_param(&vec_, unknown, 0.0f, true), PARAM_OK);
+    EXPECT_NE(vec_set_param(&vec_, unknown, 1.0f, true), PARAM_OK);
+    EXPECT_EQ(vec_get_param(&vec_, unknown), 0.0f);
+}
+
+/**
+ * @test UT-VEC-18 積分ゲインを変えた瞬間に、出力が飛ばない
+ * @par 目的
+ * 運転中にゲインを変えても、積分項がたまった分だけ電圧が急に変わることがないと確認する。
+ * @verifies SPEC-PARAM-008
+ * @par 技法
+ * 状態の変化の前後の比較
+ * @par 手順
+ * -# 電流の誤差 1 A で 100 周期進め、積分項をためる
+ * -# 誤差 0 A で計算し、current_ki を 600 から 3000 に変えて、もう一度計算する
+ * @par 期待値
+ * - 2 つの q 軸の電圧は同じ（どちらも、たまった積分項だけ）
+ */
+TEST_F(VecControlTest, ChangingIntegralGainDoesNotJump)
+{
+    const VecDq ref{0.0f, 1.0f};
+    const VecDq zero{0.0f, 0.0f};
+    for (int i = 0; i < 100; ++i) {
+        (void)vec_current_pi(&vec_, &ref, &zero, 0.0f, kVecDt);
+    }
+    const VecDq before = vec_current_pi(&vec_, &ref, &ref, 0.0f, kVecDt);
+    ASSERT_EQ(vec_set_param(&vec_, VEC_PARAM_CURRENT_KI, 3000.0f, false), PARAM_OK);
+    const VecDq after = vec_current_pi(&vec_, &ref, &ref, 0.0f, kVecDt);
+    EXPECT_GT(before.q, 1.0f);
+    EXPECT_FLOAT_EQ(after.q, before.q);
 }
 
 }  // namespace

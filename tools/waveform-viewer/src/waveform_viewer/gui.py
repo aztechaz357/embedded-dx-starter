@@ -1,4 +1,4 @@
-"""波形表示の画面（pyqtgraph + Qt）: 周波数・電圧・電流の 3 段グラフと状態の帯（SPEC-TOOL-001〜005）、操作パネル（SPEC-TOOL-009〜010）、記録と再生（SPEC-TOOL-011〜012）、設定値の表（SPEC-TOOL-015〜017）、変数の選択（SPEC-TOOL-018〜020）.
+"""波形表示の画面（pyqtgraph + Qt）: 周波数・電圧・電流の 3 段グラフと状態の帯（SPEC-TOOL-001〜005）、操作パネル（SPEC-TOOL-009〜010）、記録と再生（SPEC-TOOL-011〜012）、設定値の表（SPEC-TOOL-015〜017）、変数の選択（SPEC-TOOL-018〜021）.
 
 表示の判断はすべて :class:`waveform_viewer.display.DisplayController` が行い、この画面はその結果を描くだけにする。
 """
@@ -112,6 +112,7 @@ class ControlPanel(QtWidgets.QWidget):
     """操作パネル: 運転（目標周波数）・停止・異常リセットと、負荷抵抗の変更を接続先に送る.
 
     負荷抵抗はシミュレーションの条件なので、シミュレータにつないでいるときだけ操作できる。
+    ベクトル制御の仮想モータには負荷抵抗がないので、操作できない（負荷トルクは設定値の表で変える）。
     """
 
     def __init__(self, acquisition: Acquisition | None) -> None:
@@ -169,13 +170,18 @@ class ControlPanel(QtWidgets.QWidget):
         can = self.acquisition is not None and self.acquisition.source.can_send
         for w in (self.freq_spin, self.run_button, self.stop_button, self.reset_button):
             w.setEnabled(can)
-        sim = can and self.simulation
+        vector = (
+            self.acquisition is not None and self.acquisition.parameters.get("load_nm") is not None
+        )
+        sim = can and self.simulation and not vector
         for w in (self.load_label, self.load_spin, self.load_button):
             w.setEnabled(sim)
         if self.acquisition is not None and not self.acquisition.source.simulation:
             self.load_button.setToolTip(
                 "実機につないでいるときは、シミュレーションの条件は変えられません"
             )
+        elif vector:
+            self.load_button.setToolTip("ベクトル制御では、設定値の表の「負荷トルク」を使います")
 
     def _send(self, line: str) -> None:
         """指令を送り、結果を表示する.
@@ -209,13 +215,15 @@ class ParameterRow:
         self.name = param.name
         self.value = QtWidgets.QLabel()
         self.edit = QtWidgets.QLineEdit(f"{param.value:g}")
-        self.edit.setMaximumWidth(80)
+        self.edit.setFixedWidth(72)
         self.edit.returnPressed.connect(lambda: panel.apply(self.name))
         self.button = QtWidgets.QPushButton("変更")
         self.button.clicked.connect(lambda: panel.apply(self.name))
         self.restore = QtWidgets.QPushButton("標準")
         self.restore.setToolTip("つないだときの値に戻す")
         self.restore.clicked.connect(lambda: panel.restore(self.name))
+        for button in (self.button, self.restore):
+            button.setMaximumWidth(56)
         self.range = QtWidgets.QLabel()
         self.result = QtWidgets.QLabel()
         self.result.setWordWrap(True)
@@ -352,7 +360,7 @@ class ParameterPanel(QtWidgets.QScrollArea):
                     w.setEnabled(can and (state == "STOP" or not p.stop_only))
 
 
-# @trace SPEC-TOOL-018
+# @trace SPEC-TOOL-018 SPEC-TOOL-021
 class VariablePanel(QtWidgets.QScrollArea):
     """変数の一覧: チェックした変数を接続先に伝える. 対応していない接続先では隠れる.
 
@@ -377,6 +385,10 @@ class VariablePanel(QtWidgets.QScrollArea):
         outer.addWidget(QtWidgets.QLabel(f"<b>変数</b>（{MAX_SELECTED} 個まで選べます）"))
         self.box = QtWidgets.QVBoxLayout()
         outer.addLayout(self.box)
+        self.period_combo = QtWidgets.QComboBox()  #: 変数を出す間隔
+        self.period_combo.setToolTip("選んだ変数を出す間隔。3 段のグラフの値は、いつも 10 ms ごと")
+        self.period_combo.activated.connect(self._send_period)
+        outer.addWidget(self.period_combo)
         self.save_button = QtWidgets.QPushButton("変数を CSV 保存")
         self.save_button.setToolTip("選んだ変数の、表示中の範囲を保存する")
         outer.addWidget(self.save_button)
@@ -417,6 +429,24 @@ class VariablePanel(QtWidgets.QScrollArea):
             self.checks[v.name] = check
             self.box.addWidget(check)
 
+    def _send_period(self) -> None:
+        """選んだ間隔を接続先に伝える."""
+        self._send_line(commands.period(self.period_combo.currentData()))
+
+    def _show_periods(self) -> None:
+        """間隔の選択肢と、接続先が受け付けた間隔を出す（選べなければ隠す）."""
+        assert self.acquisition is not None
+        store, combo = self.acquisition.variables, self.period_combo
+        periods = store.periods
+        if [combo.itemData(i) for i in range(combo.count())] != list(periods):
+            combo.clear()
+            for ms in periods:
+                combo.addItem(f"{ms} ms ごとに計測", ms)
+        combo.setVisible(len(periods) > 1)
+        combo.setEnabled(self.acquisition.source.can_send)
+        if not combo.view().isVisible():  # 選んでいる途中では動かさない
+            combo.setCurrentIndex(combo.findData(store.period_ms))
+
     def _chosen(self) -> list[str]:
         """チェックの付いた、選べる変数の名前."""
         always = {attr for attr, *_ in PLOTS}
@@ -424,10 +454,14 @@ class VariablePanel(QtWidgets.QScrollArea):
 
     def _send(self) -> None:
         """今のチェックを接続先に伝える."""
+        self._send_line(commands.watch(self._chosen()))
+
+    def _send_line(self, line: str) -> None:
+        """指令を送る. 送れなければ理由を出す."""
         assert self.acquisition is not None
         self.message.setText("")
         try:
-            self.acquisition.send(commands.watch(self._chosen()))
+            self.acquisition.send(line)
         except ConnectionError as e:
             self.message.setText(str(e))
 
@@ -444,6 +478,7 @@ class VariablePanel(QtWidgets.QScrollArea):
         if [v.name for v in variables] != list(self.checks):
             self._build(variables)
         self.setVisible(bool(variables))
+        self._show_periods()
         if store.error:
             self.message.setText(store.error)
         chosen = self._chosen()
@@ -512,6 +547,8 @@ class TraceCurves:
         plot.setLabel("left", f"[{unit}]" if unit else "0 / 1")
         plot.getAxis("left").setWidth(AXIS_WIDTH)
         plot.showGrid(x=True, y=True, alpha=0.3)
+        plot.setClipToView(True)
+        plot.setDownsampling(auto=True, mode="peak")
         plot.setXLink(self._first)
         self.extra[unit] = plot
         return plot

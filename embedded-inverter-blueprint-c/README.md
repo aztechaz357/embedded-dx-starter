@@ -203,7 +203,7 @@ Rust 版も同じ指令ファイルから同じ CSV を出します（`just pari
 
 ### 設定値と変数を動作中に扱う
 
-指令の `params` と `set` で設定値を、`vars` と `watch` で変数を、シミュレーションを止めずに見たり変えたりできます（V/f 制御のとき。ベクトル制御と Rust 版は、まだ使えません）。返事は `#` で始まる行で、標準出力の CSV の行の間に出ます。
+指令の `params` と `set` で設定値を、`vars` と `watch` で変数を、シミュレーションを止めずに見たり変えたりできます（Rust 版は、まだ使えません）。返事は `#` で始まる行で、標準出力の CSV の行の間に出ます。
 
 | 指令 | 返事 |
 |---|---|
@@ -211,16 +211,18 @@ Rust 版も同じ指令ファイルから同じ CSV を出します（`just pari
 | `set <名前> <値>` | `# ok set <名前> <新しい値> <時刻 s>`、断ったときは `# error set <名前> <理由>` |
 | `vars` | `# var <名前> <単位>` を変数の数だけ、最後に `# end vars` |
 | `watch <名前>,<名前>,…` | `# ok watch …`。以後、CSV の行の次に `@<時刻 s>,<値>,<値>,…` を出す（8 個まで）。断ったときは `# error watch <理由>` |
+| `period <ms>` | `# ok period <ms>`。`@` の行を出す間隔を 10 ms（既定）か 1 ms にする。1 ms はベクトル制御だけで、`@` の行は CSV の行の間にも出る |
 | `watch off` | `# ok watch off`。`@` の行を止める |
 
-過電流しきい値（`oc_threshold_a`）・判定回数（`oc_trip_count`）・電圧の上限（`max_voltage_v`）は、STOP のときだけ、起動したときの値より安全な側にだけ変えられます。変えた値は保存されず、起動し直すと元に戻ります。
+過電流しきい値（`oc_threshold_a`）・判定回数（`oc_trip_count`）・電圧の上限（`max_voltage_v`）・q 軸電流の上限（`iq_max_a`）は、STOP のときだけ、起動したときの値より安全な側にだけ変えられます。変えた値は保存されず、起動し直すと元に戻ります。
 
 ```sh
 ./build/bin/sim_inv --commands scenarios/tune-accel.txt --duration 1   # 加速の途中で加減速レートを変える
 ./build/bin/sim_inv --commands scenarios/watch-vars.txt --duration 1   # 目標周波数などを CSV と一緒に出す
+./build/bin/sim_inv --control vector --commands scenarios/watch-vector.txt --duration 0.5   # q 軸電流などを 1 ms ごとに出す
 ```
 
-要求・仕様は SPEC-PARAM-001〜007、実装は `app_main/sim_debug.c`・`app_main/sim_watch.c` と `layers/02_middleware/src/control_param.c`、テストは `tests/integration/test_sim_debug.cpp`・`test_sim_watch.cpp` などです。設計は [docs/design/debug-tool.md](docs/design/debug-tool.md) にあります。
+要求・仕様は SPEC-PARAM-001〜011、実装は `app_main/sim_debug.c`・`app_main/sim_watch.c` と `layers/02_middleware/src/control_param.c`、テストは `tests/integration/test_sim_debug.cpp`・`test_sim_watch.cpp` などです。設計は [docs/design/debug-tool.md](docs/design/debug-tool.md) にあります。
 
 ## シミュレーション波形（過電流トリップ検証）
 

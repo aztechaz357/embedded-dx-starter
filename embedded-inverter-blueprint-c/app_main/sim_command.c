@@ -102,7 +102,8 @@ SimCmdParseResult sim_command_parse(const char *line, SimCommand *out, char *err
     out->value = 0.0;
     out->text[0] = '\0';
     if ((strcmp(tok[0], "set") == 0) || (strcmp(tok[0], "params") == 0) ||
-        (strcmp(tok[0], "watch") == 0) || (strcmp(tok[0], "vars") == 0)) {
+        (strcmp(tok[0], "watch") == 0) || (strcmp(tok[0], "vars") == 0) ||
+        (strcmp(tok[0], "period") == 0)) {
         (void)memcpy(out->text, line, len + 1U);
         out->kind = SIM_CMD_DEBUG;
         return SIM_CMD_PARSE_OK;

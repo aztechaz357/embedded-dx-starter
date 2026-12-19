@@ -15,6 +15,8 @@
 
 #include <stdbool.h>
 
+#include "control_param.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -126,9 +128,28 @@ typedef struct VecConfig {
     float pole_pairs; /**< 極対数（電気角 = 極対数 × 機械角） */
 } VecConfig;
 
+/** @brief 動作中に変えられるベクトル制御のパラメータ */
+typedef enum VecParam {
+    VEC_PARAM_CURRENT_KP = 0, /**< VecConfig::current_kp */
+    VEC_PARAM_CURRENT_KI,     /**< VecConfig::current_ki */
+    VEC_PARAM_SPEED_KP,       /**< VecConfig::speed_kp */
+    VEC_PARAM_SPEED_KI,       /**< VecConfig::speed_ki */
+    VEC_PARAM_IQ_MAX,         /**< VecConfig::iq_max_a */
+    VEC_PARAM_MAX_VOLTAGE     /**< VecConfig::max_voltage_v */
+} VecParam;
+
+#define VEC_MIN_CURRENT_KP    0.5f  /**< 電流制御の比例ゲインの最小 [V/A] */
+#define VEC_MAX_CURRENT_KP    20.0f /**< 電流制御の比例ゲインの最大 [V/A] */
+#define VEC_MAX_CURRENT_KI    3000.0f /**< 電流制御の積分ゲインの最大 [V/(A·s)]（最小は 0） */
+#define VEC_MAX_SPEED_KP      5.0f /**< 速度制御の比例ゲインの最大 [A/Hz]（最小は 0） */
+#define VEC_MAX_SPEED_KI      50.0f /**< 速度制御の積分ゲインの最大 [A/(Hz·s)]（最小は 0） */
+#define VEC_MIN_IQ_MAX_A      0.5f  /**< q 軸電流の目標の上限の最小 [A] */
+#define VEC_MIN_MAX_VOLTAGE_V 10.0f /**< 電圧ベクトルの上限の最小 [V] */
+
 /** @brief ベクトル制御器の状態 */
 typedef struct VecController {
-    VecConfig cfg;          /**< パラメータ */
+    VecConfig cfg;  /**< パラメータ（vec_set_param で変えられる） */
+    VecConfig base; /**< 初期化のときのパラメータ（上限の値は、これより大きくできない） */
     float id_integral_v;    /**< d 軸の電流制御の積分項 [V] */
     float iq_integral_v;    /**< q 軸の電流制御の積分項 [V] */
     float speed_integral_a; /**< 速度制御の積分項 [A] */
@@ -145,6 +166,41 @@ typedef struct VecController {
  * @trace SPEC-VEC-005
  */
 void vec_init(VecController *vec, const VecConfig *cfg);
+
+/**
+ * @brief パラメータを変えてよい範囲と条件を返す
+ *
+ * ゲインはいつでも変えられる。q 軸電流の目標の上限と電圧の上限は STOP のときだけ変えられ、最大は初期化のときの値とする。
+ *
+ * @param vec 制御器
+ * @param id  パラメータ（知らない番号なら、何も受け付けない範囲を返す）
+ * @return 範囲と条件
+ * @trace SPEC-PARAM-008
+ */
+ParamRange vec_get_param_range(const VecController *vec, VecParam id);
+
+/**
+ * @brief パラメータの今の値を返す
+ * @param vec 制御器
+ * @param id  パラメータ
+ * @return 今の値（知らない番号なら 0）
+ * @trace SPEC-PARAM-008
+ */
+float vec_get_param(const VecController *vec, VecParam id);
+
+/**
+ * @brief パラメータを 1 つ変える。受け付けないときは、何も変えない
+ *
+ * 積分項は電圧・電流の単位で持っているので、積分ゲインを変えても、変えた瞬間の出力は変わらない。
+ *
+ * @param vec     制御器
+ * @param id      パラメータ
+ * @param value   新しい値
+ * @param stopped STOP か
+ * @return 受け付けたら PARAM_OK、だめなら理由
+ * @trace SPEC-PARAM-008
+ */
+ParamResult vec_set_param(VecController *vec, VecParam id, float value, bool stopped);
 
 /**
  * @brief 積分項・速度・前の角度を消す（パラメータは保持）

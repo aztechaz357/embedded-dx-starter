@@ -26,8 +26,17 @@ LABELS = {
     "max_voltage_v": "電圧の上限",
     "oc_threshold_a": "過電流しきい値",
     "oc_trip_count": "過電流の判定回数",
-    "motor_r_ohm": "モータ: 抵抗（負荷）",
+    "current_kp": "電流制御の比例ゲイン",
+    "current_ki": "電流制御の積分ゲイン",
+    "speed_kp": "速度制御の比例ゲイン",
+    "speed_ki": "速度制御の積分ゲイン",
+    "iq_max_a": "q 軸電流の上限",
+    "load_nm": "負荷トルク",
+    "motor_r_ohm": "モータ: 抵抗",
     "motor_l_h": "モータ: インダクタンス",
+    "motor_flux_wb": "モータ: 鎖交磁束",
+    "motor_inertia_kgm2": "モータ: 慣性モーメント",
+    "motor_friction_nms": "モータ: 粘性摩擦",
 }
 #: 残しておく変更の数（超えたら古い順に捨てる）
 MAX_CHANGES = 200

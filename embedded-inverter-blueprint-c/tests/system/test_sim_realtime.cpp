@@ -1,6 +1,6 @@
 /**
  * @file test_sim_realtime.cpp
- * @brief sim_inv の実時間モードと指令のシステムテスト（ST-RT-01〜08）
+ * @brief sim_inv の実時間モードと指令のシステムテスト（ST-RT-01〜09）
  *
  * @par テスト対象
  * ビルドした sim_inv を別プロセスとして起動し、標準出力を 1 行ずつ読む（波形表示ツールと同じつなぎ方）。
@@ -387,6 +387,48 @@ TEST(SimRealtimeTest, WatchedVariablesFollowCsvRows)
         prev = r.text;
     }
     EXPECT_EQ(count, 35);
+}
+
+/**
+ * @test ST-RT-09 ベクトル制御で、変数を 1 ms ごとに出す
+ * @par 目的
+ * 1 ms の計測で行が抜けたり重なったりせず、負荷をかけた直後の動きが波形に出ることを確認する。
+ * @verifies SPEC-PARAM-009 SPEC-PARAM-011
+ * @par 技法
+ * システムテスト（CSV の値との比較、行の間隔）
+ * @par 手順
+ * -# sim_inv --control vector --commands scenarios/watch-vector.txt --duration 0.5 を起動する
+ *    （0.05 s に period 1 と watch iq_a,speed_hz,load_nm、0.10 s に run 30、0.30 s に set load_nm 2、0.40 s に period 10）
+ * @par 期待値
+ * - "@" の行は、0.050〜0.399 s は 1 ms ごとに 350 行、0.40〜0.50 s は 10 ms ごとに 11 行
+ * - CSV の行の次の "@" の行は、同じ時刻の q 軸電流・回転速度と一致する
+ * - 負荷トルクは 0.300 s から 2 N·m
+ */
+TEST(SimRealtimeTest, VectorVariablesEveryMillisecond)
+{
+    const auto rows = RunSim(std::string("--control vector --commands \"") + SIM_SCENARIO_DIR +
+                             "/watch-vector.txt\" --duration 0.5");
+    std::string prev;
+    std::vector<double> times;
+    for (const auto &r : rows) {
+        if (r.text.rfind("@", 0) == 0) {
+            const double time = std::stod(Field(r.text, 0).substr(1));
+            times.push_back(time);
+            EXPECT_EQ(Field(r.text, 3), (time > 0.2995) ? "2.0000" : "0.0000") << r.text;
+            if ((prev.rfind("@", 0) != 0) && (prev.rfind("#", 0) != 0)) {
+                EXPECT_NEAR(time, std::stod(Field(prev, 0)), 1e-6);
+                EXPECT_NEAR(std::stod(Field(r.text, 1)), std::stod(Field(prev, 7)), 0.00056);
+                EXPECT_NEAR(std::stod(Field(r.text, 2)), std::stod(Field(prev, 5)), 0.0051);
+            }
+        }
+        prev = r.text;
+    }
+    ASSERT_EQ(times.size(), 361U);
+    for (size_t k = 0; k < times.size(); ++k) {
+        const double expected =
+            (k < 350U) ? 0.05 + (0.001 * static_cast<double>(k)) : 0.40 + (0.01 * static_cast<double>(k - 350U));
+        EXPECT_NEAR(times[k], expected, 1e-6) << k;
+    }
 }
 
 }  // namespace

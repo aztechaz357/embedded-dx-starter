@@ -444,6 +444,39 @@ def test_variable_checks_send_watch(app):
     assert checks["x6"].isEnabled() and panel.message.text() == "理由"
 
 
+# UT-PNL-07 ベクトル制御につなぐと、計測の間隔を選べ、負荷抵抗は操作できない
+#
+# - **目的**: 接続先が対応している操作だけを選べることを確認する。
+# - **技法**: 操作のテスト（送った行を記録する取得元）、同値分割（間隔・負荷トルクの有無）
+# - **手順**:
+#   1. 間隔と負荷トルクのない一覧を受け取った画面を調べる
+#   2. 間隔 10・1 のある一覧と、負荷トルクのある設定値の一覧を受け取り、1 ms を選ぶ
+#   3. 受け付けた返事を受け取る
+# - **期待値**:
+#   - 手順 1: 間隔の欄は隠れ、負荷抵抗は変えられる
+#   - 手順 2: 間隔の欄が出て "period 1" を送り、返事が来るまで表示は 10 ms。負荷抵抗は変えられない
+#   - 手順 3: 表示が 1 ms になる
+# - **Verifies**: SPEC-TOOL-021
+def test_vector_control_options(app):
+    win, src = window_with_variables()
+    combo = win.variable_panel.period_combo
+    assert combo.isHidden() and win.control_panel.load_button.isEnabled()
+    for line in ("# var iq_a A", "# period 10", "# period 1", "# end vars"):
+        win.acquisition.variables.feed(line)
+    for line in ("# param load_nm 0 0 10 N·m any", "# end params"):
+        win.acquisition.parameters.feed(line)
+    win.refresh()
+    assert not combo.isHidden() and not win.control_panel.load_button.isEnabled()
+    combo.setCurrentIndex(1)
+    combo.activated.emit(1)
+    assert src.sent[-1] == "period 1"
+    win.refresh()
+    assert combo.currentData() == 10
+    win.acquisition.variables.feed("# ok period 1")
+    win.refresh()
+    assert combo.currentData() == 1
+
+
 # UT-GUI-10 選んだ変数を、単位の同じグラフに重ね、なければグラフを足す
 #
 # - **目的**: 目標と実際の値を重ねて見られ、選択を外すと今までの 3 段に戻ることを確認する。
