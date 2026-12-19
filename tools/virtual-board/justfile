@@ -4,6 +4,7 @@ renode := env_var_or_default("RENODE_HOME", env_var("HOME") / ".local/opt/renode
 firmware := justfile_directory() / "../../embedded-inverter-blueprint-c/build-stm32/bin/nucleo_g474re.elf"
 firmware_tune := justfile_directory() / "../../embedded-inverter-blueprint-c/build-stm32/bin/nucleo_g474re_tune.elf"
 firmware_asp3 := justfile_directory() / "../../embedded-inverter-blueprint-c/build-asp3/bin/nucleo_g474re_asp3.elf"
+firmware_asp3_tune := justfile_directory() / "../../embedded-inverter-blueprint-c/build-asp3-tune/bin/nucleo_g474re_asp3_tune.elf"
 firmware_rs := justfile_directory() / "../../embedded-inverter-blueprint-rs/target/thumbv7em-none-eabihf/release/nucleo_g474re"
 
 default:
@@ -23,7 +24,7 @@ test-tune: test-tune-control test-tune-commands
 test-tune-control: (_test firmware_tune "build-tune-control" "nucleo_g474re" "nucleo_g474re" "--exclude not_tuning")
 
 # 設定値と変数の指令を確かめる（結果は build-tune/ に出る）
-test-tune-commands: (_test firmware_tune "build-tune" "tuning")
+test-tune-commands: (_test firmware_tune "build-tune" "tuning" "nucleo_g474re" "--exclude asp3_only")
 
 # Rust 版のファームウェアの自動テスト（結果は build-rs/ に出る）
 test-rs: (_test firmware_rs "build-rs" "nucleo_g474re")
@@ -36,6 +37,15 @@ test-asp3-control: (_test firmware_asp3 "build-asp3" "nucleo_g474re" "nucleo_g47
 
 # ASP3 のタスクの周期と、処理が間に合わないときの動作を確かめる（結果は build-asp3-tasks/ に出る）
 test-asp3-tasks: (_test firmware_asp3 "build-asp3-tasks" "asp3_tasks" "nucleo_g474re_asp3")
+
+# ASP3 を使う、調整用のファームウェアの自動テスト（先に C 版のフォルダで just asp3-tune）
+test-asp3-tune: test-asp3-tune-control test-asp3-tune-commands
+
+# ASP3 を使う、調整用のファームウェアの運転と保護を確かめる（結果は build-asp3-tune-control/ に出る）
+test-asp3-tune-control: (_test firmware_asp3_tune "build-asp3-tune-control" "nucleo_g474re" "nucleo_g474re_asp3" "--variable CONTROL_CYCLES:850000 --variable TRIP_BY_ROWS:False --exclude not_tuning")
+
+# ASP3 を使う、調整用のファームウェアの、設定値と変数の指令を確かめる（結果は build-asp3-tune/ に出る）
+test-asp3-tune-commands: (_test firmware_asp3_tune "build-asp3-tune" "tuning" "nucleo_g474re_asp3" "--variable OC_TRIP_COUNT:5 --variable TRIP_BY_ROWS:False")
 
 _test elf out robot board="nucleo_g474re" options="":
     test -f "{{elf}}" || { echo "ファームウェアがない（先に just stm32 か just asp3 でビルドする）: {{elf}}"; exit 1; }
@@ -53,8 +63,11 @@ test-integration-rs: (_test_integration firmware_rs)
 # 波形表示ツールから、調整用のファームウェアの設定値を変えるシステム統合テスト（SIT-TOOL-09）
 test-integration-tune: (_test_integration firmware_tune "on_board")
 
-_test_integration elf select="firmware":
-    cd ../waveform-viewer && SIT_REQUIRED=board SIT_RENODE="{{renode}}/renode" SIT_FIRMWARE="$(realpath "{{elf}}")" \
+# ASP3 を使う、調整用のファームウェアで、同じテストを行う
+test-integration-asp3-tune: (_test_integration firmware_asp3_tune "on_board" "nucleo_g474re_asp3")
+
+_test_integration elf select="firmware" board="nucleo_g474re":
+    cd ../waveform-viewer && SIT_REQUIRED=board SIT_BOARD={{board}} SIT_RENODE="{{renode}}/renode" SIT_FIRMWARE="$(realpath "{{elf}}")" \
         uv run --frozen pytest tests/test_system_integration.py -k {{select}}
 
 # C 版を実時間で動かす（UART は TCP のポート 3456。波形表示ツールは --serial socket://localhost:3456 でつなぐ）
@@ -63,9 +76,12 @@ run: (_run firmware)
 # 調整用のファームウェアを実時間で動かす（波形表示ツールで、変数を選び、設定値を変えられる）
 run-tune: (_run firmware_tune)
 
+# ASP3 を使う、調整用のファームウェアを実時間で動かす
+run-asp3-tune: (_run firmware_asp3_tune "nucleo_g474re_asp3")
+
 # Rust 版を実時間で動かす
 run-rs: (_run firmware_rs)
 
-_run elf:
+_run elf board="nucleo_g474re":
     {{renode}}/renode --console --disable-gui \
-        -e '$bin=@{{elf}}; include @nucleo_g474re.resc; emulation CreateServerSocketTerminal 3456 "uart" false; connector Connect lpuart1 uart; start'
+        -e '$bin=@{{elf}}; include @{{board}}.resc; emulation CreateServerSocketTerminal 3456 "uart" false; connector Connect lpuart1 uart; start'
