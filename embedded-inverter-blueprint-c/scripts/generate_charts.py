@@ -60,6 +60,7 @@ JST = dt.timezone(dt.timedelta(hours=9))
 COLUMNS = ["date", "todo", "in_progress", "in_review", "done", "total_scope"]
 STATUS_KEYS = ["todo", "in_progress", "in_review", "done"]
 DPI = 150
+FEVER_Y_MIN = -50.0  # [%] 固定。先行が大きいと黄・赤の領域が潰れるため、これより下の点は下端に描く
 
 COLORS = {
     "todo": "#9aa5b1",
@@ -397,7 +398,9 @@ def plot_fever(rows: list[dict], cfg: Config, out: Path) -> None:
     xs = [progress_pct(r) for r in rows]
     ys = [buffer_consumption_pct(r, cfg) for r in rows]
     y_top = max(120.0, max(ys) + 15.0)
-    y_bottom = min(0.0, min(ys) - 10.0)
+    y_bottom = FEVER_Y_MIN
+    shown = [max(y, y_bottom) for y in ys]  # 判定とラベルには元の値 ys を使う
+    below = [(x, y_bottom) for x, y in zip(xs, ys) if y < y_bottom]
 
     fig, ax = plt.subplots(figsize=(8, 5.6))
     grid = [i for i in range(0, 101)]
@@ -409,12 +412,19 @@ def plot_fever(rows: list[dict], cfg: Config, out: Path) -> None:
     ax.axhline(100, color="#d1495b", ls=":", lw=1)
     ax.text(99, 100, "buffer exhausted", va="bottom", ha="right", fontsize=8, color="#a11d2d")
 
-    ax.plot(xs, ys, color="black", lw=1.5, marker="o", ms=4, zorder=3, label="Daily trajectory")
-    ax.plot(xs[-1], ys[-1], marker="o", ms=10, mfc="white", mec="black", mew=2, zorder=4)
+    # clip_on=False: 下端・右端の点が枠で半分に切れないようにする
+    ax.plot(xs, shown, color="black", lw=1.5, marker="o", ms=4, zorder=3, clip_on=False,
+            label="Daily trajectory")
+    if below:
+        ax.plot(*zip(*below), color="black", ls="none", marker="v", ms=8, zorder=3, clip_on=False,
+                label=f"Ahead of plan (below {y_bottom:g}%)")
+    ax.plot(xs[-1], shown[-1], marker="v" if ys[-1] < y_bottom else "o", ms=12, mfc="white",
+            mec="black", mew=2, zorder=4, clip_on=False)
     zone = zone_of(xs[-1], ys[-1], cfg)
     ax.annotate(f"{rows[-1]['date']:%m/%d}: {zone}\nprogress {xs[-1]:.0f}%, "
                 f"buffer {ys[-1]:.0f}%",
-                xy=(xs[-1], ys[-1]), xytext=(12, 12), textcoords="offset points", fontsize=9,
+                xy=(xs[-1], shown[-1]), xytext=(-12 if xs[-1] > 60 else 12, -38 if shown[-1] > 80 else 14),
+                ha="right" if xs[-1] > 60 else "left", textcoords="offset points", fontsize=9,
                 bbox={"boxstyle": "round", "fc": "white", "ec": "gray", "alpha": 0.9})
 
     ax.set_xlim(0, 100)
