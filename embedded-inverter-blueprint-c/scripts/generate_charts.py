@@ -423,7 +423,7 @@ def plot_fever(rows: list[dict], cfg: Config, out: Path) -> None:
     zone = zone_of(xs[-1], ys[-1], cfg)
     ax.annotate(f"{rows[-1]['date']:%m/%d}: {zone}\nprogress {xs[-1]:.0f}%, "
                 f"buffer {ys[-1]:.0f}%",
-                xy=(xs[-1], shown[-1]), xytext=(-12 if xs[-1] > 60 else 12, 14),
+                xy=(xs[-1], shown[-1]), xytext=(-12 if xs[-1] > 60 else 12, -38 if shown[-1] > 80 else 14),
                 ha="right" if xs[-1] > 60 else "left", textcoords="offset points", fontsize=9,
                 bbox={"boxstyle": "round", "fc": "white", "ec": "gray", "alpha": 0.9})
 
