@@ -38,6 +38,7 @@ flowchart TB
     subgraph L2["Middleware 層 02_middleware"]
         VF["control_vf<br/>ランプ / V/f / 過電流判定"]
         VEC["control_vec<br/>ベクトル制御"]
+        PARAM["control_param<br/>設定値の検査"]
         IO["inverter_io<br/>計測 / 電圧の指令 / 遮断"]
     end
     subgraph L3["HAL 層 03_hal"]
@@ -55,6 +56,8 @@ flowchart TB
     AVEC --> VEC
     AVEC --> VF
     AVEC --> IO
+    VF --> PARAM
+    VEC --> PARAM
     IO -->|呼び出し| HAL
     HAL -.-|実装| SIMI
     HAL -.-|実装| STM

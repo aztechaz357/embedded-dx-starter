@@ -16,8 +16,10 @@ PC 上で動く模擬モータを使って、レイヤード設計・TDD・カ�
 
 | 文書 | 内容 |
 |---|---|
-| [ソフトウェアアーキテクチャ設計書](docs/design/architecture-design.md) | 要求（REQ-01〜11）、層構成、クラス図、状態遷移図、アクティビティ図、シーケンス図、タイミングチャート、設計判断の記録 |
+| [ソフトウェアアーキテクチャ設計書](docs/design/architecture-design.md) | 要求、層構成、クラス図、状態遷移図、アクティビティ図、シーケンス図、タイミングチャート、設計判断の記録 |
 | [テスト設計書](docs/design/test-design.md) | テストレベル、テスト技法（境界値・状態遷移・デシジョンテーブル）、全テストケース、合格基準、要求とテストの対応表 |
+| [制御を 1 ms・5 ms・10 ms のタスクに分ける設計](docs/design/rtos-task-split.md) | ASP3 を使うファームウェアの、処理の分け方と、過電流と判定する回数の理由 |
+| [デバッグツールの設計](docs/design/debug-tool.md) | 波形を見ながら変数と設定値を変える機能、仮想モータの負荷・外乱・故障、テストシナリオの設計 |
 | [MISRA C:2012 の検査と逸脱一覧](docs/design/misra-deviations.md) | 検査の対象、直さない指摘とその理由、検査の限界 |
 | [SEI CERT C の検査と逸脱一覧](docs/design/cert-deviations.md) | 検査の対象、直さない指摘とその理由、調べられるルールの範囲 |
 
@@ -111,6 +113,7 @@ uv（`winget install astral-sh.uv`）を導入してください。Windows で�
 just run        # ビルドして模擬インバータを実行（CSV を標準出力）
 just test       # 全レベルのテストをビルド・実行（レベルごとには just test-component / test-integration / test-system / test-acceptance）
 just stm32      # NUCLEO-G474RE のファームウェアをビルド（要 gcc-arm-none-eabi / libnewlib-arm-none-eabi / libstdc++-arm-none-eabi-newlib）
+just asp3       # リアルタイム OS（ASP3）を使うファームウェアをビルド（調整用は just asp3-tune）
 just tsan       # 割り込みとメイン処理のデータ競合の検査（ThreadSanitizer、Linux 専用）
 just cov        # カバレッジ計測 → build-cov/html/index.html, build-cov/lcov.info
 just wave       # シミュレーション波形 → docs/metrics/waveform.png
@@ -190,7 +193,8 @@ cd ../tools/virtual-board && just test-asp3    # 仮想評価ボードで、制�
 | `run <Hz>` | 目標周波数を指定して運転（0 より大きく 400 以下。FAULT 中は無視） |
 | `stop` | 減速して停止 |
 | `reset` | FAULT をリセットして STOP へ（電流が過電流しきい値より大きいままだと、すぐ FAULT に戻る） |
-| `load <Ω>` | シミュレーションの負荷抵抗を変える（0.1〜1000。ただし、抵抗 × 0.01 ÷ インダクタンスが 1 を超えると計算が発散するので断る。標準のインダクタンス 0.5 H では 50 まで） |
+| `load <Ω>` | シミュレーションの負荷抵抗を変える（0.1〜1000。ただし、抵抗 × 0.01 ÷ インダクタンスが 1 を超えると計算が発散するので断る。標準のインダクタンス 0.5 H では 50 まで）。V/f 制御だけ |
+| `torque <N·m>` | シミュレーションの負荷トルクを変える（0〜10）。ベクトル制御（`--control vector`）だけ |
 | `quit` | 終了する |
 
 ```sh
@@ -338,7 +342,7 @@ GitHub Projects (v2) のステータス件数（Todo / In Progress / In Review /
 
 `main` ブランチへの push（または手動実行）で
 [.github/workflows/pages.yml](../.github/workflows/pages.yml) が
-`just cov` → `just wave` → `just docs` → `just site` を実行し、次の構成で公開します。
+`just cov` → `just wave` → `just docs` → `just site` を実行し、Rust 版・要求仕様書・動画のページを足して、次の構成で公開します。
 
 | パス | 内容 |
 |---|---|
@@ -346,6 +350,11 @@ GitHub Projects (v2) のステータス件数（Todo / In Progress / In Review /
 | `/docs/` | Doxygen 設計書 |
 | `/coverage/` | gcovr カバレッジレポート |
 | `/metrics/` | 波形などのチャート画像 |
+| `/design/` | アーキテクチャ設計書・テスト設計書・MISRA C と CERT C の逸脱一覧 |
+| `/progress/` | 進捗（アイテム別の表と 4 種のチャート） |
+| `/spec/` | 要求仕様書・仕様書・トレーサビリティマトリクス |
+| `/animations/` | 動作の説明アニメーション |
+| `/rs/` | Rust 版の設計書・カバレッジ・波形 |
 
 **初期設定（初回のみ）** — このリポジトリでは手順 1・2 は済んでいます（[Project 11](https://github.com/users/aztechaz357/projects/11)）
 

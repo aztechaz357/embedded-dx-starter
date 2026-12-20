@@ -377,7 +377,7 @@ HAL に、呼ばれた順番と引数を記録する Fake を注入し、HAL の
 
 #### 5.1.7 制御周期の割り込みと共有 `test_control_task`
 
-割り込み禁止とカウンタを差し替える。UT-TASK-07 だけは、割り込みをスレッド、割り込み禁止をミューテックスで代用する。`just tsan` では同じ 7 件を ThreadSanitizer 付きで実行する。
+割り込み禁止とカウンタを差し替える。UT-TASK-07 だけは、割り込みをスレッド、割り込み禁止をミューテックスで代用する。`just tsan` では同じテストを ThreadSanitizer 付きで実行する。
 
 <!-- usdm:test-cases:c:UT-TASK:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
@@ -674,7 +674,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 #### 5.3.3 仮想評価ボード `tools/virtual-board`
 
-実機と同じファームウェア（`nucleo_g474re.elf`）を動かし、UART の指令で操作する。結果は、UART の記録と、仮想モータの電流・回転速度で確かめる。テストコードは [nucleo_g474re.robot](../../../tools/virtual-board/tests/nucleo_g474re.robot)（この表は手で書いているので、テストを変えたら直す）。リアルタイム OS の ASP3 を使うファームウェア（`nucleo_g474re_asp3.elf`）も、同じ 16 件で確かめる。調整用のファームウェア（`nucleo_g474re_tune.elf`）は、VB-16 を除く 15 件と TN-01〜05（[tuning.robot](../../../tools/virtual-board/tests/tuning.robot)）で確かめる。Rust 版の調整用も同じ 20 件である。ASP3 を使う調整用のファームウェア（`nucleo_g474re_asp3_tune.elf`）は、同じ 20 件と TN-06〜09 で確かめる。タスクの周期のテスト（RT-01〜07）は [rtos/README.md](../../rtos/README.md) にある。
+実機と同じファームウェア（`nucleo_g474re.elf`）を動かし、UART の指令で操作する。結果は、UART の記録と、仮想モータの電流・回転速度で確かめる。テストコードは [nucleo_g474re.robot](../../../tools/virtual-board/tests/nucleo_g474re.robot)（この表は手で書いているので、テストを変えたら直す）。リアルタイム OS の ASP3 を使うファームウェア（`nucleo_g474re_asp3.elf`）も、同じ 16 件で確かめる。調整用のファームウェア（`nucleo_g474re_tune.elf`）は、VB-16 を除く 15 件と TN-01〜05（[tuning.robot](../../../tools/virtual-board/tests/tuning.robot)）で確かめる。Rust 版の調整用も同じ 20 件である。ASP3 を使う調整用のファームウェア（`nucleo_g474re_asp3_tune.elf`）は、同じ 20 件と TN-06〜09 で確かめる。タスクの周期のテスト（RT-01〜10）は [rtos/README.md](../../rtos/README.md) にある。
 
 | ID | 目的 | 手順 | 期待値 | 検証する仕様 |
 |---|---|---|---|---|
@@ -708,9 +708,12 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 波形表示ツールは、`sim_inv` ともファームウェアとも別のプログラムで、標準入出力・CSV ファイル・UART だけでつながる。テストコードは [test_system_integration.py](../../../tools/waveform-viewer/tests/test_system_integration.py) にあり、C 言語版と Rust 版のそれぞれを相手に実行する。
 
-- SIT-TOOL-01〜03: `sim_inv` とつなぐ。CI の `tool` ジョブ（Linux）で実行する
-- SIT-TOOL-04・05: 仮想評価ボードで動くファームウェアの UART とつなぐ。CI の `stm32` ジョブ（C 言語版）と `rust` ジョブ（Rust 版）で実行する
-- SIT-TOOL-09: 仮想評価ボードで動く調整用のファームウェアとつなぐ。CI の `stm32` ジョブ（C 言語版）と `rust` ジョブ（Rust 版）で実行する
+- SIT-TOOL-01〜03・06〜08: `sim_inv` とつなぐ。CI の `tool` ジョブ（Linux）で実行する
+- SIT-TOOL-04・05: 仮想評価ボードで動くファームウェア（調整用でないもの）の UART とつなぐ
+- SIT-TOOL-09: 調整用のファームウェアとつなぐ
+- SIT-TOOL-10: ASP3 を使う調整用のファームウェア（C 言語版だけ）とつなぐ
+- SIT-TOOL-11〜14: 仮想モータの負荷・外乱・故障を変える。調整用でも、そうでなくてもよい
+- SIT-TOOL-04・05・09〜14 は、CI の `stm32` ジョブ（C 言語版）と `rust` ジョブ（Rust 版）で実行する
 - 相手が用意されていなければ飛ばす。CI では環境変数 `SIT_REQUIRED` を設定し、飛ばさずに失敗にする
 
 <!-- usdm:test-cases:tool:SIT:start -->
@@ -773,15 +776,17 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 ## 6. 合格基準
 
+件数は 2.1 節の表（テストコードから自動で数える）、最新の結果は [CI の結果](https://github.com/aztechaz357/embedded-dx-starter/actions/workflows/ci.yml?query=branch%3Amain) にある。数字を書き写すと古くなるので、ここには書かない。
+
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | ctest 166 件（コンポーネント 127 ＋ コンポーネント統合 14 ＋ システム 15 ＋ 受け入れ 6 ＋ 静的な検査 4）がすべて成功 | ✅ 166/166 |
-| カバレッジ（library ＋ app ＋ middleware ＋ HAL の実装、gcovr） | 行・関数・分岐すべて 100%（行か分岐が届かなければ `just cov` が失敗） | ✅ 行 746/746、関数 112/112、分岐 226/226 |
-| 仮想評価ボードのテスト | 16 件がすべて成功 | ✅ 16/16 |
-| 仮想評価ボードのテスト（調整用のファームウェア） | VB-16 を除く 15 件と、TN の 5 件がすべて成功 | ✅ 20/20 |
-| 仮想評価ボードのテスト（ASP3 を使う、調整用のファームウェア） | VB-16 を除く 15 件と、TN の 6 件がすべて成功 | ✅ 21/21 |
-| 仮想評価ボードのテスト（ASP3 を使う版） | 同じ 16 件と、タスクのテスト 10 件がすべて成功（内容は [rtos/README.md](../../rtos/README.md)） | ✅ 26/26 |
-| システム統合テスト | C 言語版を相手に、5 件がすべて成功 | ✅ 5/5 |
+| テスト結果 | ctest のテスト（コンポーネント・コンポーネント統合・システム・受け入れ・静的な検査）がすべて成功 | ✅ |
+| カバレッジ（library ＋ app ＋ middleware ＋ HAL の実装、gcovr） | 行・関数・分岐すべて 100%（行か分岐が届かなければ `just cov` が失敗） | ✅ 100% |
+| 仮想評価ボードのテスト | VB のすべてが成功 | ✅ |
+| 仮想評価ボードのテスト（調整用のファームウェア） | VB-16 を除く VB と、TN-01〜05 がすべて成功 | ✅ |
+| 仮想評価ボードのテスト（ASP3 を使う、調整用のファームウェア） | VB-16 を除く VB と、TN のすべてが成功 | ✅ |
+| 仮想評価ボードのテスト（ASP3 を使う版） | VB のすべてと、タスクのテスト（RT）のすべてが成功（内容は [rtos/README.md](../../rtos/README.md)） | ✅ |
+| システム統合テスト | C 言語版を相手に、SIT-TOOL のすべてが成功 | ✅ |
 | 実機テスト | 10 章の項目がすべて合格 | ❌ 未実施 |
 | データ競合 | ThreadSanitizer の報告 0（`just tsan`） | ✅ |
 | 静的検査 | clang-format の差分 0、cppcheck の指摘 0、MISRA C:2012 と SEI CERT C の指摘はそれぞれの逸脱一覧（[MISRA](misra-deviations.md)・[CERT](cert-deviations.md)）にあるものだけ、コンパイラ警告 0 | ✅ |

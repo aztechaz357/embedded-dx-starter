@@ -14,7 +14,7 @@
 対象は Cargo Workspace の次のクレートである。
 
 - `inv_app`（制御周期の割り込みを扱う `control_task`（4.3 節）と、ベクトル制御の `vector`（`VectorApp`）を含む）
-- `inv_middleware`（ベクトル制御 `vector`（7.5 節）と、インバータの入出力 `inverter_io` を含む）
+- `inv_middleware`（ベクトル制御 `vector`（7.5 節）、インバータの入出力 `inverter_io`、設定値の検査 `param` を含む）
 - `inv_hal`（HAL のトレイト）
 - `inv_hal_sim`（PC 用の模擬インバータ）
 - `inv_hal_stm32`（実機の三相 PWM。4.2 節）
@@ -22,7 +22,9 @@
 - `inv_hardware_sim`（PC 用の模擬モータと、ベクトル制御用の仮想 PMSM `pmsm`。7.5 節）
 - `inv_hardware_stm32`（レジスタと CPU の周辺回路への入口）
 - `inv_library`（共通の数学関数と定数）
-- `app_main`（実行ファイル `sim_inv`）と `inv_firmware`（実行ファイル `nucleo_g474re`。4.4 節）
+- `inv_command`（指令の解析。PC と実機で共用）
+- `inv_tune`（設定値と変数の指令。調整用のファームウェアだけが使う）
+- `app_main`（実行ファイル `sim_inv`）、`inv_firmware`（実行ファイル `nucleo_g474re`。4.4 節）、`inv_firmware_tune`（実行ファイル `nucleo_g474re_tune`。4.4 節）
 
 振る舞い（状態遷移・制御周期の処理・出力 CSV）は C 言語版と同一である。本書では、Rust で実現方法が変わる部分を中心に記述する。
 
@@ -132,6 +134,7 @@ flowchart TB
     subgraph L2["Middleware 層 inv_middleware"]
         VF["ControlVf・OcFilter<br/>ランプ / V/f / 過電流判定"]
         VEC["vector<br/>ベクトル制御"]
+        PARAM["param<br/>設定値の検査"]
         IO["InverterIo・VecInverterIo<br/>計測 / 電圧の指令 / 遮断"]
     end
     subgraph L3["HAL 層"]
@@ -150,6 +153,8 @@ flowchart TB
     AVEC --> VEC
     AVEC --> VF
     AVEC --> IO
+    VF --> PARAM
+    VEC --> PARAM
     IO -->|呼び出し| HAL
     HAL -.-|実装| SIMI
     HAL -.-|実装| STM
@@ -879,7 +884,7 @@ embedded-inverter-blueprint-rs/
 ├── Cargo.toml                  # Workspace と共通 lint（unsafe_code = forbid, missing_docs = warn）
 ├── crates/
 │   ├── 01_app/         inv_app         src/lib.rs（状態遷移 ＋ FakeHal を使うテスト）, src/control_task.rs（割り込みとの共有）
-│   ├── 02_middleware/  inv_middleware  src/lib.rs, src/vector.rs（ベクトル制御）, src/inverter_io.rs（HAL の呼び出し）
+│   ├── 02_middleware/  inv_middleware  src/lib.rs, src/vector.rs（ベクトル制御）, src/inverter_io.rs（HAL の呼び出し）, src/param.rs（設定値の検査）
 │   ├── 03_hal/         inv_hal         src/lib.rs（トレイト）
 │   ├── 03_hal_sim/     inv_hal_sim     src/lib.rs（模擬インバータ）
 │   ├── 03_hal_stm32/   inv_hal_stm32   src/lib.rs, src/calc.rs
@@ -920,7 +925,7 @@ embedded-inverter-blueprint-rs/
 | 速度制御 `speed_kp` / `speed_ki` | 0.8 / 5.0 | A/Hz / A/(Hz·s) | 同上 |
 | q 軸電流の上限 `iq_max_a` | 10.0 | A | 同上 |
 | 電圧の上限（円制限） | 200.0 | V | 同上 |
-| 仮想 PMSM R / L / 鎖交磁束 | 0.5 / 0.005 / 0.2 | Ω / H / Wb | `main.rs`（`SimVecInverterConfig`） |
+| 仮想 PMSM R / L / 鎖交磁束 | 0.5 / 0.005 / 0.2 | Ω / H / Wb | `target.rs`（`SimVecInverterConfig`） |
 | 仮想 PMSM 慣性 / 粘性摩擦 / 極対数 | 0.005 / 0.001 / 2 | kg·m² / N·m·s/rad / — | 同上 |
 
 ## 12. 拡張方針

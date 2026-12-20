@@ -13,6 +13,8 @@ ACCEL_HZ_S = 50.0
 OC_THRESHOLD_A = 15.0
 #: 過電流がこの回数続いたらトリップする（OC_TRIP_COUNT）
 OC_TRIP = 3
+#: ASP3 を使うファームウェアの回数（1 ms ごとの判定。PROTECT_TRIP_COUNT）
+OC_TRIP_ASP3 = 5
 
 
 def vf_voltage(freq_hz: float) -> float:

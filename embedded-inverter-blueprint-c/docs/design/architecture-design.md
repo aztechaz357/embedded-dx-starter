@@ -11,13 +11,14 @@
 ## 1. 目的と範囲
 
 本書は、汎用インバータの制御ソフトウェアを PC 上で模擬する `embedded-inverter-blueprint-c` の構造と振る舞いを定義する。
-対象は次の 14 のソフトウェア要素とする。
+対象は次の 15 のソフトウェア要素とする。
 
 - Application 層 `app_state`
 - Application 層 `app_vec`（ベクトル制御の状態遷移と制御周期の処理。`sim_inv --control vector` で使う）
 - Application 層 `control_task`（制御周期の割り込みと共有データの保護。実機で使う。4.3 節）
 - Middleware 層 `control_vf`
 - Middleware 層 `control_vec`（ベクトル制御の座標変換・電流制御・速度制御。7.5 節）
+- Middleware 層 `control_param`（動作中に変える設定値の検査。範囲・整数・STOP のときだけ）
 - Middleware 層 `inverter_io`（Application 層の代わりに HAL を呼ぶ、インバータの入出力）
 - HAL 層 `hal_inverter`（インタフェース）
 - HAL 層 `sim_inverter`・`sim_vec_inverter`（PC 用の模擬インバータ）
@@ -95,7 +96,7 @@
 | 移植性 | Application 層・Middleware 層・Library と HAL のインタフェースは OS・標準ライブラリに依存しない。ハードウェアへのアクセスは HAL 経由に限る |
 | テスト容易性 | HAL を関数ポインタ構造体で注入する。テストでは Fake HAL を差し込み、実機なしで全分岐を検証する |
 | 保守性 | 層ごとに物理フォルダと CMake ターゲットを分ける。許可していない依存はコンパイルエラーか ctest の失敗にする |
-| 安全性 | 過電流保護を状態別処理より先に評価し、過電流が 3 周期続いた周期のうちにゲートを遮断する（1 周期だけのノイズでは止めない）。速い過電流はハードウェアが遮断する |
+| 安全性 | 過電流保護を状態別処理より先に評価し、過電流が 3 周期続いた周期のうちにゲートを遮断する（1 周期だけのノイズでは止めない）。ASP3 を使うファームウェアだけは、1 ms ごとに判定し、5 回続いたら遮断する（4.4 節）。速い過電流はハードウェアが遮断する |
 | 決定性 | 動的メモリ確保とグローバル変数を使わない。状態はすべて `AppContext` に集約する |
 
 ## 4. 論理構成（4 層レイヤード ＋ Library ＋ DIP：依存性逆転の原則）
@@ -133,6 +134,7 @@ flowchart TB
     subgraph L2["Middleware 層 02_middleware"]
         VF["control_vf<br/>ランプ / V/f / 過電流判定"]
         VEC["control_vec<br/>ベクトル制御"]
+        PARAM["control_param<br/>設定値の検査"]
         IO["inverter_io<br/>計測 / 電圧の指令 / 遮断"]
     end
     subgraph L3["HAL 層 03_hal"]
@@ -150,6 +152,8 @@ flowchart TB
     AVEC --> VEC
     AVEC --> VF
     AVEC --> IO
+    VF --> PARAM
+    VEC --> PARAM
     IO -->|呼び出し| HAL
     HAL -.-|実装| SIMI
     HAL -.-|実装| STM
@@ -243,11 +247,12 @@ flowchart LR
 使う前に知っておくこと:
 
 - **出せる電圧の上限**: 線間電圧の実効値は、直流電圧 × (2 × `max_duty` − 1) ÷ √2 までになる。`max_duty` = 0.95 で 200 V を出すには、直流 315 V 以上が必要である。
-- **過電流保護は 2 段にする**: ソフトウェアの判定（制御周期ごと、15 A）は遮断まで 10 ms 以上掛かることがあり、短絡のような速い過電流には間に合わない。速い過電流は、外部の過電流検出回路の信号を TIM1 のブレーキ入力で受け、ソフトウェアを介さずに遮断する（SPEC-HW-015・016）。
+- **過電流保護は 2 段にする**: ソフトウェアの判定（15 A）は、遮断まで 10 ms 以上（ASP3 を使うファームウェアでも数 ms）掛かることがあり、短絡のような速い過電流には間に合わない。速い過電流は、外部の過電流検出回路の信号を TIM1 のブレーキ入力で受け、ソフトウェアを介さずに遮断する（SPEC-HW-015・016）。
 
 | 段 | 判定 | 遮断までの時間 | 役割 |
 |---|---|---|---|
 | ソフトウェア | 計測値が `oc_threshold_a`（15 A）を超えた、または NaN だった周期が `OC_TRIP_COUNT`（3）回続いた | 制御周期ごと。最初の超過から 2 周期待つ（仮想モータで約 18 ms ＋ 2 周期） | 過負荷・加速しすぎ |
+| ソフトウェア（ASP3 を使うファームウェア） | 同じ判定が 1 ms ごとに 5 回続いた | 最初の超過の検出から 4 ms 待つ（[rtos-task-split.md](rtos-task-split.md) の 3 章） | 同上 |
 | ハードウェア | 外部の回路が BKIN を Low にした | フィルタの約 50 ns ＋ デッドタイム ＋ 外部回路の遅れ | 短絡・ゲートドライバの異常 |
 
 - **外部の回路が必要**: マイコンの中では過電流を検出していない。検出の電流値は外部の回路で決め、ソフトウェアのしきい値より高く、パワー半導体とモータが耐えられる値より低くする。
@@ -288,6 +293,7 @@ flowchart LR
 
 - **PWM の更新割り込みも囲む**: `stm32_inverter` の指令は電圧と周波数の 2 つの値なので、`stm32_inverter_on_pwm_update` の呼び出しも同じ `lock` / `unlock` で囲む。囲み忘れはコンパイラも `just tsan` も検出できない。
 - **割り込みを待たせる時間**: 制御周期の処理の間は、PWM の更新割り込みも待たされる。待つ時間の目安は `exec_max` で、キャリア周期（10 kHz なら 100 µs）より十分に短いことを実機で確かめる。
+- **ASP3 を使うファームウェア**: 1 回の処理を 2 つに分け、1 ms のタスクが `control_task_on_protect`（計測と判定）を、5 ms のタスクが `control_task_on_control`（状態・ランプ・電圧）を呼ぶ。それぞれの全体を割り込み禁止区間で行うので、保護が止めた出力を入れ直すことはない（SPEC-FW-008〜010）。
 - **割り込みの抜け**: 割り込みを 1 回取りこぼすと、間隔が約 2 倍と計測される。加減速の計算は設定した周期のまま行うので、補正はしない。
 - **実機では未計測**: PC のテストでは割り込みをスレッドで代用した。実機のジッタは [#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43) で計測する。
 
@@ -328,7 +334,15 @@ flowchart LR
 | 遮断信号 | PB12（TIM1 の BKIN）。Low で遮断し、内部プルダウンを使う | 配線が外れたら遮断側になる。外部の回路は 4.7 kΩ 程度で 3.3 V にプルアップする |
 | デバッガで止めたとき | TIM1 も止める（DBGMCU） | 電圧を出したまま制御だけが止まることを防ぐ |
 
-この表は、リアルタイム OS を使わないファームウェアのものである。リアルタイム OS の ASP3 を使うファームウェアは、同じ本体（`firmware/inverter_app.c`）をタスクから呼ぶ。優先度の違いは [rtos/README.md](../../rtos/README.md) にある。
+この表は、リアルタイム OS を使わないファームウェアのものである。リアルタイム OS の ASP3 を使うファームウェアは、同じ本体（`firmware/inverter_app.c`）を、周期の違う 3 つのタスクから呼ぶ（SPEC-FW-008〜011）。
+
+| タスクの周期 | 処理 |
+|---|---|
+| 1 ms | 電流の計測と、過電流（5 回連続）・ハードウェアの遮断の判定。異常なら出力を止める |
+| 5 ms | 状態の切り替え、加減速ランプ、V/f 制御の計算、電圧の指令 |
+| 10 ms | 記録 |
+
+分け方と回数の理由は [rtos-task-split.md](rtos-task-split.md)、優先度の違いは [rtos/README.md](../../rtos/README.md) にある。本書の 6〜9 章は、1 つの制御周期（10 ms）で動かす場合を説明する。
 
 #### 調整用のファームウェア
 
@@ -914,6 +928,7 @@ embedded-inverter-blueprint-c/
 │   │                    include/app_vec.h        src/app_vec.c
 │   ├── 02_middleware/   include/control_vf.h     src/control_vf.c
 │   │                    include/control_vec.h    src/control_vec.c
+│   │                    include/control_param.h  src/control_param.c
 │   │                    include/inverter_io.h    src/inverter_io.c
 │   ├── 03_hal/          include/hal_inverter.h
 │   │   ├── sim/            sim_inverter・sim_vec_inverter
@@ -950,8 +965,8 @@ embedded-inverter-blueprint-c/
 | `max_voltage_v` | 200.0 | V | 同上 |
 | `accel_rate_hz_s` | 50.0 | Hz/s | 同上 |
 | `oc_threshold_a` | 15.0 | A | 同上 |
-| `oc_trip_count` | 3（`OC_TRIP_COUNT`） | 周期 | `main.c`（`VfConfig`）。値は `control_vf.h` |
-| 制御周期 `SIM_DT_S` | 0.01 | s | `main.c` |
+| `oc_trip_count` | 3（`OC_TRIP_COUNT`）。ASP3 を使うファームウェアは 5（1 ms ごと） | 回 | `main.c`（`VfConfig`）。値は `control_vf.h`。ASP3 は `rtos/app/` |
+| 制御周期 `SIM_DT_S` | 0.01 | s | `sim_limits.h` |
 | 模擬モータ R / L | 20 → 5 / 0.5 | Ω / H | `main.c` |
 | ベクトル制御の制御周期 `SIM_VEC_DT_S` | 1e-4（CSV の 1 行に 100 回） | s | `sim_options.h` |
 | 電流制御 `current_kp` / `current_ki` | 6.0 / 600 | V/A / V/(A·s) | `main.c`（`VecConfig`） |

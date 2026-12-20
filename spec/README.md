@@ -40,7 +40,7 @@ C 言語版と Rust 版のシステムテスト（ST-01〜06）が、`sim_inv` �
 |---|---|---|
 | `UT-` | コンポーネントテスト | `tests/component/` / `mod tests`・`tests/component_*.rs` / `tests/test_<モジュール>.py` |
 | `IT-` | コンポーネント統合テスト | `tests/integration/` / `tests/integration_*.rs`・`mod integration_tests` / `tests/test_integration.py` |
-| `ST-`・`VB-` | システムテスト | `tests/system/` / `tests/system_*.rs` / `tests/test_system.py`（`VB-` は `tools/virtual-board/tests/`） |
+| `ST-`・`VB-`・`TN-`・`RT-` | システムテスト | `tests/system/` / `tests/system_*.rs` / `tests/test_system.py`（`VB-`・`TN-`・`RT-` は `tools/virtual-board/tests/`） |
 | `SIT-` | システム統合テスト | `tools/waveform-viewer/tests/test_system_integration.py`（C 言語版・Rust 版を相手にする） |
 | `AT-` | 受け入れテスト | `tests/acceptance/` / `tests/acceptance.rs` / `tests/test_acceptance.py` |
 | `SA-` | 静的な検査（テストレベルではない） | `tests/arch/`・CMake / `tests/static_*.rs` / — |
@@ -74,9 +74,15 @@ spec/
 │   ├── _template.yaml    雛形（読み込まれない）
 │   ├── 10_command.yaml   CMD  運転指令と状態管理（共通）
 │   ├── 20_vf_control.yaml VF  V/f 制御
+│   ├── 25_vector_control.yaml VEC ベクトル制御
 │   ├── 30_protection.yaml PROT 保護（共通）
 │   ├── 40_architecture.yaml ARCH ソフトウェア構造（共通）
-│   └── 50_simulation.yaml SIM  シミュレーション（共通）
+│   ├── 50_simulation.yaml SIM  シミュレーション（共通）
+│   ├── 60_tool.yaml      TOOL 波形表示ツール
+│   ├── 70_stm32_driver.yaml HW 実機の HAL（STM32G474）
+│   ├── 80_control_task.yaml TASK 制御周期の割り込みと共有データ
+│   ├── 85_param.yaml     PARAM 設定値と変数を動作中に扱う
+│   └── 90_firmware.yaml  FW   ファームウェアと仮想評価ボード
 ├── expected/             標準シナリオの期待値
 ├── acceptance/           受け入れテストの操作（指令ファイル）
 ├── generated/            生成物（直接編集しない）
@@ -119,6 +125,8 @@ spec/
   書式は各テストファイルの既存のコメントに合わせる。
 
 ## 制御方式を追加する（例: ベクトル制御）
+
+ベクトル制御は、この手順で追加してある（[25_vector_control.yaml](usdm/25_vector_control.yaml)）。ほかの方式を追加するときの例として読む。
 
 1. `spec/trace.yaml` の `control_modes` に方式を追加する。
 
