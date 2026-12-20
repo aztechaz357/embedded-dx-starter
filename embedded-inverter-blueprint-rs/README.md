@@ -15,7 +15,7 @@
 
 | 文書 | 内容 |
 |---|---|
-| [ソフトウェアアーキテクチャ設計書](docs/design/architecture-design.md) | 要求（REQ-01〜11）、層構成、クラス図、状態遷移図、アクティビティ図、シーケンス図、タイミングチャート、設計判断の記録 |
+| [ソフトウェアアーキテクチャ設計書](docs/design/architecture-design.md) | 要求、層構成、クラス図、状態遷移図、アクティビティ図、シーケンス図、タイミングチャート、設計判断の記録 |
 | [テスト設計書](docs/design/test-design.md) | テストレベル、テスト技法（境界値・状態遷移・デシジョンテーブル）、全テストケース、合格基準、要求とテストの対応表 |
 
 GitHub 上でも Mermaid の図がそのまま表示されます。Pages では [設計書ビューア](https://aztechaz357.github.io/embedded-dx-starter/rs/design/) で読めます。
@@ -30,7 +30,7 @@ GitHub 上でも Mermaid の図がそのまま表示されます。Pages では 
 
 | 観点 | C 言語版 | Rust 版 |
 |---|---|---|
-| ビルド / パッケージ | CMake（層ごとのライブラリ）＋ FetchContent | Cargo Workspace（クレート 10 個＋ bin 2 つ） |
+| ビルド / パッケージ | CMake（層ごとのライブラリ）＋ FetchContent | Cargo Workspace（ライブラリ 11 個 ＋ 実行ファイル 3 つ） |
 | 依存ルールの強制 | `target_link_libraries` の include 伝播（グローバル include なし）＋ ctest の `#include` の検査 | 各クレートの `[dependencies]` だけで決まる。宣言していないクレートを `use` すると `error[E0432]`。`[dependencies]` 自体も `tests/static_architecture.rs` で検査する |
 | HAL の抽象化 | 関数ポインタ構造体＋ `void *ctx` | `trait HalInverter` |
 | DI | 実行時（関数ポインタ経由の間接呼び出し） | ジェネリクス `InverterApp<P: InverterPort>`・`InverterIo<H: HalInverter>` による静的ディスパッチ（インライン化され、間接呼び出しなし） |
@@ -43,7 +43,7 @@ GitHub 上でも Mermaid の図がそのまま表示されます。Pages では 
 | 静的解析 | cppcheck | clippy（`-D warnings`） |
 | 設計書 | Doxygen ＋ Graphviz ＋ Mermaid | cargo doc ＋ Mermaid v11（`docs/mermaid-header.html`） |
 | 波形描画 | `scripts/plot_waveform.py`（PEP 723、`uv run`） | 同じスクリプトを共用 |
-| テスト数 / カバレッジ | 161 テスト / 行・関数・分岐 100% | 165 テスト / リージョン・関数・行・分岐 100%（どちらも library・app・middleware・HAL の実装） |
+| カバレッジの結果 | 行・関数・分岐 100% | リージョン・関数・行・分岐 100%（どちらも library・app・middleware・HAL の実装。テストの件数は、[C 言語版](../embedded-inverter-blueprint-c/docs/design/test-design.md#21-件数)と [Rust 版](docs/design/test-design.md#21-件数)のテスト設計書にある） |
 
 ## 構成
 
@@ -105,6 +105,7 @@ flowchart TB
     subgraph L2["Middleware 層 inv_middleware"]
         VF["ControlVf・OcFilter<br/>ランプ / V/f / 過電流判定"]
         VEC["vector<br/>ベクトル制御"]
+        PARAM["param<br/>設定値の検査"]
         IO["InverterIo・VecInverterIo<br/>計測 / 電圧の指令 / 遮断"]
     end
     subgraph L3["HAL 層"]
@@ -123,6 +124,8 @@ flowchart TB
     AVEC --> VEC
     AVEC --> VF
     AVEC --> IO
+    VF --> PARAM
+    VEC --> PARAM
     IO -->|呼び出し| HAL
     HAL -.-|実装| SIMI
     HAL -.-|実装| STM
@@ -188,7 +191,7 @@ cargo run -q --bin sim_inv -- --realtime --duration 10   # 10 s 続ける（0 �
 
 ### 指令（運転・停止・異常リセット・負荷抵抗）
 
-C 言語版と同じ形式で、実時間モードでは標準入力から 1 行 1 指令（`run <Hz>` / `stop` / `reset` / `load <Ω>` / `quit`）を受け付け、次の制御周期の始めに反映します。
+C 言語版と同じ形式で、実時間モードでは標準入力から 1 行 1 指令（`run <Hz>` / `stop` / `reset` / `load <Ω>` / `torque <N·m>` / `quit`）を受け付け、次の制御周期の始めに反映します。
 `--manual` で標準シナリオなしにでき、`--commands <ファイル>` で時刻付きの指令ファイル（1 行に「<時刻 s> <指令>」）を使えます。
 
 ```sh

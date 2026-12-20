@@ -30,6 +30,11 @@ def test_trip_count_is_the_same_as_the_c_source():
     assert c_value("layers/02_middleware/include/control_vf.h", pattern) == model.OC_TRIP
 
 
+def test_asp3_trip_count_is_the_same_as_the_c_source():
+    pattern = r"#define PROTECT_TRIP_COUNT (\d+)U"
+    assert c_value("rtos/app/periodic_tasks.c", pattern) == model.OC_TRIP_ASP3
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [

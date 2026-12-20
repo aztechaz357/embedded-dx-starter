@@ -12,6 +12,8 @@
 | `overcurrent-filter` | 15 A 超えが 2 周期で終わる場合（続行）と、3 周期続く場合（遮断）の比較 |
 | `vector-control` | 三相の電流を回転する d・q 軸で見ると一定になることと、負荷が増えたときの速度制御 |
 
+`control-cycle`・`vf-overload`・`overcurrent-filter` は、処理を 10 ms ごとにまとめて行う版（シミュレータと、ASP3 を使わないファームウェア）の動作です。ASP3 を使うファームウェアは、過電流を 1 ms ごとに判定し、5 回続いたら止めます（[分け方の設計](../../embedded-inverter-blueprint-c/docs/design/rtos-task-split.md)）。
+
 ## 動画を作る
 
 [uv](https://docs.astral.sh/uv/) が必要です。LaTeX と ffmpeg は要りません。リポジトリのルートで実行します。

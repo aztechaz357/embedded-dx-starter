@@ -1,6 +1,6 @@
 # 設計: 制御を 1 ms・5 ms・10 ms のタスクに分ける
 
-**状態: 決定（2026-12-19）**。1 は [#83](https://github.com/aztechaz357/embedded-dx-starter/issues/83)、2 と 3 は [#84](https://github.com/aztechaz357/embedded-dx-starter/issues/84) で実装する（8 章）。用語の意味は[用語集](../../../GLOSSARY.md)、今の構成は [rtos/README.md](../../rtos/README.md) にあります。
+**状態: 実装済み（2026-12-19）**。本文の「今」は、分ける前を指す。8 章の 1 は [#83](https://github.com/aztechaz357/embedded-dx-starter/issues/83)、2 と 3 は [#84](https://github.com/aztechaz357/embedded-dx-starter/issues/84) で実装した。用語の意味は[用語集](../../../GLOSSARY.md)、今の構成は [rtos/README.md](../../rtos/README.md) にあります。
 
 ## 1. 目的
 

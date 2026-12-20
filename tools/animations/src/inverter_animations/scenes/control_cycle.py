@@ -124,7 +124,11 @@ class ControlCycle(Explainer):
         self.play(FadeIn(picture), FadeIn(numbers))
         self.say("これを 1 秒に 100 回くり返すと、周波数と電圧が少しずつ上がり、モータが加速する")
         self.advance(clock, FAST_END_S, 6)
-        self.wait(1.5)
+        self.say(
+            "リアルタイム OS（ASP3）を使う版は、同じ処理を 3 つに分けて動かす",
+            "①② を 1 ms ごと、③〜⑥ を 5 ms ごと、記録を 10 ms ごと",
+            hold=4,
+        )
 
     def layer_box(self, key: str) -> VGroup:
         """層の箱."""

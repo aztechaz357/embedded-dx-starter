@@ -136,7 +136,10 @@ class VectorControl(Explainer):
         self.say("モータには U・V・W の 3 本の電流が流れ、それぞれ波のように増減する")
         self.advance(clock, 12, 5)
         self.play(FadeIn(vector))
-        self.say("3 本を合わせると、長さが同じまま回り続ける 1 本の矢印になる（白）")
+        self.say(
+            "3 本を合わせると、長さが同じまま回り続ける 1 本の矢印になる（白）",
+            "白い矢印の長さは、3 本の合計の 2/3 にしてある",
+        )
         self.advance(clock, 24, 5)
         self.play(FadeIn(axes, below))
         self.add(*dq_lines)

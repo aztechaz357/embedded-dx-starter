@@ -26,7 +26,8 @@ CATALOG: dict[str, Entry] = {
         "control_cycle",
         "ControlCycle",
         "10 ms ごとに何をしているか",
-        "1 回の制御周期（app_tick）で、電流の計測から電圧の出力まで、値が 4 つの層を渡る順番",
+        "1 回の制御周期（app_tick）で、電流の計測から電圧の出力まで、値が 4 つの層を渡る順番。"
+        "リアルタイム OS（ASP3）を使う版は、同じ処理を 1 ms・5 ms・10 ms に分ける",
     ),
     "vf-overload": Entry(
         "vf_overload",
@@ -38,7 +39,8 @@ CATALOG: dict[str, Entry] = {
         "overcurrent_filter",
         "OvercurrentFilter",
         "一瞬の過電流では止めない",
-        "15 A 超えが 2 周期で終わる場合と、3 周期続く場合の比較",
+        "15 A 超えが 2 周期で終わる場合と、3 周期続く場合の比較。"
+        "リアルタイム OS（ASP3）を使う版は、1 ms ごとに判定し、5 回続いたら止める",
     ),
     "vector-control": Entry(
         "vector_control",

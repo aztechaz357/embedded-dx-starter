@@ -3,7 +3,7 @@
 インバータ制御ソフトの出力周波数・出力電圧・出力電流・状態を、オシロスコープのように実時間で表示するツールです（親 Issue [#44](https://github.com/aztechaz357/embedded-dx-starter/issues/44)）。
 接続先は、シミュレータ（C 版・Rust 版の `sim_inv`）の標準出力・実機の UART・UDP から選べます。保存した記録（CSV）も同じ画面で再生できます。
 
-要求・仕様は [spec/usdm/60_tool.yaml](../../spec/usdm/60_tool.yaml)（REQ-TOOL-01〜05）にあります。
+要求・仕様は [spec/usdm/60_tool.yaml](../../spec/usdm/60_tool.yaml)（REQ-TOOL-01〜11）にあります。
 
 ## 進み具合
 
@@ -17,7 +17,7 @@
 
 ![FAULT トリガで止めた画面](docs/screenshot-trigger.png)
 
-*標準シナリオ（C 版 sim_inv）の出力を「CSV 読込」で一括で読み込み、1.52 s の過電流トリップを FAULT トリガで止めた画面。背景の色が状態（灰: STOP、緑: RUN、赤: FAULT）、赤の縦線がトリガ時刻、電流の破線が過電流しきい値 ±15 A。1 段目の右側が記録と再生、2 段目が操作パネル（記録の再生中は無効）。*
+*標準シナリオ（C 版 sim_inv）の出力を「CSV 読込」で一括で読み込み、1.54 s の過電流トリップを FAULT トリガで止めた画面。背景の色が状態（灰: STOP、緑: RUN、赤: FAULT）、赤の縦線がトリガ時刻、電流の破線が過電流しきい値 ±15 A。1 段目の右側が記録と再生、2 段目が操作パネル（記録の再生中は無効）。*
 
 ## 使い方
 
@@ -120,9 +120,13 @@ uv run waveform-viewer --file result.csv --speed 0
 - 過電流しきい値・判定回数・電圧の上限・q 軸電流の上限は、STOP のときだけ、起動したときの値より安全な側にだけ変えられます。
 - 変えた値は保存されません。調整用でないファームウェア・UDP・記録の再生では、表は出ません。
 
+例（加速の変化を見る）: `--manual` で起動 → 「加減速レート」を 20 に変更 → 「運転」→ 途中で 100 に変更すると、周波数の傾きが変わります。
+
+例（標準シナリオの後に復帰を試す）: 1.54 s で FAULT → 負荷抵抗を 20 にして「変更」→ 電流が下がったら「異常リセット」→「運転」。
+
 ### 評価ボードの設定値を変える
 
-仮想評価ボードで調整用のファームウェア（[tools/virtual-board](../virtual-board/README.md) の `just run-tune`）を動かしてつなぐと、シミュレータと同じように、変数を選び、設定値を変えられます。通信の速さに限りがあるので、変数は 4 個までです。モータの定数と負荷は、Renode の画面で変えます。
+仮想評価ボードで調整用のファームウェア（[tools/virtual-board](../virtual-board/README.md) の `just run-tune`）を動かしてつなぐと、シミュレータと同じように、変数を選び、設定値を変えられます。通信の速さに限りがあるので、変数は 4 個までです。負荷と外乱は、次の節の「仮想モータ」で変えます。モータの定数は、Renode の画面で変えます。
 
 ![仮想評価ボードにつないで調整した画面](docs/screenshot-board.png)
 
@@ -224,10 +228,6 @@ ASP3 を使う調整用のファームウェア（`just run-asp3-tune`）は、�
 - 届き終わるまで約 1.7 秒（変数を選んでいるときは約 5 秒）掛かります。その間に起きた FAULT は、1 ms ごとの記録に残りません。
 - 「記録を CSV 保存」は、届いた記録を別のファイルに保存します（1 行目は `time_s,current_a,oc_count`）。画面に残るのは、いちばん新しい記録だけです。
 
-例（加速の変化を見る）: `--manual` で起動 → 「加減速レート」を 20 に変更 → 「運転」→ 途中で 100 に変更すると、周波数の傾きが変わります。
-
-例（標準シナリオの後に復帰を試す）: 1.52 s で FAULT → 負荷抵抗を 20 にして「変更」→ 電流が下がったら「異常リセット」→「運転」。
-
 ## 構成
 
 ```mermaid
@@ -254,7 +254,7 @@ flowchart LR
 
 | モジュール | 役割 | 仕様 |
 |---|---|---|
-| `sources.py` | 取得元の共通インタフェース `Source`（start / lines / stop / send）と 3 種類の実装。仮想モータの窓口 `MotorSource` | SPEC-TOOL-006、009、025 |
+| `sources.py` | 取得元の共通インタフェース `Source`（start / lines / stop / send）と、標準出力・UART・UDP の実装（記録の再生は `recording.py`）。仮想モータの窓口 `MotorSource` | SPEC-TOOL-006、009、025 |
 | `samples.py` | 1 行を `Sample` に変換。ヘッダ・壊れた行・途中で切れた行は捨てる。断片を行に組み立てる | SPEC-TOOL-007 |
 | `buffer.py` | スレッドから安全に使えるリングバッファ。一杯のときだけ古い順に捨てて数える | SPEC-TOOL-008 |
 | `acquisition.py` | 描画と別のスレッドで取得し、件数（受信・変換・破棄）を数える。仮想モータとの接続も持つ | SPEC-TOOL-007、008、022、026 |
@@ -303,7 +303,7 @@ uv run ruff format .       # 整形（CI は --check で検査）
 <!-- usdm:test-levels:tool:end -->
 
 - システム統合テスト（`tests/test_system_integration.py`）と受け入れテスト（`tests/test_acceptance.py`）は、本物の相手につなぎます。`sim_inv` は C 版（`just build`）と Rust 版（`cargo build`）のビルド済みのものを使い、なければ飛ばします。
-- ファームウェアとつなぐテスト（SIT-TOOL-04・05・09）は、[tools/virtual-board](../virtual-board/README.md) の `just test-integration`・`just test-integration-rs`・`just test-integration-tune` で動かします。
+- ファームウェアとつなぐテスト（SIT-TOOL-04・05・09〜14）は、[tools/virtual-board](../virtual-board/README.md) の `just test-integration`・`just test-integration-rs`・`just test-integration-tune`・`just test-integration-asp3-tune`・`just test-integration-rs-tune` で動かします。
 - 環境変数 `SIT_REQUIRED`（例: `c,rs,board`）を設定すると、相手がないときに飛ばさずに失敗します（CI で使います）。
 - 画面のテストは、画面を出さない Qt（`QT_QPA_PLATFORM=offscreen`）で動きます。
 - カバレッジの対象と下限は `pyproject.toml` の `[tool.coverage]` にあります。画面（`gui.py`）は対象外で、スモークテストで確かめます。

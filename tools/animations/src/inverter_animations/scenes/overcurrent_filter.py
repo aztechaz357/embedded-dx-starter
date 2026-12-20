@@ -28,6 +28,11 @@ class OvercurrentFilter(Explainer):
         self.case("負荷が 30 ms で元に戻る", "vf-momentary", -3.5)
         self.case("負荷が重いまま", "vf-overload", 3.5)
         self.say("一瞬の負荷やノイズでは止まらず、本当に続く過電流だけで止まる", hold=4)
+        self.say(
+            f"これは 10 ms ごとに判定する版。{model.OC_TRIP} 回続くまで待つ",
+            f"リアルタイム OS（ASP3）を使う版は 1 ms ごとに判定し、{model.OC_TRIP_ASP3} 回続いたら止める",
+            hold=4,
+        )
 
     def case(self, title: str, recording: str, x: float) -> None:
         """1 つの場合を見せる."""

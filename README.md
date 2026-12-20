@@ -170,6 +170,7 @@ gh variable set PROJECT_URL -R aztechaz357/embedded-dx-starter --body "https://g
 - GoogleTest による TDD（Fake HAL 注入）、gcovr で行・分岐カバレッジ 100%
 - clang-format / cppcheck（MISRA C:2012 の検査を含む）による品質ゲート
 - matplotlib による波形グラフの自動生成
+- リアルタイム OS（TOPPERS/ASP3）を使うファームウェアもある。保護の判定を 1 ms、出力を 5 ms、記録を 10 ms のタスクに分けて、過電流を早く止める（[rtos/README.md](embedded-inverter-blueprint-c/rtos/README.md)）
 - イシュー駆動開発（Issue フォーム・PR テンプレート・GitHub Projects 自動追加）と CI（`just all`）
 - GitHub Projects のステータスから日次 4 種チャート（バーンダウン / バーンアップ / CFD / フィーバー）を自動生成
 
@@ -186,7 +187,7 @@ just all   # fmt-check → lint → test → cov → wave → docs
 
 同じインバータ模擬ソフトウェアの Rust 版です。シミュレーション CSV は C 言語版と完全一致します（CI で毎回確認）。
 
-- Cargo Workspace の 8 クレート。依存方向は各クレートの `Cargo.toml` で強制（違反すると `use` がコンパイルエラー）
+- Cargo Workspace の 14 クレート（ライブラリ 11 個と実行ファイル 3 つ）。依存方向は各クレートの `Cargo.toml` で強制（違反すると `use` がコンパイルエラー）
 - app / middleware / hal は `#![no_std]`。Cortex-M4F（`thumbv7em-none-eabihf`）向けにクロスビルドを確認
 - `trait HalInverter` ＋ ジェネリクスによる静的ディスパッチの DI、`FakeHal` によるテスト
 - NUCLEO-G474RE のファームウェア（仮想評価ボードで確認。実機では未確認）
@@ -205,7 +206,9 @@ just parity   # C 言語版と CSV が完全一致するか確認
 
 - 3 段のグラフと状態の帯、表示幅・一時停止・FAULT トリガ（pyqtgraph + Qt）
 - 操作パネル（運転・停止・異常リセット・負荷抵抗）、CSV の保存・再生と PNG の保存
-- uv で依存を管理（`uv.lock`）。CI で ruff と pytest（GUI 以外のカバレッジ 80 % 以上）を Linux・Windows で実行し、Linux ではC 版・Rust 版の `sim_inv` とつなぐシステム統合テストも動かす
+- 見る変数を選び、制御の設定値を、止めずに変えられる（シミュレータと、調整用のファームウェア）
+- 仮想評価ボードの負荷・外乱・故障と正しい動きを、状態遷移図（Mermaid）のテストシナリオに書いて実行し、合否を出せる
+- uv で依存を管理（`uv.lock`）。CI で ruff と pytest（GUI 以外のカバレッジ 80 % 以上）を Linux・Windows で実行し、Linux では C 版・Rust 版の `sim_inv` とつなぐシステム統合テストも動かす
 
 ![FAULT トリガで止めた画面](tools/waveform-viewer/docs/screenshot-trigger.png)
 
@@ -219,8 +222,8 @@ uv run pytest --cov   # テスト（GUI 以外のカバレッジ 80 % 未満で�
 
 評価ボード（NUCLEO-G474RE）・インバータ・誘導電動機をソフトウェアで作り、実機に書き込むのと同じファームウェアを PC で動かします。
 
-- C 版・Rust 版のファームウェアを同じテストで確かめる（運転・停止・過電流トリップ・異常リセット・短絡時のハードウェア遮断など。16 件ずつを CI で毎回実行）
-- 波形表示ツールを実機と同じようにつなげ、負荷トルクを変えながら波形を見られる
+- C 版・Rust 版のファームウェアを同じテストで確かめる（運転・停止・過電流トリップ・異常リセット・短絡時のハードウェア遮断など。CI で毎回実行）。ASP3 を使う C 版は、タスクの周期も確かめる
+- 波形表示ツールを実機と同じようにつなげ、負荷トルク・外乱・故障を変えながら波形を見られる
 - 調整用のファームウェア（C 版・Rust 版）では、波形を見ながら、変数を選び、設定値を変えられる
 - 実機での確認はまだ行っていません（[#43](https://github.com/aztechaz357/embedded-dx-starter/issues/43)）
 
@@ -237,7 +240,7 @@ C 版・Rust 版・波形表示ツールのテストは、JSTQB Foundation Level
 |---|---|---|
 | コンポーネントテスト | `UT-` | 制御則の 1 つの関数、Fake HAL をつないだ Application 層 |
 | コンポーネント統合テスト | `IT-` | Application 層から模擬モータまでをつないだ閉ループ |
-| システムテスト | `ST-`・`VB-` | `sim_inv` 全体の標準シナリオ、仮想評価ボードで動かすファームウェア全体 |
+| システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | `sim_inv` 全体の標準シナリオ、仮想評価ボードで動かすファームウェア全体（`TN-` は調整用、`RT-` は ASP3 のタスク） |
 | システム統合テスト | `SIT-` | 波形表示ツールと、`sim_inv`・ファームウェアの接続 |
 | 受け入れテスト | `AT-` | 操作者の使い方で、要求が満たされているか |
 
@@ -250,7 +253,7 @@ C 言語版・Rust 版に共通の要求と仕様を、XDDP の USDM 形式の Y
 
 - 要求 → 仕様 → 実装（関数）→ テストを双方向にたどれる。XDDP 形式の「仕様 × モジュール」マトリクスで変更の影響範囲を確認できる
 - CI の `trace` ジョブが、トレース漏れ（実装・テストのない仕様、仕様を書いていないテスト）と生成物の古さを検出する
-- 制御方式（V/f 制御など）ごとに YAML を分けている。ベクトル制御などを追加する手順は [spec/README.md](spec/README.md#制御方式を追加する例-ベクトル制御) にあります
+- 制御方式（V/f 制御など）ごとに YAML を分けている。ベクトル制御を例に、制御方式を追加する手順は [spec/README.md](spec/README.md#制御方式を追加する例-ベクトル制御) にあります
 
 ```bash
 just trace         # 要求仕様書・仕様書・トレーサビリティマトリクスを生成（リポジトリのルートで実行）

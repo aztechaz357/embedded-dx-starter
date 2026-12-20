@@ -677,15 +677,18 @@ sequenceDiagram
 
 実機に書き込むのと同じファームウェア（`nucleo_g474re`）を動かし、UART の指令で操作する（`just stm32` の後、`tools/virtual-board` で `just test-rs`）。
 C 言語版と同じテストで、内容は [C 言語版のテスト設計書](../../../embedded-inverter-blueprint-c/docs/design/test-design.md) 5.3.3 節にある。
-調整用のファームウェア（`nucleo_g474re_tune`）は、VB-16 を除く 15 件と TN-01〜05 で確かめる（`just test-rs-tune`）。TN-06 は ASP3 を使う C 言語版だけのテストである。
+調整用のファームウェア（`nucleo_g474re_tune`）は、VB-16 を除く 15 件と TN-01〜05 で確かめる（`just test-rs-tune`）。TN-06〜09 は ASP3 を使う C 言語版だけのテストである。
 
 ### 5.4 システム統合テスト（SIT）
 
 波形表示ツールは、`sim_inv` ともファームウェアとも別のプログラムで、標準入出力・CSV ファイル・UART だけでつながる。テストコードは [test_system_integration.py](../../../tools/waveform-viewer/tests/test_system_integration.py) にあり、C 言語版と Rust 版のそれぞれを相手に実行する。
 
-- SIT-TOOL-01〜03: `sim_inv` とつなぐ。CI の `tool` ジョブ（Linux）で実行する
-- SIT-TOOL-04・05: 仮想評価ボードで動くファームウェアの UART とつなぐ。CI の `stm32` ジョブ（C 言語版）と `rust` ジョブ（Rust 版）で実行する
-- SIT-TOOL-09: 仮想評価ボードで動く調整用のファームウェアとつなぐ。CI の `stm32` ジョブ（C 言語版）と `rust` ジョブ（Rust 版）で実行する
+- SIT-TOOL-01〜03・06〜08: `sim_inv` とつなぐ。CI の `tool` ジョブ（Linux）で実行する
+- SIT-TOOL-04・05: 仮想評価ボードで動くファームウェア（調整用でないもの）の UART とつなぐ
+- SIT-TOOL-09: 調整用のファームウェアとつなぐ
+- SIT-TOOL-10: ASP3 を使う調整用のファームウェア（C 言語版だけ）とつなぐ
+- SIT-TOOL-11〜14: 仮想モータの負荷・外乱・故障を変える。調整用でも、そうでなくてもよい
+- SIT-TOOL-04・05・09〜14 は、CI の `stm32` ジョブ（C 言語版）と `rust` ジョブ（Rust 版）で実行する
 - 相手が用意されていなければ飛ばす。CI では環境変数 `SIT_REQUIRED` を設定し、飛ばさずに失敗にする
 
 <!-- usdm:test-cases:tool:SIT:start -->
@@ -755,14 +758,16 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 
 ## 6. 合格基準
 
+件数は 2.1 節の表（テストコードから自動で数える）、最新の結果は [CI の結果](https://github.com/aztechaz357/embedded-dx-starter/actions/workflows/ci.yml?query=branch%3Amain) にある。数字を書き写すと古くなるので、ここには書かない。
+
 | 項目 | 基準 | 現状 |
 |---|---|---|
-| テスト結果 | 165 件（コンポーネント 128 ＋ コンポーネント統合 14 ＋ システム 15 ＋ 受け入れ 6 ＋ 静的な検査 2）がすべて成功 | ✅ 165/165 |
-| ファームウェア | 仮想評価ボードのテスト 16 件がすべて成功（実機は未確認） | ✅ 16/16 |
-| 調整用のファームウェア | 仮想評価ボードのテスト（VB-16 を除く 15 件と、TN の 5 件）がすべて成功 | ✅ 20/20 |
-| システム統合テスト | Rust 版を相手に、5 件がすべて成功 | ✅ 5/5 |
-| カバレッジ（inv_library ＋ inv_app ＋ inv_middleware ＋ inv_hal_sim ＋ inv_hal_stm32、cargo-llvm-cov） | リージョン・関数・行すべて 100%（行が届かなければ `just cov` が失敗） | ✅ リージョン 2991/2991、関数 292/292、行 2094/2094 |
-| 分岐カバレッジ（同じ範囲、nightly の cargo-llvm-cov） | 100%（CI の `rust-branch-cov` ジョブで、届かなければ失敗） | ✅ 166/166 |
+| テスト結果 | `cargo test` のテスト（コンポーネント・コンポーネント統合・システム・受け入れ・静的な検査）がすべて成功 | ✅ |
+| ファームウェア | 仮想評価ボードのテスト（VB）のすべてが成功（実機は未確認） | ✅ |
+| 調整用のファームウェア | 仮想評価ボードのテスト（VB-16 を除く VB と、TN-01〜05）がすべて成功 | ✅ |
+| システム統合テスト | Rust 版を相手に、SIT-TOOL-10（ASP3 だけ）を除くすべてが成功 | ✅ |
+| カバレッジ（inv_library ＋ inv_app ＋ inv_middleware ＋ inv_hal_sim ＋ inv_hal_stm32、cargo-llvm-cov） | リージョン・関数・行すべて 100%（行が届かなければ `just cov` が失敗） | ✅ 100% |
+| 分岐カバレッジ（同じ範囲、nightly の cargo-llvm-cov） | 100%（CI の `rust-branch-cov` ジョブで、届かなければ失敗） | ✅ 100% |
 | 静的検査 | rustfmt の差分 0、clippy の警告 0 | ✅ |
 | no_std | Cortex-M4F 向けビルドが成功 | ✅ |
 | C 言語版との一致 | `just parity` で差分 0（V/f 制御とベクトル制御） | ✅ |
