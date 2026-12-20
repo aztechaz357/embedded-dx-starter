@@ -120,6 +120,16 @@
       "due": "2027-03-12",
       "action": "",
       "actual": 100.0
+    },
+    {
+      "ref": "aztechaz357/embedded-dx-starter#87",
+      "title": "[Epic] 波形を見ながら変数を選び、値を変えられるデバッグツール",
+      "url": "https://github.com/aztechaz357/embedded-dx-starter/issues/87",
+      "assignees": [],
+      "start": null,
+      "due": null,
+      "action": "",
+      "actual": 100.0
     }
   ]
 }
