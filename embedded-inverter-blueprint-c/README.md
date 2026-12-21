@@ -265,7 +265,7 @@ GitHub Projects (v2) のステータス件数（Todo / In Progress / In Review /
 （Pages のトップページと [docs/metrics/item-progress.md](docs/metrics/item-progress.md) にも同じ表が出ます）。
 
 <!-- item-progress:start -->
-**基準日: 2026-12-20（朝の時点）**
+**基準日: 2026-12-21（朝の時点）**
 
 | No. | アイテム | 担当者 | 開始日 | 完了予定日 | 累計 計画 | 累計 実績 | 差 | 日次 計画 | 日次 実績 | 次の1日で必要 | 週次 計画 | 週次 実績 | 次の1週で必要 | Action |
 |---:|---|---|---|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---|
