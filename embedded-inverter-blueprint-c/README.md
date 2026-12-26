@@ -316,8 +316,9 @@ GitHub Projects (v2) のステータス件数（Todo / In Progress / In Review /
 
 1. Issue は **機能追加・改善** フォーム（対象レイヤー選択・受入条件必須）で起票する
 2. Issue / PR は [project-auto-add.yml](../.github/workflows/project-auto-add.yml) により GitHub Projects へ自動追加される
-3. PR は [テンプレート](../.github/PULL_REQUEST_TEMPLATE.md) に沿って `Closes #<番号>` を書き、[CI](../.github/workflows/ci.yml)（`just all`）の通過を確認してマージする
-4. マージで Issue がクローズされ、Projects 上で Done に移動 → 翌朝のチャートに反映される
+3. 最新の `main` から feature ブランチを切って開発する（[開発のルール](../CONTRIBUTING.md)）
+4. PR は [テンプレート](../.github/PULL_REQUEST_TEMPLATE.md) に沿って `Closes #<番号>` を書き、[CI](../.github/workflows/ci.yml)（`just all`）の通過を確認してマージする
+5. マージで Issue がクローズされ、Projects 上で Done に移動 → 翌朝のチャートに反映される
 
 **初期設定（初回のみ）** — このリポジトリでは手順 1・2 は済んでいます（[Project 11](https://github.com/users/aztechaz357/projects/11)）
 
