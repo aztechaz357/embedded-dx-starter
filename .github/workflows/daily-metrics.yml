@@ -4,7 +4,9 @@
 # 必要な設定（project-auto-add.yml と共通）:
 #   Secrets  : ADD_TO_PROJECT_PAT（Projects を読めるトークン）
 #   Variables: PROJECT_URL
-# 未設定の間は metrics/history.csv だけからチャートを描き直す（オフラインモード）
+# main は保護されているため、例外として許可した専用の鍵（deploy key「daily-metrics」）で push する
+#   Environment daily-metrics の Secret: METRICS_DEPLOY_KEY（main で動くときだけ読める。just github-env で登録）
+# トークンと URL が未設定の間は metrics/history.csv だけからチャートを描き直す（オフラインモード）
 name: Daily project metrics
 
 on:
@@ -13,8 +15,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # history.csv / チャート画像の自動コミット
-  actions: write    # 更新後に Pages ワークフローを起動
+  contents: read   # push は GITHUB_TOKEN ではなく専用の鍵で行う
 
 concurrency:
   group: daily-metrics
@@ -27,9 +28,14 @@ defaults:
 jobs:
   metrics:
     runs-on: ubuntu-24.04
+    environment:
+      name: daily-metrics
+      deployment: false
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ssh-key: ${{ secrets.METRICS_DEPLOY_KEY }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v6
@@ -41,23 +47,14 @@ jobs:
         run: uv run scripts/generate_charts.py
 
       - name: Commit and push if changed
-        id: commit
         run: |
           git add metrics/ docs/metrics/ README.md ../README.md
           if git diff --cached --quiet; then
             echo "No changes."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "chore(metrics): daily snapshot $(TZ=Asia/Tokyo date +%F)"
+          # 専用の鍵による push は、Pages と CI のワークフローも起動する
           git push
-          echo "changed=true" >> "$GITHUB_OUTPUT"
-
-      # GITHUB_TOKEN による push は他のワークフローを起動しないため、Pages を明示的に再デプロイする
-      - name: Redeploy GitHub Pages
-        if: steps.commit.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run pages.yml --ref "${{ github.ref_name }}"

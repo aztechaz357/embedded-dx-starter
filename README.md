@@ -154,6 +154,57 @@ gh variable set PROJECT_URL -R aztechaz357/embedded-dx-starter --body "https://g
 ログの `updated history.csv: …` と `updated items.json …` の行が、Project から読めた印です。
 `running in offline mode` と出る場合は、Secret か Variable の名前が違っています。
 
+### 自動コミット用の鍵の管理
+
+`main` は直接 push できないように保護しています。毎朝の自動コミットだけは、専用の鍵（deploy key `daily-metrics`）で push します。
+鍵は `.env` の `METRICS_DEPLOY_KEY` に保存します。GitHub からは読み戻せないので、`.env` を安全な場所に控えておいてください。
+
+**鍵の作成から、毎朝の自動コミットまで**
+
+```mermaid
+flowchart TB
+    NEW["just github-env-new-key<br/>鍵を作る"] --> ENV[("手元の .env<br/>METRICS_DEPLOY_KEY<br/>（Git の対象外）")]
+    ENV -.->|控える| BACKUP[("安全な場所の控え")]
+    ENV --> REG["just github-env<br/>GitHub に登録する"]
+    subgraph GH["GitHub"]
+        SECRET["秘密鍵<br/>Environment daily-metrics の Secret<br/>（main で動くときだけ読める）"]
+        PUBLIC["公開鍵<br/>deploy key daily-metrics<br/>（書き込みを許可）"]
+        DAILY["daily-metrics.yml<br/>毎朝の自動コミット"]
+        MAIN["main<br/>（ruleset protect-main で保護）"]
+        SECRET -->|秘密鍵で push| DAILY
+        DAILY --> MAIN
+        PUBLIC -->|保護の例外として許可| MAIN
+    end
+    REG --> SECRET
+    REG --> PUBLIC
+```
+
+**困ったときの復帰の手順**
+
+```mermaid
+flowchart TB
+    START(["自動コミットが push できない<br/>または鍵が漏れた"]) --> LEAK{"鍵が漏れた？"}
+    LEAK -->|はい| DEL["GitHub の deploy key<br/>daily-metrics を消す"]
+    LEAK -->|いいえ| HAVE{".env か控えに<br/>鍵がある？"}
+    HAVE -->|はい| REG["just github-env<br/>GitHub に登録する"]
+    HAVE -->|いいえ| DEL
+    DEL --> LINE["古い METRICS_DEPLOY_KEY の行が<br/>.env にあれば消す"]
+    LINE --> NEW["just github-env-new-key<br/>新しい鍵を作る"]
+    NEW --> REG
+    REG --> RUN["gh workflow run daily-metrics.yml<br/>自動コミットを動かして確かめる"]
+```
+
+- **GitHub の設定が消えたとき**: `.env` がある状態で `just github-env` を実行すると、同じ鍵を登録し直します
+- **`.env` をなくしたとき・鍵が漏れたとき**: [Deploy keys](https://github.com/aztechaz357/embedded-dx-starter/settings/keys) で `daily-metrics` を消し、`.env` に `METRICS_DEPLOY_KEY` の行があれば消してから、新しい鍵を作って登録します
+
+  ```powershell
+  just github-env-new-key
+  ```
+
+  ```powershell
+  just github-env
+  ```
+
 ### トークンの期限が切れたとき・漏れたとき
 
 - 期限の 1 週間ほど前に GitHub からメールが届きます。[Tokens (classic)](https://github.com/settings/tokens) でトークンを開き **Regenerate token** を押し、`.env` を書き換えて `just github-env` を実行します（手順 2 で Secret を上書きするのと同じです）
