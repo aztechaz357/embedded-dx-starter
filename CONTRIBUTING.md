@@ -19,6 +19,9 @@
 
 例外は、[daily-metrics.yml](.github/workflows/daily-metrics.yml) が毎朝行う進捗の自動コミットだけです。
 
+このルールは、GitHub の設定（ruleset `protect-main`）でも守られます。`main` への直接 push・強制 push・削除と、CI が通っていない PR のマージはできません。自動コミットは、例外として許可した専用の鍵（deploy key `daily-metrics`）で push します。
+CI のジョブの名前を変えるときは、ruleset の必須チェックの名前も合わせて変えてください。
+
 ## ブランチの名前
 
 `<種類>/<内容を表す短い英語>` にします。単語は `-` でつなぎます。種類はコミットメッセージの先頭と同じです。

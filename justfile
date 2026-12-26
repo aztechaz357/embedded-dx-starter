@@ -4,7 +4,8 @@
 #   just trace-xlsx   上記に加えて Excel（build/spec/usdm.xlsx）も出力する
 #   just glossary     文書の英字の略語が、用語集（GLOSSARY.md）で定義されているかを検査する（CI と同じ）
 #   just animations   動作の説明アニメーション（tools/animations）を書き出す
-#   just github-env   .env のトークンと Project URL を GitHub の Secret / Variable に登録する
+#   just github-env   .env のトークン・Project URL・自動コミット用の鍵を GitHub に登録する
+#   just github-env-new-key  自動コミット用の鍵を作り、.env に保存する
 
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
@@ -31,10 +32,14 @@ glossary:
 animations *args:
     uv run --project tools/animations render-animations {{args}}
 
-# .env の ADD_TO_PROJECT_PAT / PROJECT_URL を GitHub の Secret / Variable に登録する
+# .env の ADD_TO_PROJECT_PAT / PROJECT_URL / METRICS_DEPLOY_KEY を GitHub に登録する
 github-env:
     uv run --script scripts/github_env.py
 
 # .env に値が入っているかだけを確認する（GitHub には送らない）
 github-env-check:
     uv run --script scripts/github_env.py --check
+
+# 自動コミット用の鍵を作り、.env の METRICS_DEPLOY_KEY に保存する（GitHub には送らない）
+github-env-new-key:
+    uv run --script scripts/github_env.py --new-key
