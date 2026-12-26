@@ -171,8 +171,8 @@ flowchart TB
         PUBLIC["公開鍵<br/>deploy key daily-metrics<br/>（書き込みを許可）"]
         DAILY["daily-metrics.yml<br/>毎朝の自動コミット"]
         MAIN["main<br/>（ruleset protect-main で保護）"]
-        SECRET -->|秘密鍵で push| DAILY
-        DAILY --> MAIN
+        SECRET -->|秘密鍵を読む| DAILY
+        DAILY -->|秘密鍵で push| MAIN
         PUBLIC -->|保護の例外として許可| MAIN
     end
     REG --> SECRET
