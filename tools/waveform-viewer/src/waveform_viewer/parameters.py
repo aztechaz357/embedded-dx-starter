@@ -21,6 +21,7 @@ from waveform_viewer.commands import CommandError
 
 #: 設定値の表示名（一覧にない名前は、そのまま出す）
 LABELS = {
+    "control_mode": "制御方式",
     "v_per_hz": "V/f 比",
     "accel_rate_hz_s": "加減速レート",
     "max_voltage_v": "電圧の上限",
@@ -45,6 +46,9 @@ LABELS = {
     "motor_inertia_kgm2": "モータ: 慣性モーメント",
     "motor_friction_nms": "モータ: 粘性摩擦",
 }
+#: 制御方式の設定値の名前と、値の意味（SPEC-PARAM-013）
+CONTROL_MODE = "control_mode"
+CONTROL_MODES = {0.0: "V/f 制御", 1.0: "ベクトル制御"}
 #: 残しておく変更の数（超えたら古い順に捨てる）
 MAX_CHANGES = 200
 
@@ -115,8 +119,12 @@ class Change:
     @property
     def text(self) -> str:
         """縦線に添える文字."""
-        before = "" if self.before is None else f"{self.before:g}"
-        return f"{LABELS.get(self.name, self.name)} {before}→{self.after:g}"
+
+        def show(value: float) -> str:
+            return CONTROL_MODES.get(value, "") if self.name == CONTROL_MODE else f"{value:g}"
+
+        before = "" if self.before is None else show(self.before)
+        return f"{LABELS.get(self.name, self.name)} {before}→{show(self.after)}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +144,7 @@ class ParameterStore:
         self._lock = threading.Lock()
         self._pending: list[Parameter] = []
         self._params: tuple[Parameter, ...] = ()
-        self._defaults: dict[str, float] = {}
+        self._defaults: dict[tuple[float | None, str], float] = {}  # 制御方式と名前ごと
         self._changes: list[Change] = []
         self._results: dict[str, Result] = {}
 
@@ -156,10 +164,21 @@ class ParameterStore:
         """名前の合う設定値を返す（なければ None）."""
         return next((p for p in self.parameters if p.name == name), None)
 
-    def default(self, name: str) -> float | None:
-        """最初に受け取った値（標準に戻すときに使う）を返す."""
+    # @trace SPEC-TOOL-042
+    @property
+    def control_mode(self) -> float | None:
+        """今の制御方式（:data:`CONTROL_MODES` の値。接続先で切り替えられなければ None）."""
         with self._lock:
-            return self._defaults.get(name)
+            return self._mode()
+
+    def _mode(self) -> float | None:
+        """今の制御方式（ロックの中で呼ぶ）."""
+        return next((p.value for p in self._params if p.name == CONTROL_MODE), None)
+
+    def default(self, name: str) -> float | None:
+        """今の制御方式で、最初に受け取った値（標準に戻すときに使う）を返す."""
+        with self._lock:
+            return self._defaults.get((self._mode(), name))
 
     def result(self, name: str) -> Result | None:
         """最後の変更の結果を返す（まだ変えていなければ None）."""
@@ -208,10 +227,12 @@ class ParameterStore:
                 self._params = tuple(self._pending)
                 self._pending = []
                 for p in self._params:
-                    self._defaults.setdefault(p.name, p.value)
+                    self._defaults.setdefault((self._mode(), p.name), p.value)
             case ["ok", "set", name, value, time_s]:
                 before = next((p.value for p in self._params if p.name == name), None)
                 change = Change(name, float(time_s), before, float(value))
+                if name == CONTROL_MODE and before != change.after:
+                    self._results = {}  # 前の制御方式の設定値の結果
                 self._changes = [*self._changes, change][-MAX_CHANGES:]
                 self._results[name] = Result(True, f"{change.after:g} に変えました")
                 self._params = tuple(

@@ -1,4 +1,4 @@
-"""表示の判断（GUI に依存しない部分）: 表示範囲・状態の帯・一時停止・トリガ（SPEC-TOOL-001〜005）.
+"""表示の判断（GUI に依存しない部分）: 表示範囲・状態の帯・一時停止・トリガ（SPEC-TOOL-001〜005、036〜037）.
 
 GUI（:mod:`waveform_viewer.gui`）は再描画のたびに :meth:`DisplayController.update` を呼び、
 返された :class:`Frame` をそのまま描くだけにする。こうしておくと、表示の振る舞いを画面なしでテストできる。
@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 import numpy as np
 
 from waveform_viewer.buffer import SampleBuffer
+from waveform_viewer.measure import break_gaps, gap_indexes
 from waveform_viewer.samples import Sample
+from waveform_viewer.trigger import TriggerCondition, TriggerDetector
 
 #: 受信するサンプルの周期 [s]（tool_sample_period_s、制御周期と同じ）
 SAMPLE_PERIOD_S = 0.01
@@ -27,6 +29,13 @@ MAX_WINDOW_S = 60.0
 #: トリガの前後に表示する時間 [s]（tool_pre_trigger_s / tool_post_trigger_s）
 PRE_TRIGGER_S = 1.0
 POST_TRIGGER_S = 1.0
+#: トリガの前後に表示する時間を変えられる範囲 [s]
+MIN_TRIGGER_SPAN_S = 0.1
+MAX_TRIGGER_SPAN_S = 30.0
+#: 時間軸の目盛りの数（表示幅をこの数で割ったものが、1 目盛りの時間）
+DIVISIONS = 10
+#: 1 目盛りの時間の選択肢 [s]（オシロスコープと同じ 1-2-5 の並び。最後は表示幅の上限）
+TIME_PER_DIV_S = (0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 6.0)
 
 
 class Mode(Enum):
@@ -92,15 +101,20 @@ def to_series(samples: Sequence[Sample]) -> Series:
 
 
 # @trace SPEC-TOOL-001
-def state_segments(samples: Sequence[Sample], period_s: float = SAMPLE_PERIOD_S) -> list[Segment]:
+def state_segments(
+    samples: Sequence[Sample],
+    period_s: float = SAMPLE_PERIOD_S,
+    gaps: Sequence[int] | np.ndarray = (),
+) -> list[Segment]:
     """同じ状態が続く区間に分ける（背景の帯にする）.
 
     各区間は、その状態の最初のサンプルの時刻から、次の状態の最初のサンプルの時刻まで。
-    最後の区間は、最後のサンプルの時刻 + 1 周期まで。
+    最後の区間と、観測を止める直前の区間は、最後のサンプルの時刻 + 1 周期まで。
 
     Args:
         samples: 古い順のサンプル
         period_s: サンプルの周期 [s]
+        gaps: 観測を止めていた途切れの後の、最初のサンプルの番号
 
     Returns:
         区間のリスト（時刻の順）
@@ -109,42 +123,33 @@ def state_segments(samples: Sequence[Sample], period_s: float = SAMPLE_PERIOD_S)
     segments: list[Segment] = []
     if not samples:
         return segments
+    cuts = {int(i) for i in gaps}
     start = samples[0]
-    for s in samples[1:]:
-        if s.state != start.state:
+    for i, s in enumerate(samples[1:], start=1):
+        if i in cuts:
+            segments.append(Segment(start.time_s, samples[i - 1].time_s + period_s, start.state))
+            start = s
+        elif s.state != start.state:
             segments.append(Segment(start.time_s, s.time_s, start.state))
             start = s
     segments.append(Segment(start.time_s, samples[-1].time_s + period_s, start.state))
     return segments
 
 
-# @trace SPEC-TOOL-005
-class TriggerDetector:
-    """状態が FAULT に変わった瞬間を見つける（トリガ）."""
-
-    def __init__(self) -> None:
-        """前のサンプルの状態を持たずに始める."""
-        self._prev_state: str | None = None
-
-    def feed(self, samples: Sequence[Sample]) -> float | None:
-        """新しく届いたサンプルを順に調べる.
-
-        Args:
-            samples: 前回の呼び出しの後に届いたサンプル（古い順）
-
-        Returns:
-            FAULT 以外から FAULT に変わった最初のサンプルの時刻。なければ None
-
-        """
-        hit = None
-        for s in samples:
-            if hit is None and s.state == "FAULT" and self._prev_state not in (None, "FAULT"):
-                hit = s.time_s
-            self._prev_state = s.state
-        return hit
+# @trace SPEC-TOOL-036
+def _drawn(samples: Sequence[Sample], period_s: float) -> tuple[Series, list[Segment]]:
+    """描画用の配列と状態の帯を作る. 観測を止めていた間は、線も帯も切る."""
+    s = to_series(samples)
+    gaps = gap_indexes(s.time_s, period_s)
+    segments = state_segments(samples, period_s, gaps)
+    if len(gaps):
+        rows = np.column_stack((s.freq_hz, s.voltage_v, s.current_a))
+        t, rows = break_gaps(s.time_s, rows, period_s)
+        s = Series(t, rows[:, 0], rows[:, 1], rows[:, 2])
+    return s, segments
 
 
-# @trace SPEC-TOOL-003 SPEC-TOOL-004 SPEC-TOOL-005
+# @trace SPEC-TOOL-003 SPEC-TOOL-004 SPEC-TOOL-005 SPEC-TOOL-037
 class DisplayController:
     """バッファから表示する内容を決める（モード・時間幅・トリガ）."""
 
@@ -171,6 +176,7 @@ class DisplayController:
         self.post_trigger_s = post_trigger_s
         self.period_s = period_s
         self.trigger_enabled = True  #: トリガの有効・無効（画面で切り替える）
+        self.trigger_repeat = False  #: 止めた後も次のトリガを待ち、表示を新しくするか（繰り返し）
         self._window_s = DEFAULT_WINDOW_S
         self.window_s = window_s
         self._mode = Mode.LIVE
@@ -200,6 +206,18 @@ class DisplayController:
         """トリガがかかり、後ろの時間分のサンプルを待っているか."""
         return self._pending_trigger is not None
 
+    @property
+    def trigger_condition(self) -> TriggerCondition:
+        """トリガの条件."""
+        return self._detector.condition
+
+    @trigger_condition.setter
+    def trigger_condition(self, value: TriggerCondition) -> None:
+        """トリガの条件を変える（前の条件で待っていたトリガは取り消す）."""
+        if value != self._detector.condition:
+            self._detector.condition = value
+            self._pending_trigger = None
+
     def pause(self) -> None:
         """表示を止める（受信は続ける）. 止めた時点の時間幅の波形を保持し、拡大・移動できるようにする."""
         if self._mode is Mode.LIVE:
@@ -213,6 +231,24 @@ class DisplayController:
         self._frozen = None
         self._pending_trigger = None
 
+    # @trace SPEC-TOOL-036 SPEC-TOOL-038
+    def hold(self) -> None:
+        """今の時間幅のまま止め、ためてあるデータ全体を持つ. 縮小や移動で、前の波形までさかのぼれる.
+
+        流れる表示のときだけ働く（止めてある波形は変えない）。
+        """
+        if self._mode is Mode.LIVE:
+            x_range = self._live_frame(Mode.PAUSED).x_range
+            self.show_all()
+            assert self._frozen is not None
+            self._frozen = replace(self._frozen, x_range=x_range)
+
+    def restart(self) -> None:
+        """観測を始め直したときに、流れる表示に戻す. 止めていた間をまたいだトリガはかけない."""
+        self._detector = TriggerDetector(self._detector.condition)
+        self._seen_total = self.buffer.total
+        self.resume()
+
     # @trace SPEC-TOOL-011
     def show_all(self) -> None:
         """バッファにあるサンプル全体を止めて表示する（読み込んだ記録の見直しや、全体の保存に使う）.
@@ -223,8 +259,7 @@ class DisplayController:
         lo = samples[0].time_s if samples else 0.0
         hi = samples[-1].time_s + self.period_s if samples else self.period_s
         self._frozen = Frame(
-            to_series(samples),
-            state_segments(samples, self.period_s),
+            *_drawn(samples, self.period_s),
             (lo, hi),
             Mode.PAUSED,
             None,
@@ -239,14 +274,14 @@ class DisplayController:
         """バッファを入れ替えた（記録の読み込みなど）ときに、最初の状態（流れる表示・トリガ待ち）に戻す."""
         self._mode = Mode.LIVE
         self._seen_total = 0
-        self._detector = TriggerDetector()
+        self._detector = TriggerDetector(self._detector.condition)
         self._pending_trigger = None
         self._frozen = None
         self._range_sent = False
 
     def finish(self) -> None:
         """取得元が終わったことを伝える. トリガの後ろの時間が足りなくても、届いた分で止める."""
-        if self._pending_trigger is not None and self._mode is Mode.LIVE:
+        if self._pending_trigger is not None and self._armed:
             self._freeze_trigger(self._pending_trigger)
 
     def update(self) -> Frame:
@@ -257,7 +292,7 @@ class DisplayController:
 
         """
         self._scan_new_samples()
-        if self._mode is Mode.LIVE and self._pending_trigger is not None:
+        if self._armed and self._pending_trigger is not None:
             latest = self.buffer.snapshot(1)
             if latest and latest[0].time_s >= self._pending_trigger + self.post_trigger_s:
                 self._freeze_trigger(self._pending_trigger)
@@ -265,18 +300,16 @@ class DisplayController:
             return self._live_frame(Mode.LIVE)
         assert self._frozen is not None
         if self._range_sent:
-            return Frame(
-                self._frozen.series,
-                self._frozen.segments,
-                None,
-                self._frozen.mode,
-                self._frozen.trigger_s,
-                self._frozen.samples,
-            )
+            return replace(self._frozen, x_range=None)
         self._range_sent = True
         return self._frozen
 
     # ---- 内部 ----
+
+    @property
+    def _armed(self) -> bool:
+        """トリガを受け付けるか（流れている間と、繰り返しでトリガで止めた後）."""
+        return self._mode is Mode.LIVE or (self._mode is Mode.TRIGGERED and self.trigger_repeat)
 
     def _scan_new_samples(self) -> None:
         """前回から増えたサンプルをトリガの検出器に渡す."""
@@ -289,7 +322,7 @@ class DisplayController:
         if (
             hit is not None
             and self.trigger_enabled
-            and self._mode is Mode.LIVE
+            and self._armed
             and self._pending_trigger is None
         ):
             self._pending_trigger = hit
@@ -305,8 +338,7 @@ class DisplayController:
         start = latest - self._window_s
         samples = [s for s in samples if s.time_s >= start - 1e-9]
         return Frame(
-            to_series(samples),
-            state_segments(samples, self.period_s),
+            *_drawn(samples, self.period_s),
             (start, latest),
             mode,
             None,
@@ -321,8 +353,7 @@ class DisplayController:
         count = self._window_count(max(span, 0.0)) + 1
         samples = [s for s in self.buffer.snapshot(count) if lo - 1e-9 <= s.time_s <= hi + 1e-9]
         self._frozen = Frame(
-            to_series(samples),
-            state_segments(samples, self.period_s),
+            *_drawn(samples, self.period_s),
             (lo, hi),
             Mode.TRIGGERED,
             t_trig,

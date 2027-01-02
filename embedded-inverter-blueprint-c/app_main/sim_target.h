@@ -13,7 +13,7 @@
 
 /** @brief 制御方式ごとの、指令を反映する先 */
 typedef struct {
-    SimControl control;   /**< 制御方式 */
+    SimControl control;   /**< 制御方式（STOP のとき、sim_debug_execute で変わる） */
     AppContext *app;      /**< V/f 制御のソフト（SIM_CONTROL_VF のとき） */
     SimInverter *motor;   /**< RL 一次遅れの模擬モータ（SIM_CONTROL_VF のとき） */
     VecAppContext *vapp;  /**< ベクトル制御のソフト（SIM_CONTROL_VECTOR のとき） */

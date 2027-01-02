@@ -188,3 +188,41 @@ def test_fault_accepts_only_zero_and_one():
     for text in ("0.5", "2"):
         with pytest.raises(commands.CommandError):
             param.parse(text)
+
+
+# UT-PRM-07 制御方式を切り替えると、標準の値と変更の記録を制御方式ごとに扱う
+#
+# - **目的**: 同じ名前の設定値（モータの抵抗など）を、別の制御方式の値に戻さないことを確認する。
+# - **技法**: 状態遷移（V/f 制御 → ベクトル制御 → V/f 制御）
+# - **手順**:
+#   1. 制御方式のない一覧を読む
+#   2. V/f 制御の一覧（モータの抵抗 20）を読み、抵抗を 10 に変える
+#   3. ベクトル制御に切り替え、その一覧（抵抗 0.5）を読む
+#   4. V/f 制御に戻し、一覧（抵抗 10）を読む
+# - **期待値**:
+#   - 手順 1: 制御方式は None
+#   - 手順 3: 標準の値は 0.5 で、前の変更の結果は残らない。変更の文は「制御方式 V/f 制御→ベクトル制御」
+#   - 手順 4: 標準の値は 20
+# - **Verifies**: SPEC-TOOL-042
+def test_defaults_are_kept_for_each_control_mode():
+    store = ParameterStore()
+
+    def read(mode: int, ohm: float) -> None:
+        store.feed(f"# param control_mode {mode} 0 1 - stop")
+        store.feed(f"# param motor_r_ohm {ohm} 0.1 50 Ω any")
+        store.feed("# end params")
+
+    store.feed("# param motor_r_ohm 20 0.1 50 Ω any")
+    store.feed("# end params")
+    assert store.control_mode is None
+    read(0, 20)
+    store.feed("# ok set motor_r_ohm 10 1.00")
+    assert store.result("motor_r_ohm").ok
+    store.feed("# ok set control_mode 1 2.00")
+    read(1, 0.5)
+    assert store.control_mode == 1 and store.default("motor_r_ohm") == 0.5
+    assert store.result("motor_r_ohm") is None
+    assert store.changes[-1].text == "制御方式 V/f 制御→ベクトル制御"
+    store.feed("# ok set control_mode 0 3.00")
+    read(0, 10)
+    assert store.control_mode == 0 and store.default("motor_r_ohm") == 20

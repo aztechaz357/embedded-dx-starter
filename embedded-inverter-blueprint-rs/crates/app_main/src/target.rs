@@ -52,12 +52,14 @@ pub type VfTarget = InverterApp<InverterIo<SimInverter>>;
 /// ベクトル制御のソフトと、仮想 PMSM
 pub type VecTarget = VectorApp<VecInverterIo<SimVecInverter>>;
 
-/// 選んだ制御方式のソフトとモータ
-pub enum Target {
+/// 制御方式ごとのソフトとモータ（使うのは、選んだ制御方式の組だけ。もう一方は、止めたときの値のまま待つ）
+pub struct Target {
+    /// 選んだ制御方式
+    control: Control,
     /// V/f 制御と RL 一次遅れの模擬モータ
-    Vf(VfTarget),
+    vf: VfTarget,
     /// ベクトル制御と仮想 PMSM
-    Vector(VecTarget),
+    vector: VecTarget,
 }
 
 /// V/f 制御を組み立てる（DI: HAL の実装（模擬インバータ）→ Middleware 層の入出力 → App の順につなぐ）
@@ -75,11 +77,12 @@ pub const fn new_vector() -> VecTarget {
 }
 
 impl Target {
-    /// 制御方式に合わせて組み立てる
+    /// 両方の制御方式を組み立て、`control` を選ぶ
     pub const fn new(control: Control) -> Self {
-        match control {
-            Control::Vf => Self::Vf(new_vf()),
-            Control::Vector => Self::Vector(new_vector()),
+        Self {
+            control,
+            vf: new_vf(),
+            vector: new_vector(),
         }
     }
 
@@ -93,32 +96,85 @@ impl Target {
         watch: &mut Watch,
         out: &mut impl Write,
     ) -> io::Result<()> {
-        match (self, input) {
-            (Self::Vf(app), Input::Command(cmd)) => {
-                if let (false, Command::Load(ohm)) = (command::apply(*cmd, app), cmd) {
+        match (self.control, input) {
+            (_, Input::Debug(text)) => self.apply_debug(text, time_s, watch, out)?,
+            (Control::Vf, Input::Command(cmd)) => {
+                if let (false, Command::Load(ohm)) = (command::apply(*cmd, &mut self.vf), cmd) {
                     eprintln!("sim_inv: 指令を無視しました（load の抵抗が大きすぎて、模擬モータの計算が発散します: {ohm}）");
                 }
             }
-            (Self::Vector(app), Input::Command(cmd)) => command::apply_vec(*cmd, app),
-            (Self::Vf(app), Input::Debug(text)) => {
+            (Control::Vector, Input::Command(cmd)) => command::apply_vec(*cmd, &mut self.vector),
+        }
+        Ok(())
+    }
+
+    /// 設定値と変数の指令 1 つを実行する。制御方式はここで、ほかは選んだ制御方式の組で扱う
+    fn apply_debug(
+        &mut self,
+        text: &str,
+        time_s: f64,
+        watch: &mut Watch,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        match words[..] {
+            ["params"] => debug::list_control(self.control, out)?,
+            ["set", debug::CONTROL_MODE, value] => {
+                return self.set_control(value, time_s, watch, out)
+            }
+            _ => {}
+        }
+        match self.control {
+            Control::Vf => {
                 if !watch::execute::<VfTarget>(text, watch, out)? {
-                    debug::execute(text, app, time_s, out)?;
+                    debug::execute(text, &mut self.vf, time_s, out)?;
                 }
             }
-            (Self::Vector(app), Input::Debug(text)) => {
+            Control::Vector => {
                 if !watch::execute::<VecTarget>(text, watch, out)? {
-                    debug::execute(text, app, time_s, out)?;
+                    debug::execute(text, &mut self.vector, time_s, out)?;
                 }
             }
         }
         Ok(())
     }
 
+    /// 制御方式を切り替え、返事を書く。変わったら、信号の選択を始めに戻し、新しい CSV のヘッダを書く
+    ///
+    /// 切り替えた先のソフトとモータは、前に止めたときの設定値と状態から続ける。
+    ///
+    /// Trace: SPEC-PARAM-013
+    fn set_control(
+        &mut self,
+        value: &str,
+        time_s: f64,
+        watch: &mut Watch,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
+        let name = debug::CONTROL_MODE;
+        let state = match self.control {
+            Control::Vf => self.vf.state(),
+            Control::Vector => self.vector.state(),
+        };
+        let control = match debug::parse_control(value, state.as_str()) {
+            Ok(control) => control,
+            Err(why) => return writeln!(out, "# error set {name} {why}"),
+        };
+        let number = u8::from(control == Control::Vector);
+        writeln!(out, "# ok set {name} {number} {time_s:.2}")?;
+        if control != self.control {
+            self.control = control;
+            *watch = Watch::default();
+            writeln!(out, "{}", self.header())?;
+        }
+        Ok(())
+    }
+
     /// CSV のヘッダ
     pub const fn header(&self) -> &'static str {
-        match self {
-            Self::Vf(_) => "time_s,state,freq_hz,voltage_v,current_a",
-            Self::Vector(_) => "time_s,state,freq_hz,voltage_v,current_a,speed_hz,id_a,iq_a",
+        match self.control {
+            Control::Vf => "time_s,state,freq_hz,voltage_v,current_a",
+            Control::Vector => "time_s,state,freq_hz,voltage_v,current_a,speed_hz,id_a,iq_a",
         }
     }
 
@@ -130,8 +186,9 @@ impl Target {
     ///
     /// Trace: SPEC-SIM-003, SPEC-VEC-010, SPEC-VEC-017, SPEC-VEC-018, SPEC-PARAM-007, SPEC-PARAM-011
     pub fn run_row(&mut self, t: f64, watch: &Watch, out: &mut impl Write) -> io::Result<()> {
-        match self {
-            Self::Vf(app) => {
+        match self.control {
+            Control::Vf => {
+                let app = &mut self.vf;
                 app.tick(SIM_DT_S);
                 writeln!(
                     out,
@@ -145,7 +202,8 @@ impl Target {
                 watch.print(app, t, out)?;
                 app.io_mut().hal_mut().step(SIM_DT_S);
             }
-            Self::Vector(app) => {
+            Control::Vector => {
+                let app = &mut self.vector;
                 for j in 0..SIM_VEC_SUBSTEPS {
                     app.tick(SIM_VEC_DT_S);
                     if j == 0 {
@@ -172,5 +230,94 @@ impl Target {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod integration_tests {
+    //! 制御方式の切り替えのコンポーネント統合テスト
+    //! （IT-SDBG-06、C 言語版 `tests/integration/test_sim_debug.cpp` と同じケース）
+
+    use super::*;
+
+    /// 指令を 1 つ反映し、返事を受け取る（時刻は 1.23 s とする）
+    fn run(target: &mut Target, line: &str) -> String {
+        let input = command::parse_line(line).expect("valid").expect("command");
+        let mut out = Vec::new();
+        target
+            .apply(&input, 1.23, &mut Watch::default(), &mut out)
+            .expect("write");
+        String::from_utf8(out).expect("utf-8")
+    }
+
+    /// 出力を捨てて、`rows` 行分（1 行 10 ms）進める
+    fn advance(target: &mut Target, rows: u32) {
+        for _ in 0..rows {
+            target
+                .run_row(0.0, &Watch::default(), &mut io::sink())
+                .expect("write");
+        }
+    }
+
+    /// IT-SDBG-06 制御方式は STOP のときだけ切り替わり、それぞれの設定値は残る
+    ///
+    /// - **目的**: 運転中や FAULT 中に制御方式が変わらないことと、切り替えても変えた設定値が消えないことを確認する。
+    /// - **技法**: 状態遷移（STOP・RUN・FAULT）、同値分割（0・1・範囲の外・整数でない値・NaN）
+    /// - **手順**:
+    ///   1. `v_per_hz` を 5 にし、`control_mode` に 2・0.5・nan を指定する
+    ///   2. `control_mode` を 1 にし、`current_kp` を 8 にする
+    ///   3. ベクトル制御で運転を始め、`control_mode` に 0 を指定する
+    ///   4. 止めてから `control_mode` を 0 にし、もう一度 1 にする
+    ///   5. V/f 制御を FAULT にし、`control_mode` に 1 を指定する
+    /// - **期待値**:
+    ///   - 手順 1・3・5: 理由を返して断り、制御方式は変わらない
+    ///   - 手順 2・4: 新しい CSV のヘッダが出て切り替わり、`v_per_hz` は 5、`current_kp` は 8 のまま
+    /// - **Verifies**: SPEC-PARAM-013
+    #[test]
+    fn switches_control_only_when_stopped() {
+        const TO_VECTOR: &str = "# ok set control_mode 1 1.23\n\
+            time_s,state,freq_hz,voltage_v,current_a,speed_hz,id_a,iq_a\n";
+        const TO_VF: &str =
+            "# ok set control_mode 0 1.23\ntime_s,state,freq_hz,voltage_v,current_a\n";
+        let mut t = Target::new(Control::Vf);
+        run(&mut t, "set v_per_hz 5");
+        for (value, why) in [
+            ("2", "範囲は 0〜1 - です: 2"),
+            ("0.5", "整数で指定してください: 0.5"),
+            ("nan", "範囲は 0〜1 - です: nan"),
+        ] {
+            let reply = run(&mut t, &format!("set control_mode {value}"));
+            assert_eq!(reply, format!("# error set control_mode {why}\n"));
+        }
+        assert!(run(&mut t, "params").starts_with("# param control_mode 0 0 1 - stop\n"));
+
+        assert_eq!(run(&mut t, "set control_mode 1"), TO_VECTOR);
+        assert_eq!(
+            run(&mut t, "set control_mode 1"),
+            "# ok set control_mode 1 1.23\n"
+        );
+        run(&mut t, "set current_kp 8");
+        run(&mut t, "run 10");
+        advance(&mut t, 1);
+        assert_eq!(
+            run(&mut t, "set control_mode 0"),
+            "# error set control_mode STOP のときだけ変えられます（今は RUN）\n"
+        );
+
+        run(&mut t, "stop");
+        advance(&mut t, 50);
+        assert_eq!(run(&mut t, "set control_mode 0"), TO_VF);
+        assert!(run(&mut t, "params").contains("# param v_per_hz 5 "));
+        assert_eq!(run(&mut t, "set control_mode 1"), TO_VECTOR);
+        assert!(run(&mut t, "params").contains("# param current_kp 8 "));
+
+        run(&mut t, "set control_mode 0");
+        run(&mut t, "load 0.1");
+        run(&mut t, "run 50");
+        advance(&mut t, 200);
+        assert_eq!(
+            run(&mut t, "set control_mode 1"),
+            "# error set control_mode STOP のときだけ変えられます（今は FAULT）\n"
+        );
     }
 }

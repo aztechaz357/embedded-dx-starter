@@ -135,6 +135,7 @@ class VariableStore:
         self._rows = np.full((capacity, 1), np.nan)
         self._count = 0  # 今までに書いた行の数（輪の中の位置は、行の最大数で割った余り）
         self._error = ""
+        self._resets = 0
 
     @property
     def variables(self) -> tuple[Variable, ...]:
@@ -171,6 +172,22 @@ class VariableStore:
         """最後の選択が断られた理由（受け付けられたら空）."""
         with self._lock:
             return self._error
+
+    @property
+    def resets(self) -> int:
+        """:meth:`reset` した回数（画面が、選択を外すきっかけに使う）."""
+        with self._lock:
+            return self._resets
+
+    # @trace SPEC-TOOL-042
+    def reset(self) -> None:
+        """一覧・選択・波形を捨てる（接続先が制御方式を切り替えたとき）."""
+        with self._lock:
+            self._variables = ()
+            self._select(())
+            self._periods = ()
+            self._period_ms = DEFAULT_PERIOD_MS
+            self._resets += 1
 
     def feed(self, line: str) -> bool:
         """受信した 1 行を読む.
