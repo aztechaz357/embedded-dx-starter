@@ -31,8 +31,9 @@ flowchart TB
 ```mermaid
 flowchart TB
     subgraph L1["Application 層 01_app"]
-        APP["app_state<br/>STOP / RUN / FAULT"]
+        APP["app_state<br/>V/f 制御の制御周期"]
         AVEC["app_vec<br/>ベクトル制御の制御周期"]
+        CORE["inverter_core<br/>STOP / RUN / FAULT・保護"]
         TASK["control_task<br/>割り込みとの共有"]
     end
     subgraph L2["Middleware 層 02_middleware"]
@@ -51,6 +52,9 @@ flowchart TB
         REG["stm32_registers<br/>TIM1・ADC などのレジスタ"]
     end
     TASK --> APP
+    APP --> CORE
+    AVEC --> CORE
+    CORE --> VF
     APP --> VF
     APP --> IO
     AVEC --> VEC
@@ -106,4 +110,4 @@ Application 層は Middleware 層の `inverter_io` を呼び、`inverter_io` は
 | 1.5 s | 負荷抵抗 20 Ω → 5 Ω | 電流が上昇し 15 A を超えた状態が 3 周期続いた周期（1.54 s）で FAULT ＆ ゲート遮断 |
 | 〜2.5 s | — | FAULT 維持、電流は RL 時定数で減衰 |
 
-状態遷移図は @ref app_state.h 、制御周期のシーケンス図は @ref app_tick を参照してください。
+状態遷移図は @ref app_state.h 、制御方式に共通の状態遷移と保護は @ref inverter_core.h 、制御周期のシーケンス図は @ref app_tick を参照してください。

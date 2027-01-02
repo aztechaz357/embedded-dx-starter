@@ -29,7 +29,7 @@ GitHub 上でも Mermaid の図がそのまま表示されます。Pages では 
 
 ```text
 layers/
-├── 01_app/            [Application 層] 状態遷移（STOP/RUN/FAULT）・制御ループ統括
+├── 01_app/            [Application 層] 制御方式に共通の状態遷移（STOP/RUN/FAULT）と保護、制御方式ごとの制御周期の処理
 ├── 02_middleware/     [Middleware 層]  加減速ランプ・V/f・ベクトル制御・過電流判定（純粋ロジック）、inverter_io（HAL の呼び出し）
 ├── 03_hal/            [HAL 層]
 │   ├── include/       HalInverter（関数ポインタ + ctx）のインタフェース

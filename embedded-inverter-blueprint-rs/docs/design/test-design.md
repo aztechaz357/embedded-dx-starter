@@ -43,7 +43,7 @@ flowchart TB
 <!-- usdm:test-levels:rs:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 148 | UT-APP 25、UT-AVEC 11、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MON 3、UT-MW 23、UT-OPT 10、UT-PBT 6、UT-PMSM 8、UT-SCMD 9、UT-SDBG 1、UT-STM 14、UT-TASK 7、UT-VEC 18 |
+| コンポーネントテスト | `UT-` | 153 | UT-APP 25、UT-AVEC 11、UT-CORE 5、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MON 3、UT-MW 23、UT-OPT 10、UT-PBT 6、UT-PMSM 8、UT-SCMD 9、UT-SDBG 1、UT-STM 14、UT-TASK 7、UT-VEC 18 |
 | コンポーネント統合テスト | `IT-` | 36 | IT-CTRL 5、IT-HSIM 7、IT-SCMD 3、IT-SDBG 6、IT-STM 3、IT-SWCH 5、IT-TUNE 7 |
 | システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 46 | ST 11、ST-RT 9、TN 10、VB 16 |
 | システム統合テスト | `SIT-` | 18 | SIT-TOOL 18 |
@@ -514,6 +514,22 @@ C 言語版の `test_hardware_sim_pmsm` と同じケースで、仮想 PMSM の�
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:rs:UT-MON:end -->
 
+#### 5.1.15 Application 層 制御方式に共通の本体 `inv_app::inverter_core::tests`
+
+C 言語版の `test_inverter_core` と同じケースで、`InverterCore` だけを動かして確かめる（C 言語版の 5.1.15 節を参照）。
+
+<!-- usdm:test-cases:rs:UT-CORE:start -->
+| ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
+|---|---|---|---|---|
+| UT-CORE-01 | `step_tells_what_to_do_each_cycle`<br>運転の始まり・継続・停止で、制御方式が行うことを 1 周期ごとに返す | 1. 指令なしで 1 周期進める<br>2. 運転指令 1 Hz を与え、2 周期進める<br>3. 停止指令を与え、3 周期進める | ・手順 1: `Idle`<br>・手順 2: `Start(0.5)`、`Output(1.0)`<br>・手順 3: `Output(0.5)`、`Shutdown`（状態は `Stop`）、`Idle` | SPEC-CMD-002<br>SPEC-CMD-003<br>SPEC-CMD-004<br>SPEC-CMD-005<br>SPEC-CMD-006 |
+| UT-CORE-02 | `zero_target_with_command_keeps_running`<br>運転指令があれば、目標が 0 Hz でも停止しない | 1. 運転指令 0 Hz を与え、2 周期進める | ・`Start(0.0)`、`Output(0.0)`。状態は `Run` のまま | SPEC-CMD-006 |
+| UT-CORE-03 | `protect_trips_once_after_n_consecutive`<br>過電流が N 回続いた周期に 1 回だけ、遮断を求める | 前提: 運転指令 50 Hz で 2 周期運転（1.0 Hz）<br>1. 過電流で 2 回、正常で 1 回、過電流で 2 回判定する<br>2. もう 1 回、過電流で判定する<br>3. `Fault` のまま、過電流とハードウェア遮断で判定し、1 周期進める | ・手順 1: すべて `false`<br>・手順 2: `true`。状態は `Fault`、運転指令なし、周波数と目標は 0 Hz、過電流の連続の数は 0<br>・手順 3: `false`、`Idle` | SPEC-PROT-003<br>SPEC-PROT-005<br>SPEC-PROT-007<br>SPEC-PROT-011<br>SPEC-PROT-012 |
+| UT-CORE-04 | `hardware_trip_faults_immediately`<br>ハードウェア遮断は、`Stop` でも 1 回で `Fault` にする | 1. `Stop` で、過電流なし・ハードウェア遮断ありで判定する | ・`true`。状態は `Fault` | SPEC-PROT-009 |
+| UT-CORE-05 | `fault_ignores_start_until_reset`<br>`Fault` 中は運転指令を無視し、リセットで `Stop` に戻る | 1. 運転中（50 Hz、1 周期）に異常リセットする<br>2. ハードウェア遮断で `Fault` にし、運転指令を与える<br>3. 異常リセットし、1 周期進める | ・手順 1: `Run` のまま、運転指令も残る<br>・手順 2: `Fault` のまま、運転指令なし<br>・手順 3: `Stop`、`Idle` | SPEC-PROT-006<br>SPEC-PROT-008 |
+
+この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
+<!-- usdm:test-cases:rs:UT-CORE:end -->
+
 ### 5.2 コンポーネント統合テスト（IT）
 
 各クレートの `tests/integration_*.rs` に置く。下の層から順に本物をつなぎ（ボトムアップ）、つなぎ目で値と呼び出しが正しく伝わることを確かめる。ケースは C 言語版と同じ。
@@ -805,18 +821,18 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 <!-- usdm:spec-trace:rs:start -->
 | 要求 | 仕様 | 実装 | 検証 | 判定 |
 |---|---|---|---|---|
-| REQ-CMD-01-01 | SPEC-CMD-001 起動直後の状態は STOP とし、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V とする | `ControlVf::new`, `InverterApp::new`, `VectorApp::new` | ST-01, UT-APP-01, UT-AVEC-01, UT-MW-01 | ✅ |
-| REQ-CMD-01-01 | SPEC-CMD-002 STOP 中に運転指令（目標周波数）を受けたら、次の制御周期で RUN に遷移する | `ControlVf::set_target`, `InverterApp::start`, `InverterApp::tick`, `VectorApp::start`, `VectorApp::tick` | AT-01, ST-02, UT-APP-03, UT-APP-07, UT-AVEC-02 | ✅ |
-| REQ-CMD-01-01 | SPEC-CMD-003 STOP から RUN に遷移した制御周期のうちに、加減速ランプの計算と出力指令まで実行する | `InverterApp::handle_run`, `InverterApp::tick`, `VectorApp::handle_run`, `VectorApp::tick` | ST-02, UT-APP-03 | ✅ |
-| REQ-CMD-01-01 | SPEC-CMD-004 運転指令がない間は STOP を維持し、PWM 出力を指令しない | `InverterApp::tick`, `VectorApp::tick` | UT-APP-02, UT-APP-17 | ✅ |
-| REQ-CMD-01-02 | SPEC-CMD-005 停止指令を受けたら目標周波数を 0 Hz とし、RUN のまま減速する | `ControlVf::set_target`, `InverterApp::stop`, `VectorApp::stop` | AT-01, UT-APP-06, UT-AVEC-06 | ✅ |
-| REQ-CMD-01-02 | SPEC-CMD-006 停止指令後に出力周波数が 0 Hz 以下になった制御周期で STOP に遷移し、ゲートを遮断して出力電圧を 0 V とする | `InverterApp::handle_run`, `InverterApp::shutdown_output`, `VectorApp::handle_run`, `VectorApp::shutdown_output` | AT-01, ST-09, UT-APP-06, UT-APP-07, UT-AVEC-06 | ✅ |
-| REQ-CMD-02 | SPEC-CMD-007 状態・出力周波数 [Hz]・出力電圧指令 [V]・直近の計測電流 [A] を取得できる | `ControlVf::freq_hz`, `InverterApp::current_a`, `InverterApp::freq_hz`, `InverterApp::state`, `InverterApp::voltage_v`, `VectorApp::current_a`, `VectorApp::freq_hz`, `VectorApp::state`, `VectorApp::voltage_v` | AT-06, UT-APP-03, UT-APP-05 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-001 起動直後の状態は STOP とし、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V とする | `ControlVf::new`, `InverterApp::new`, `InverterCore::new`, `VectorApp::new` | ST-01, UT-APP-01, UT-AVEC-01, UT-MW-01 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-002 STOP 中に運転指令（目標周波数）を受けたら、次の制御周期で RUN に遷移する | `ControlVf::set_target`, `InverterApp::start`, `InverterApp::tick`, `InverterCore::start`, `InverterCore::step`, `VectorApp::start`, `VectorApp::tick` | AT-01, ST-02, UT-APP-03, UT-APP-07, UT-AVEC-02, UT-CORE-01 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-003 STOP から RUN に遷移した制御周期のうちに、加減速ランプの計算と出力指令まで実行する | `InverterApp::output`, `InverterApp::tick`, `InverterCore::step`, `VectorApp::output`, `VectorApp::tick` | ST-02, UT-APP-03, UT-CORE-01 | ✅ |
+| REQ-CMD-01-01 | SPEC-CMD-004 運転指令がない間は STOP を維持し、PWM 出力を指令しない | `InverterApp::tick`, `InverterCore::step`, `VectorApp::tick` | UT-APP-02, UT-APP-17, UT-CORE-01 | ✅ |
+| REQ-CMD-01-02 | SPEC-CMD-005 停止指令を受けたら目標周波数を 0 Hz とし、RUN のまま減速する | `ControlVf::set_target`, `InverterApp::stop`, `InverterCore::stop`, `VectorApp::stop` | AT-01, UT-APP-06, UT-AVEC-06, UT-CORE-01 | ✅ |
+| REQ-CMD-01-02 | SPEC-CMD-006 停止指令後に出力周波数が 0 Hz 以下になった制御周期で STOP に遷移し、ゲートを遮断して出力電圧を 0 V とする | `InverterApp::shutdown_output`, `InverterCore::step`, `VectorApp::shutdown_output` | AT-01, ST-09, UT-APP-06, UT-APP-07, UT-AVEC-06, UT-CORE-01, UT-CORE-02 | ✅ |
+| REQ-CMD-02 | SPEC-CMD-007 状態・出力周波数 [Hz]・出力電圧指令 [V]・直近の計測電流 [A] を取得できる | `ControlVf::freq_hz`, `InverterApp::current_a`, `InverterApp::freq_hz`, `InverterApp::state`, `InverterApp::voltage_v`, `InverterCore::state`, `VectorApp::current_a`, `VectorApp::freq_hz`, `VectorApp::state`, `VectorApp::voltage_v` | AT-06, UT-APP-03, UT-APP-05 | ✅ |
 | REQ-CMD-02 | SPEC-CMD-008 状態名は STOP・RUN・FAULT の文字列で表す | `InverterState::as_str` | AT-06, UT-APP-15 | ✅ |
 | REQ-VF-01 | SPEC-VF-001 出力電圧を v_per_hz × 出力周波数 とする | `calc_voltage` | AT-01, ST-02, UT-MW-09, UT-PBT-05 | ✅ |
 | REQ-VF-01 | SPEC-VF-002 出力電圧の上限を max_voltage_v とする（上限を超える周波数では max_voltage_v に固定する） | `calc_voltage` | ST-03, UT-APP-04, UT-MW-10, UT-PBT-04, UT-PBT-05 | ✅ |
 | REQ-VF-01 | SPEC-VF-003 出力電圧の下限を 0 V とする（負の周波数が与えられても負の電圧を指令しない） | `calc_voltage` | UT-MW-11, UT-PBT-04 | ✅ |
-| REQ-VF-01 | SPEC-VF-004 RUN 中は、算出した出力電圧と出力周波数を制御周期ごとに PWM へ指令する | `InverterApp::handle_run`, `InverterIo::output` | IT-CTRL-01, UT-APP-03, UT-APP-04, UT-IO-02 | ✅ |
+| REQ-VF-01 | SPEC-VF-004 RUN 中は、算出した出力電圧と出力周波数を制御周期ごとに PWM へ指令する | `InverterApp::output`, `InverterIo::output` | IT-CTRL-01, UT-APP-03, UT-APP-04, UT-IO-02 | ✅ |
 | REQ-VF-02 | SPEC-VF-005 出力周波数が目標より低いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ増やす | `ControlVf::ramp_step` | AT-01, ST-02, UT-APP-04, UT-MW-03, UT-MW-05, UT-PBT-02 | ✅ |
 | REQ-VF-02 | SPEC-VF-006 出力周波数が目標より高いときは、制御周期ごとに accel_rate_hz_s × 制御周期 だけ減らす | `ControlVf::ramp_step` | AT-01, UT-MW-06, UT-PBT-02 | ✅ |
 | REQ-VF-02 | SPEC-VF-007 加減速の結果が目標を行き過ぎる場合は、出力周波数を目標周波数に一致させる | `ControlVf::ramp_step` | ST-03, UT-MW-04, UT-MW-05, UT-MW-07, UT-PBT-01, UT-PBT-03 | ✅ |
@@ -831,10 +847,10 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 | REQ-VEC-02 | SPEC-VEC-008 電圧ベクトルを制限した周期は、d 軸・q 軸とも積分項を更新しない（積分の蓄積で応答が遅れるのを防ぐ） | `VectorController::current_pi` | UT-VEC-14 | ✅ |
 | REQ-VEC-03 | SPEC-VEC-011 回転子の角度の変化 ÷ 制御周期 から回転速度を求め、電気角の周波数 [Hz] で表す。 角度が 2π から 0 に戻るときも、変化を −π〜π の範囲で扱って正しく求める | `VectorController::update_speed` | UT-AVEC-03, UT-VEC-15 | ✅ |
 | REQ-VEC-03 | SPEC-VEC-013 q 軸電流の目標 = speed_kp × 速度の誤差 + 積分項 とし、積分項に speed_ki × 誤差 × 制御周期 を足す。 目標は ±iq_max_a に制限し、制限した周期は積分項を更新しない | `VectorController::speed_pi` | AT-04, IT-CTRL-03, ST-08, UT-VEC-16 | ✅ |
-| REQ-VEC-04 | SPEC-VEC-009 d 軸電流の目標は 0 A とする | `VectorApp::handle_run`, `VectorApp::tick` | IT-CTRL-03, ST-07, UT-AVEC-02 | ✅ |
-| REQ-VEC-04 | SPEC-VEC-010 RUN 中は、制御周期ごとに三相の電流と回転子の角度を計測し、算出した電圧を三相の電圧指令として PWM へ指令する | `Target::run_row`, `VecInverterIo::measure`, `VecInverterIo::output`, `VectorApp::handle_run`, `VectorApp::tick` | IT-CTRL-03, UT-AVEC-02, UT-AVEC-03, UT-AVEC-08, UT-IO-03, UT-IO-04 | ✅ |
-| REQ-VEC-04 | SPEC-VEC-012 速度の目標は、運転指令の周波数へ V/f 制御と同じランプで加減速させる（SPEC-VF-005〜008） | `SpeedRamp::step`, `VectorApp::handle_run`, `VectorApp::start` | AT-05, ST-07, UT-AVEC-02 | ✅ |
-| REQ-VEC-04 | SPEC-VEC-014 停止指令で速度の目標が 0 Hz に達したら、V/f 制御と同じく STOP に遷移してゲートを遮断する（SPEC-CMD-006） | `VectorApp::handle_run`, `VectorApp::stop` | AT-05, IT-CTRL-04, ST-09, UT-AVEC-06 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-009 d 軸電流の目標は 0 A とする | `VectorApp::output`, `VectorApp::tick` | IT-CTRL-03, ST-07, UT-AVEC-02 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-010 RUN 中は、制御周期ごとに三相の電流と回転子の角度を計測し、算出した電圧を三相の電圧指令として PWM へ指令する | `Target::run_row`, `VecInverterIo::measure`, `VecInverterIo::output`, `VectorApp::output`, `VectorApp::tick` | IT-CTRL-03, UT-AVEC-02, UT-AVEC-03, UT-AVEC-08, UT-IO-03, UT-IO-04 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-012 速度の目標は、運転指令の周波数へ V/f 制御と同じランプで加減速させる（SPEC-VF-005〜008） | `InverterCore::step`, `SpeedRamp::step`, `VectorApp::output`, `VectorApp::start` | AT-05, ST-07, UT-AVEC-02 | ✅ |
+| REQ-VEC-04 | SPEC-VEC-014 停止指令で速度の目標が 0 Hz に達したら、V/f 制御と同じく STOP に遷移してゲートを遮断する（SPEC-CMD-006） | `InverterCore::step`, `InverterCore::stop`, `VectorApp::stop` | AT-05, IT-CTRL-04, ST-09, UT-AVEC-06 | ✅ |
 | REQ-VEC-04 | SPEC-VEC-015 シミュレータの起動オプション --control vf\|vector で制御方式を選ぶ。既定は vf とし、vf の出力は今までと同じにする | `parse`, `run` | AT-05, ST-07, UT-OPT-10 | ✅ |
 | REQ-VEC-04 | SPEC-VEC-016 ベクトル制御では、三相の電流のうち絶対値が最大のものを過電流の判定（SPEC-PROT-002・SPEC-PROT-010）に使う | `VectorApp::tick` | UT-AVEC-04 | ✅ |
 | REQ-VEC-04 | SPEC-VEC-017 ベクトル制御では vec_control_period_s の周期で計算し、CSV は 0.01 s ごとに 1 行出す。 列は SPEC-SIM-003 の 5 列に speed_hz,id_a,iq_a を加え、voltage_v と current_a には電圧・電流ベクトルの大きさを出す | `Target::run_row`, `VectorApp::current_a`, `VectorApp::current_dq`, `VectorApp::freq_hz`, `VectorApp::speed_hz`, `VectorApp::voltage_v`, `run` | ST-07, UT-AVEC-03 | ✅ |
@@ -846,16 +862,16 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 | REQ-VEC-05 | SPEC-VEC-021 定常状態の電流とトルクが、モータの式から計算した値と一致することを確かめる | — | IT-CTRL-03, ST-08, UT-PMSM-05 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-001 出力電流を制御周期ごとに（状態によらず）計測する | `InverterApp::tick`, `VectorApp::tick` | IT-CTRL-01, UT-APP-05, UT-AVEC-04 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-002 計測電流の絶対値が oc_threshold_a を超えたら過電流と判定する（しきい値ちょうどは正常とする） | `is_overcurrent` | ST-04, ST-05, UT-APP-09, UT-APP-11, UT-MW-12, UT-MW-13, UT-MW-14, UT-PBT-06 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流でトリップする（SPEC-PROT-011）制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `InverterApp::shutdown_output`, `InverterApp::tick`, `InverterIo::shutdown`, `VecInverterIo::shutdown`, `VectorApp::shutdown_output`, `VectorApp::tick` | AT-02, IT-CTRL-02, ST-05, UT-APP-08, UT-APP-09, UT-APP-10, UT-AVEC-04, UT-IO-02, UT-IO-04 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流でトリップする制御周期には PWM 出力を指令しない | `InverterApp::tick`, `VectorApp::tick` | UT-APP-08 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `ControlVf::reset`, `InverterApp::tick`, `VectorApp::tick` | AT-02, ST-05, UT-APP-08, UT-MW-02 | ✅ |
-| REQ-PROT-01 | SPEC-PROT-009 ハードウェアがゲートを遮断したかを制御周期ごとに確かめ、STOP・RUN のどちらでも、遮断していれば 電流の計測値によらず過電流と同じ処理で FAULT へ遷移する。原因が続いている間は、異常リセットをしても FAULT に戻る | `InverterApp::tick`, `InverterIo::measure`, `VecInverterIo::measure`, `VectorApp::tick`, `poll_hw_trip` | IT-STM-02, UT-APP-18, UT-APP-19, UT-APP-22, UT-AVEC-05, UT-IO-01, UT-IO-03 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-003 STOP・RUN のどちらでも、過電流でトリップする（SPEC-PROT-011）制御周期のうちに FAULT へ遷移し、ゲートを遮断する | `InverterApp::shutdown_output`, `InverterApp::tick`, `InverterCore::protect`, `InverterIo::shutdown`, `VecInverterIo::shutdown`, `VectorApp::shutdown_output`, `VectorApp::tick` | AT-02, IT-CTRL-02, ST-05, UT-APP-08, UT-APP-09, UT-APP-10, UT-AVEC-04, UT-CORE-03, UT-IO-02, UT-IO-04 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-004 過電流の判定を状態ごとの処理より先に行い、過電流でトリップする制御周期には PWM 出力を指令しない | `InverterApp::tick`, `InverterCore::protect`, `VectorApp::tick` | UT-APP-08 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-005 FAULT への遷移時に運転指令を解除し、出力周波数・目標周波数を 0 Hz、出力電圧を 0 V に戻す | `ControlVf::reset`, `InverterApp::tick`, `InverterCore::protect`, `VectorApp::tick` | AT-02, ST-05, UT-APP-08, UT-CORE-03, UT-MW-02 | ✅ |
+| REQ-PROT-01 | SPEC-PROT-009 ハードウェアがゲートを遮断したかを制御周期ごとに確かめ、STOP・RUN のどちらでも、遮断していれば 電流の計測値によらず過電流と同じ処理で FAULT へ遷移する。原因が続いている間は、異常リセットをしても FAULT に戻る | `InverterApp::tick`, `InverterCore::protect`, `InverterIo::measure`, `VecInverterIo::measure`, `VectorApp::tick`, `poll_hw_trip` | IT-STM-02, UT-APP-18, UT-APP-19, UT-APP-22, UT-AVEC-05, UT-CORE-04, UT-IO-01, UT-IO-03 | ✅ |
 | REQ-PROT-01 | SPEC-PROT-010 計測電流が数値でない（NaN）ときは、過電流と判定する | `abs`, `abs_f64`, `is_overcurrent` | UT-APP-20, UT-AVEC-04, UT-LIB-01, UT-MW-15 | ✅ |
-| REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `InverterApp::start`, `VectorApp::start` | AT-02, UT-APP-12, UT-AVEC-07 | ✅ |
-| REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `InverterApp::tick`, `VectorApp::tick` | AT-02, ST-06, UT-APP-12 | ✅ |
-| REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `InverterApp::reset_fault`, `VectorApp::reset_fault` | AT-02, IT-CTRL-02, UT-APP-13, UT-APP-14, UT-APP-16, UT-APP-20, UT-AVEC-07 | ✅ |
-| REQ-PROT-03 | SPEC-PROT-011 過電流の判定（SPEC-PROT-002・SPEC-PROT-010）が oc_trip_count 周期連続したときにトリップする。連続が oc_trip_count − 1 周期まではトリップせず、過電流でないときと同じく運転を続ける | `InverterApp::tick`, `OcFilter::count`, `OcFilter::update`, `VectorApp::tick` | AT-02, AT-03, IT-CTRL-02, ST-04, ST-05, UT-APP-08, UT-APP-21, UT-APP-27, UT-AVEC-04, UT-MW-16, UT-MW-17, UT-MW-18 | ✅ |
-| REQ-PROT-03 | SPEC-PROT-012 過電流でない周期があれば、連続の数を 0 に戻す。初期化のときと、FAULT へ遷移するとき（ハードウェアの遮断によるものを含む）にも 0 に戻す | `InverterApp::new`, `InverterApp::tick`, `OcFilter::new`, `OcFilter::reset`, `OcFilter::update`, `VectorApp::new`, `VectorApp::tick` | AT-03, UT-APP-21, UT-APP-22, UT-MW-18, UT-MW-19 | ✅ |
+| REQ-PROT-02-01 | SPEC-PROT-006 FAULT 中は運転指令を受け付けない | `InverterApp::start`, `InverterCore::start`, `VectorApp::start` | AT-02, UT-APP-12, UT-AVEC-07, UT-CORE-05 | ✅ |
+| REQ-PROT-02-01 | SPEC-PROT-007 FAULT 中はゲート遮断を維持し、過電流の判定とゲート遮断の指令を繰り返さない | `InverterApp::tick`, `InverterCore::protect`, `InverterCore::step`, `VectorApp::tick` | AT-02, ST-06, UT-APP-12, UT-CORE-03 | ✅ |
+| REQ-PROT-02-02 | SPEC-PROT-008 異常リセット指令で FAULT から STOP に戻る。FAULT 以外で異常リセット指令を受けても何もしない | `InverterApp::reset_fault`, `InverterCore::reset_fault`, `VectorApp::reset_fault` | AT-02, IT-CTRL-02, UT-APP-13, UT-APP-14, UT-APP-16, UT-APP-20, UT-AVEC-07, UT-CORE-05 | ✅ |
+| REQ-PROT-03 | SPEC-PROT-011 過電流の判定（SPEC-PROT-002・SPEC-PROT-010）が oc_trip_count 周期連続したときにトリップする。連続が oc_trip_count − 1 周期まではトリップせず、過電流でないときと同じく運転を続ける | `InverterApp::tick`, `InverterCore::protect`, `OcFilter::count`, `OcFilter::update`, `VectorApp::tick` | AT-02, AT-03, IT-CTRL-02, ST-04, ST-05, UT-APP-08, UT-APP-21, UT-APP-27, UT-AVEC-04, UT-CORE-03, UT-MW-16, UT-MW-17, UT-MW-18 | ✅ |
+| REQ-PROT-03 | SPEC-PROT-012 過電流でない周期があれば、連続の数を 0 に戻す。初期化のときと、FAULT へ遷移するとき（ハードウェアの遮断によるものを含む）にも 0 に戻す | `InverterApp::new`, `InverterApp::tick`, `InverterCore::new`, `InverterCore::protect`, `OcFilter::new`, `OcFilter::reset`, `OcFilter::update`, `VectorApp::new`, `VectorApp::tick` | AT-03, UT-APP-21, UT-APP-22, UT-CORE-03, UT-MW-18, UT-MW-19 | ✅ |
 | REQ-ARCH-01 | SPEC-ARCH-001 ハードウェアへのアクセスは HAL インタフェース（PWM 電圧指令・電流計測・ゲート遮断など）経由に限る | `HalInverter`, `HalVectorInverter`, `impl HalInverter for SimInverter`, `impl HalVectorInverter for SimVecInverter`, `impl InverterPort for InverterIo`, `impl VecInverterPort for VecInverterIo` | IT-CTRL-01, IT-CTRL-05, IT-HSIM-01, IT-HSIM-03, IT-HSIM-04, UT-IO-01, UT-IO-02, UT-IO-03, UT-IO-04, テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-002 層はすぐ下の層だけを使い（app → middleware → hal → hardware）、main は app・middleware・hal だけを、 library は app・middleware・hal だけから使う。これ以外の依存は、ビルドエラーか自動テストの失敗にする | `Cargo.toml`, `impl InverterPort for InverterIo`, `impl VecInverterPort for VecInverterIo` | SA-ARCH-01, SA-ARCH-02, テスト | ✅ |
 | REQ-ARCH-02 | SPEC-ARCH-003 app・middleware・library と hal のインタフェースは、OS・標準ライブラリに依存しない（C は <stdbool.h> のみ、Rust は no_std） | `01_app (crate)`, `02_middleware (crate)`, `03_hal (crate)`, `library (crate)` | just nostd | ✅ |
@@ -891,12 +907,12 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 | REQ-TASK-02 | SPEC-TASK-005 アプリケーションを登録するまでは、割り込みが起きても何もしない | `ControlTask::install`, `ControlTask::on_timer`, `ControlTask::with` | UT-TASK-02 | ✅ |
 | REQ-PARAM-01 | SPEC-PARAM-001 設定値の一覧（名前・今の値・範囲・単位・変えられるとき）を返す。名前と値を指定すると設定値を 1 つ変え、 次の制御周期から使う。返事には、変えた後の値と時刻を入れる | `ControlConfig::param`, `ControlConfig::set_param`, `ControlVf::set_param`, `InverterApp::oc_trip_count`, `InverterApp::param`, `InverterApp::param_range`, `InverterApp::set_oc_trip_count`, `InverterApp::set_param`, `OcFilter::set_trip_count`, `OcFilter::trip_count`, `SimInverter::inductance_h`, `Target::apply`, `apply_commands`, `execute`, `impl Tunable for VecTarget`, `impl Tunable for VfTarget`, `list_params`, `parse_line` | IT-HSIM-05, IT-SDBG-01, IT-SDBG-02, IT-SDBG-04, ST-RT-07, UT-APP-25, UT-MW-21, UT-SCMD-11, UT-SDBG-01 | ✅ |
 | REQ-PARAM-01 | SPEC-PARAM-002 範囲の外の値・数でない値・整数だけの値に指定した整数でない値・知らない名前は、理由を返して断る。 断ったときは、前の値のまま動き続ける | `ControlConfig::param_range`, `ControlConfig::set_param`, `ControlVf::param_range`, `ControlVf::set_param`, `InverterApp::set_param`, `OcFilter::set_trip_count`, `ParamRange::check`, `execute`, `impl Tunable for VecTarget`, `impl Tunable for VfTarget` | IT-SDBG-03, UT-MW-21, UT-MW-24 | ✅ |
-| REQ-PARAM-02 | SPEC-PARAM-003 過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、起動したときの値より大きくできない。 判定回数は 1 以上とする。変えても、過電流の判定が続いた回数は 0 に戻さない | `ControlConfig::param_range`, `ControlConfig::set_param`, `ControlVf::param_range`, `ControlVf::set_param`, `InverterApp::param_range`, `InverterApp::set_oc_trip_count`, `InverterApp::set_param`, `OcFilter::set_trip_count`, `OcFilter::trip_count_range`, `ParamRange::check`, `VectorApp::param_range`, `VectorApp::set_oc_trip_count`, `VectorApp::set_param`, `impl Tunable for VecTarget`, `impl Tunable for VfTarget`, `oc_trip_count_range` | IT-SDBG-03, ST-RT-07, UT-APP-25, UT-APP-26, UT-APP-27, UT-AVEC-10, UT-MW-22, UT-MW-23 | ✅ |
+| REQ-PARAM-02 | SPEC-PARAM-003 過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、起動したときの値より大きくできない。 判定回数は 1 以上とする。変えても、過電流の判定が続いた回数は 0 に戻さない | `ControlConfig::param_range`, `ControlConfig::set_param`, `ControlVf::param_range`, `ControlVf::set_param`, `InverterApp::param_range`, `InverterApp::set_oc_trip_count`, `InverterApp::set_param`, `InverterCore::is_stopped`, `OcFilter::set_trip_count`, `OcFilter::trip_count_range`, `ParamRange::check`, `VectorApp::param_range`, `VectorApp::set_oc_trip_count`, `VectorApp::set_param`, `impl Tunable for VecTarget`, `impl Tunable for VfTarget`, `oc_trip_count_range` | IT-SDBG-03, ST-RT-07, UT-APP-25, UT-APP-26, UT-APP-27, UT-AVEC-10, UT-MW-22, UT-MW-23 | ✅ |
 | REQ-PARAM-02 | SPEC-PARAM-008 ベクトル制御では、電流制御と速度制御のゲイン・加減速レートを動作中にいつでも変えられる。q 軸電流の目標の上限と 電圧の上限は、過電流の判定の値（SPEC-PARAM-003）と同じく、STOP のときだけ、起動したときの値以下に変えられる | `VectorApp::controller`, `VectorApp::oc_trip_count`, `VectorApp::param`, `VectorApp::param_range`, `VectorApp::set_oc_trip_count`, `VectorApp::set_param`, `VectorApp::set_vec_param`, `VectorController::param`, `VectorController::param_range`, `VectorController::set_param`, `impl Tunable for VecTarget` | IT-SDBG-04, UT-AVEC-10, UT-VEC-17, UT-VEC-18 | ✅ |
 | REQ-PARAM-03 | SPEC-PARAM-004 模擬モータの負荷抵抗とインダクタンスを、動作中にいつでも変えられる。変えた瞬間の電流は変えない | `SimInverter::set_inductance_h`, `SimMotor::set_inductance`, `impl Tunable for VfTarget` | IT-HSIM-05, IT-SDBG-02, UT-DRV-04 | ✅ |
 | REQ-PARAM-03 | SPEC-PARAM-005 模擬モータの抵抗 × 制御周期 ÷ インダクタンスが 1 を超える組み合わせは、理由を出して断る。 負荷抵抗を変える指令（SPEC-SIM-007 の load）でも同じとする | `SimInverter::max_load_ohm`, `SimInverter::min_inductance_h`, `SimMotor::max_resistance_ohm`, `SimMotor::min_inductance_h`, `Target::apply`, `apply`, `impl Tunable for VfTarget` | IT-HSIM-05, IT-SCMD-03, IT-SDBG-03, UT-DRV-04 | ✅ |
 | REQ-PARAM-03 | SPEC-PARAM-010 仮想 PMSM の巻線抵抗・インダクタンス・鎖交磁束・慣性モーメント・粘性摩擦の係数と負荷トルクを、動作中にいつでも変えられる。 変えた瞬間の電流・速度・角度は変えない。範囲の端のどの組み合わせでも、計算が発散しない | `SimPmsm::config`, `SimPmsm::set_config`, `SimVecInverter::config`, `SimVecInverter::set_config`, `impl Tunable for VecTarget` | IT-HSIM-06, IT-SDBG-04, IT-SDBG-05, UT-PMSM-08 | ✅ |
-| REQ-PARAM-04 | SPEC-PARAM-006 計測できる信号の一覧（名前・単位・種類）と、同時に選べる数を返す。種類は、ディジタル信号・アナログ信号・変数のどれかとする。V/f 制御では、出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数・ゲートの状態・負荷抵抗・状態・異常停止とする | `InverterApp::oc_count`, `InverterApp::run_cmd`, `InverterApp::target_hz`, `Kind::as_str`, `SimInverter::gate_on`, `Target::apply`, `apply_commands`, `execute`, `impl Monitored for VfTarget`, `list_vars`, `parse_line` | IT-HSIM-05, IT-SWCH-01, IT-SWCH-02, UT-APP-25, UT-MON-01, UT-MON-03, UT-SCMD-11 | ✅ |
+| REQ-PARAM-04 | SPEC-PARAM-006 計測できる信号の一覧（名前・単位・種類）と、同時に選べる数を返す。種類は、ディジタル信号・アナログ信号・変数のどれかとする。V/f 制御では、出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数・ゲートの状態・負荷抵抗・状態・異常停止とする | `InverterApp::oc_count`, `InverterApp::run_cmd`, `InverterApp::target_hz`, `InverterCore::run_cmd`, `Kind::as_str`, `SimInverter::gate_on`, `Target::apply`, `apply_commands`, `execute`, `impl Monitored for VfTarget`, `list_vars`, `parse_line` | IT-HSIM-05, IT-SWCH-01, IT-SWCH-02, UT-APP-25, UT-MON-01, UT-MON-03, UT-SCMD-11 | ✅ |
 | REQ-PARAM-04 | SPEC-PARAM-007 名前で選んだ信号（32 個まで。一覧のすべてを同時に選べる）の値を、CSV の行の次に、同じ時刻の 1 行として出す。選ばなければ出力は変わらない。知らない名前・重複・多すぎる指定は理由を返して断り、前の選択のままとする | `Monitor::clear`, `Monitor::select`, `Monitor::values`, `Target::run_row`, `Watch::print`, `execute`, `select` | IT-SWCH-02, IT-SWCH-03, ST-RT-08, UT-MON-01, UT-MON-02 | ✅ |
 | REQ-PARAM-04 | SPEC-PARAM-009 ベクトル制御では、SPEC-PARAM-006 の負荷抵抗の代わりに、回転速度・d 軸と q 軸の電流・q 軸電流の目標・d 軸と q 軸の電圧指令・ 電流制御と速度制御の積分項・電圧を上限に収めたか・負荷トルク・d 軸電流の目標・三相の電流と電圧・モータの機械角と機械角速度・ 発生トルク・制御に使う電気角（0〜2π）を計測できる | `SimVecInverter::gate_on`, `SimVecInverter::measure`, `VectorApp::controller`, `VectorApp::current_ref_dq`, `VectorApp::elec_angle_rad`, `VectorApp::oc_count`, `VectorApp::run_cmd`, `VectorApp::target_hz`, `VectorApp::voltage_dq`, `VectorController::current_integral_v`, `VectorController::speed_integral_a`, `impl Monitored for VecTarget` | IT-HSIM-06, IT-HSIM-07, IT-SWCH-04, ST-RT-09, UT-AVEC-09, UT-AVEC-11 | ✅ |
 | REQ-PARAM-04 | SPEC-PARAM-011 ベクトル制御では、選んだ変数を出す間隔に 10 ms（既定）か 1 ms を選べる。V/f 制御の 1 ms と、ほかの間隔は、理由を返して断る | `Target::run_row`, `Watch::fast`, `Watch::print`, `execute`, `list_vars`, `set_period` | IT-SWCH-04, IT-SWCH-05, ST-RT-09 | ✅ |

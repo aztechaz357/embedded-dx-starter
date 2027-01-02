@@ -9,7 +9,7 @@
 //! ```mermaid
 //! flowchart TB
 //!     MAIN["app_main (bin)<br/>DI の組み立てのみ"]
-//!     APP["01_app : inv_app<br/>InverterApp#lt;P: InverterPort#gt;<br/>Stop / Run / Fault"]
+//!     APP["01_app : inv_app<br/>InverterApp#lt;P: InverterPort#gt;<br/>InverterCore（Stop / Run / Fault・保護）"]
 //!     subgraph L2["02_middleware : inv_middleware"]
 //!         VF["ControlVf / OcFilter<br/>ランプ / V/f / 過電流判定（連続 N 回）"]
 //!         IO["InverterIo#lt;H: HalInverter#gt;<br/>計測 / 指令 / 遮断"]
@@ -49,10 +49,13 @@
 #![cfg_attr(not(test), no_std)]
 
 pub mod control_task;
+mod inverter_core;
 pub mod vector;
 
 use inv_middleware::inverter_io::InverterPort;
 use inv_middleware::{calc_voltage, is_overcurrent, ControlVf, OcFilter};
+
+use inverter_core::{InverterCore, RunStep};
 
 /// 制御パラメータ（`app_main` が middleware に直接依存せずに済むよう Application 層の公開 API として再エクスポート）
 pub use inv_middleware::ControlConfig;
@@ -100,14 +103,8 @@ impl InverterState {
 pub struct InverterApp<P: InverterPort> {
     /// 注入されたインバータの入出力（つなぐ HAL は、テストでは `FakeHal`、シミュレーションでは模擬インバータ）
     io: P,
-    /// V/f 制御器（加減速ランプの状態）
-    vf: ControlVf,
-    /// 過電流の連続 N 回判定器
-    oc_filter: OcFilter,
-    /// 現在の状態
-    state: InverterState,
-    /// 運転指令中か（`start` で true、`stop` で false）
-    run_cmd: bool,
+    /// 制御方式に共通の本体（状態遷移・保護・運転指令）。ランプは V/f 制御器が持つ
+    core: InverterCore<ControlVf>,
     /// 最後に読み出した電流 \[A\]
     current_a: f64,
     /// 最後に出力した電圧指令 \[V\]
@@ -121,10 +118,7 @@ impl<P: InverterPort> InverterApp<P> {
     pub const fn new(io: P, cfg: ControlConfig) -> Self {
         Self {
             io,
-            vf: ControlVf::new(cfg),
-            oc_filter: OcFilter::new(),
-            state: InverterState::Stop,
-            run_cmd: false,
+            core: InverterCore::new(ControlVf::new(cfg)),
             current_a: 0.0,
             voltage_v: 0.0,
         }
@@ -134,37 +128,29 @@ impl<P: InverterPort> InverterApp<P> {
     ///
     /// Trace: SPEC-CMD-002, SPEC-PROT-006
     pub fn start(&mut self, target_hz: f64) {
-        if self.state == InverterState::Fault {
-            return;
-        }
-        self.run_cmd = true;
-        self.vf.set_target(target_hz);
+        self.core.start(target_hz);
     }
 
     /// 停止指令を与える（減速して 0 Hz で `Stop` へ遷移）
     ///
     /// Trace: SPEC-CMD-005
     pub fn stop(&mut self) {
-        self.run_cmd = false;
-        self.vf.set_target(0.0);
+        self.core.stop();
     }
 
     /// `Fault` をリセットして `Stop` へ戻す（`Fault` 以外では何もしない）
     ///
     /// Trace: SPEC-PROT-008
     pub fn reset_fault(&mut self) {
-        if self.state != InverterState::Fault {
-            return;
-        }
-        self.vf.reset();
-        self.run_cmd = false;
-        self.voltage_v = 0.0;
-        self.state = InverterState::Stop;
+        // 電圧の記録は、Fault になったときに 0 V にしてある
+        self.core.reset_fault();
     }
 
     /// 制御周期ごとの処理（電流計測 → 過電流（連続 N 回）とハードウェア遮断の判定 → 状態別処理）
     ///
     /// ## シーケンス図
+    ///
+    /// 状態・保護・ランプの処理は共通の本体 `InverterCore` を通して行うが、図では App にまとめて示す。
     ///
     /// ```mermaid
     /// sequenceDiagram
@@ -202,47 +188,24 @@ impl<P: InverterPort> InverterApp<P> {
         let input = self.io.measure();
         self.current_a = input.current_a;
 
-        // 過電流保護は全状態に優先する（Fault 中は判定を繰り返さない）
-        if self.state != InverterState::Fault {
-            // 過電流が OC_TRIP_COUNT 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ
-            let oc_tripped = self
-                .oc_filter
-                .update(is_overcurrent(self.vf.config(), self.current_a));
-            if input.hw_tripped || oc_tripped {
-                self.state = InverterState::Fault;
-                self.run_cmd = false;
-                self.vf.reset();
-                self.oc_filter.reset();
-                self.shutdown_output();
-                return;
-            }
+        // 過電流保護は全状態に優先する。トリップした周期は Fault なので、この後の step は何もしない
+        let overcurrent = is_overcurrent(self.core.ramp.config(), self.current_a);
+        if self.core.protect(overcurrent, input.hw_tripped) {
+            self.shutdown_output();
         }
 
-        match self.state {
-            InverterState::Stop => {
-                if self.run_cmd {
-                    self.state = InverterState::Run;
-                    self.handle_run(dt_s);
-                }
-            }
-            InverterState::Run => self.handle_run(dt_s),
-            InverterState::Fault => {
-                // ゲート遮断を維持し、reset_fault() を待つ
-            }
+        match self.core.step(dt_s) {
+            RunStep::Idle => {}
+            RunStep::Start(freq_hz) | RunStep::Output(freq_hz) => self.output(freq_hz),
+            RunStep::Shutdown => self.shutdown_output(),
         }
     }
 
-    /// `Run` 状態の処理（ランプ → V/f 出力 → 0 Hz 到達で `Stop`）
+    /// 周波数に比例した電圧を計算して指令する
     ///
-    /// Trace: SPEC-CMD-003, SPEC-CMD-006, SPEC-VF-004
-    fn handle_run(&mut self, dt_s: f64) {
-        let freq_hz = self.vf.ramp_step(dt_s);
-        if !self.run_cmd && freq_hz <= 0.0 {
-            self.state = InverterState::Stop;
-            self.shutdown_output();
-            return;
-        }
-        self.voltage_v = calc_voltage(self.vf.config(), freq_hz);
+    /// Trace: SPEC-CMD-003, SPEC-VF-004
+    fn output(&mut self, freq_hz: f64) {
+        self.voltage_v = calc_voltage(self.core.ramp.config(), freq_hz);
         self.io.output(self.voltage_v);
     }
 
@@ -258,14 +221,14 @@ impl<P: InverterPort> InverterApp<P> {
     ///
     /// Trace: SPEC-CMD-007
     pub const fn state(&self) -> InverterState {
-        self.state
+        self.core.state()
     }
 
     /// 出力周波数 \[Hz\]
     ///
     /// Trace: SPEC-CMD-007
     pub const fn freq_hz(&self) -> f64 {
-        self.vf.freq_hz()
+        self.core.ramp.freq_hz()
     }
 
     /// 出力電圧指令 \[V\]
@@ -286,35 +249,35 @@ impl<P: InverterPort> InverterApp<P> {
     ///
     /// Trace: SPEC-PARAM-006
     pub const fn target_hz(&self) -> f64 {
-        self.vf.target_hz()
+        self.core.ramp.target_hz()
     }
 
     /// 運転指令中か
     ///
     /// Trace: SPEC-PARAM-006
     pub const fn run_cmd(&self) -> bool {
-        self.run_cmd
+        self.core.run_cmd()
     }
 
     /// 過電流の判定が続いた回数
     ///
     /// Trace: SPEC-PARAM-006
     pub const fn oc_count(&self) -> u32 {
-        self.oc_filter.count()
+        self.core.oc_filter.count()
     }
 
     /// 制御パラメータの今の値
     ///
     /// Trace: SPEC-PARAM-001
     pub const fn param(&self, id: VfParam) -> f64 {
-        self.vf.config().param(id)
+        self.core.ramp.config().param(id)
     }
 
     /// 制御パラメータを変えてよい範囲と条件
     ///
     /// Trace: SPEC-PARAM-001, SPEC-PARAM-003
     pub const fn param_range(&self, id: VfParam) -> ParamRange {
-        self.vf.param_range(id)
+        self.core.ramp.param_range(id)
     }
 
     /// 制御パラメータを 1 つ変える（`Stop` のときだけの値は、`Run` と `Fault` の間は断る）
@@ -324,15 +287,15 @@ impl<P: InverterPort> InverterApp<P> {
     ///
     /// Trace: SPEC-PARAM-001, SPEC-PARAM-002, SPEC-PARAM-003
     pub fn set_param(&mut self, id: VfParam, value: f64) -> Result<(), ParamError> {
-        let stopped = self.state == InverterState::Stop;
-        self.vf.set_param(id, value, stopped)
+        let stopped = self.core.is_stopped();
+        self.core.ramp.set_param(id, value, stopped)
     }
 
     /// 過電流でトリップするのに要る、判定の連続の数
     ///
     /// Trace: SPEC-PARAM-001
     pub const fn oc_trip_count(&self) -> u32 {
-        self.oc_filter.trip_count()
+        self.core.oc_filter.trip_count()
     }
 
     /// 過電流でトリップするのに要る、判定の連続の数を変える（`Stop` のときだけ）
@@ -342,8 +305,8 @@ impl<P: InverterPort> InverterApp<P> {
     ///
     /// Trace: SPEC-PARAM-001, SPEC-PARAM-003
     pub fn set_oc_trip_count(&mut self, value: f64) -> Result<(), ParamError> {
-        let stopped = self.state == InverterState::Stop;
-        self.oc_filter.set_trip_count(value, stopped)
+        let stopped = self.core.is_stopped();
+        self.core.oc_filter.set_trip_count(value, stopped)
     }
 
     /// 注入した入出力への参照

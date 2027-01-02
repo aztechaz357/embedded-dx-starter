@@ -4,11 +4,15 @@
  *
  * 制御周期ごとに、三相の電流と回転子の角度を計測し、速度制御（PI）→ 電流制御（PI・非干渉化・電圧の円制限）
  * → 三相の電圧指令 の順に計算する。
- * 状態（STOP / RUN / FAULT）と遷移の条件、過電流の判定、速度の目標のランプは V/f 制御（app_state）と同じものを使う。
+ * 状態（STOP / RUN / FAULT）と遷移の条件、過電流の判定、速度の目標のランプは、
+ * V/f 制御（app_state）と共通の本体（inverter_core）が持つ。
  *
  * Application 層は Middleware 層（control_vf・control_vec・inverter_io）と Library だけに依存する。
  *
  * ### 制御周期の処理
+ *
+ * 状態・保護・ランプの処理は inverter_core を通して行うが、図では App にまとめて示す。
+ *
  * @mermaid
  * sequenceDiagram
  *     participant Main as main (100 µs 周期)
@@ -41,9 +45,9 @@
 
 #include <stdbool.h>
 
-#include "app_state.h"
 #include "control_vec.h"
 #include "control_vf.h"
+#include "inverter_core.h"
 #include "inverter_io.h"
 
 #ifdef __cplusplus
@@ -53,13 +57,9 @@ extern "C" {
 /** @brief ベクトル制御のアプリケーションコンテキスト */
 typedef struct VecAppContext {
     VecInverterIo io; /**< 計測・電圧指令・遮断（Middleware 層） */
-    VfController
-        ramp; /**< 速度の目標のランプと過電流しきい値（V/f 制御と共通。v_per_hz は使わない） */
-    VecController vec;  /**< 電流制御・速度制御 */
-    OcFilter oc_filter; /**< 過電流の連続 N 回判定器（V/f 制御と共通） */
-    InvState state;     /**< 現在の状態 */
-    bool run_cmd;       /**< 運転指令 */
-    float speed_hz;     /**< 直近に計測した回転速度（電気角の周波数）[Hz] */
+    InverterCore core; /**< 制御方式に共通の本体（ramp は速度の目標。v_per_hz は使わない） */
+    VecController vec; /**< 電流制御・速度制御 */
+    float speed_hz;    /**< 直近に計測した回転速度（電気角の周波数）[Hz] */
     float elec_angle_rad; /**< 直近に計測した電気角（極対数 × 機械角。0〜2π に戻す前）[rad] */
     VecDq current_dq; /**< 直近に計測した dq 軸の電流 [A] */
     VecDq ref_dq;     /**< 直近の dq 軸の電流の目標 [A]（RUN 以外は 0） */

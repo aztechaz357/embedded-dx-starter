@@ -2,7 +2,7 @@
 //!
 //! 制御周期ごとに、三相の電流と回転子の角度を計測し、速度制御（PI）→ 電流制御（PI・非干渉化・電圧の円制限）
 //! → 三相の電圧指令 の順に計算する。状態（`Stop` / `Run` / `Fault`）と遷移の条件、過電流の判定、
-//! 速度の目標のランプは V/f 制御と同じものを使う。
+//! 速度の目標のランプの進め方は、V/f 制御と共通の本体 `InverterCore` が持つ（下の図では App にまとめて示す）。
 //!
 //! C 言語版（`app_vec.c`）と同じ順序で単精度の計算をし、結果をビット単位で一致させる。
 //! C 言語版のランプは `vf_ramp_step`（単精度）を使う。Rust 版の [`ControlVf`](inv_middleware::ControlVf) は
@@ -34,11 +34,12 @@
 
 use inv_library::{abs, wrap_pi, ANGLE_LIMIT_RAD, TWO_PI};
 use inv_middleware::inverter_io::VecInverterPort;
+use inv_middleware::is_overcurrent;
 use inv_middleware::vector::{
     clarke, inv_clarke, inv_park, magnitude, park, Dq, SinCos, VectorController,
 };
-use inv_middleware::{is_overcurrent, OcFilter};
 
+use crate::inverter_core::{InverterCore, Ramp, RunStep};
 use crate::{ControlConfig, InverterState, ParamError, ParamRange, VfParam};
 
 /// 電流制御・速度制御のパラメータ（`app_main` が middleware に直接依存せずに済むよう再エクスポート）
@@ -55,7 +56,14 @@ struct SpeedRamp {
     target_hz: f32,
 }
 
-impl SpeedRamp {
+impl Ramp for SpeedRamp {
+    type Value = f32;
+
+    /// 最終の速度の目標を設定する
+    fn set_target(&mut self, target_hz: f32) {
+        self.target_hz = target_hz;
+    }
+
     /// 1 周期分だけ目標に近づけ、今の速度の目標を返す
     ///
     /// Trace: SPEC-VEC-012
@@ -97,16 +105,10 @@ pub struct VectorApp<P: VecInverterPort> {
     cfg: ControlConfig,
     /// 起動したときの値（過電流しきい値は、これより大きくできない）
     base: ControlConfig,
-    /// 速度の目標のランプ
-    ramp: SpeedRamp,
-    /// 過電流の連続 N 回判定器（V/f 制御と共通）
-    oc_filter: OcFilter,
+    /// 制御方式に共通の本体（状態遷移・保護・運転指令）と、速度の目標のランプ
+    core: InverterCore<SpeedRamp>,
     /// 電流制御・速度制御
     vec: VectorController,
-    /// 現在の状態
-    state: InverterState,
-    /// 運転指令中か
-    run_cmd: bool,
     /// 直近に計測した回転速度（電気角の周波数）\[Hz\]
     speed_hz: f32,
     /// 直近に計測した電気角（極対数 × 機械角。0〜2π に戻す前）\[rad\]
@@ -132,17 +134,14 @@ impl<P: VecInverterPort> VectorApp<P> {
     pub const fn new(io: P, cfg: ControlConfig, vec_cfg: VecConfig) -> Self {
         Self {
             io,
-            ramp: SpeedRamp {
+            core: InverterCore::new(SpeedRamp {
                 accel_rate_hz_s: to_f32(cfg.accel_rate_hz_s),
                 freq_hz: 0.0,
                 target_hz: 0.0,
-            },
-            oc_filter: OcFilter::new(),
+            }),
             cfg,
             base: cfg,
             vec: VectorController::new(vec_cfg),
-            state: InverterState::Stop,
-            run_cmd: false,
             speed_hz: 0.0,
             elec_angle_rad: 0.0,
             current_dq: Dq { d: 0.0, q: 0.0 },
@@ -157,32 +156,22 @@ impl<P: VecInverterPort> VectorApp<P> {
     ///
     /// Trace: SPEC-CMD-002, SPEC-PROT-006, SPEC-VEC-012
     pub fn start(&mut self, target_hz: f64) {
-        if self.state == InverterState::Fault {
-            return;
-        }
-        self.run_cmd = true;
-        self.ramp.target_hz = to_f32(target_hz);
+        self.core.start(to_f32(target_hz));
     }
 
     /// 停止指令を与える（速度の目標を 0 Hz まで下げてから `Stop` へ遷移）
     ///
     /// Trace: SPEC-CMD-005, SPEC-VEC-014
     pub fn stop(&mut self) {
-        self.run_cmd = false;
-        self.ramp.target_hz = 0.0;
+        self.core.stop();
     }
 
     /// `Fault` をリセットして `Stop` へ戻す（`Fault` 以外では何もしない）
     ///
     /// Trace: SPEC-PROT-008
     pub fn reset_fault(&mut self) {
-        if self.state != InverterState::Fault {
-            return;
-        }
-        self.ramp.reset();
-        self.run_cmd = false;
-        self.voltage_v = 0.0;
-        self.state = InverterState::Stop;
+        // 電圧の記録は、Fault になったときに 0 V にしてある
+        self.core.reset_fault();
     }
 
     /// 制御周期ごとの処理（計測 → 過電流とハードウェア遮断の判定 → 状態別処理）
@@ -210,46 +199,27 @@ impl<P: VecInverterPort> VectorApp<P> {
             .iter()
             .any(|&i| is_overcurrent(&self.cfg, f64::from(i)));
 
-        // 過電流保護は全状態に優先する（Fault 中は判定を繰り返さない）
-        if self.state != InverterState::Fault {
-            // 過電流が OC_TRIP_COUNT 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ
-            let oc_tripped = self.oc_filter.update(overcurrent);
-            if input.hw_tripped || oc_tripped {
-                self.state = InverterState::Fault;
-                self.run_cmd = false;
-                self.ramp.reset();
-                self.oc_filter.reset();
-                self.shutdown_output();
-                return;
-            }
+        // 過電流保護は全状態に優先する。トリップした周期は Fault なので、この後の step は何もしない
+        if self.core.protect(overcurrent, input.hw_tripped) {
+            self.shutdown_output();
         }
 
-        match self.state {
-            InverterState::Stop => {
-                if self.run_cmd {
-                    // 前の運転の積分項を消してから始める
-                    self.vec.reset();
-                    self.state = InverterState::Run;
-                    self.handle_run(&sc, dt_s);
-                }
+        match self.core.step(dt_s) {
+            RunStep::Idle => {}
+            RunStep::Start(ref_hz) => {
+                // 前の運転の積分項を消してから始める
+                self.vec.reset();
+                self.output(ref_hz, &sc, dt_s);
             }
-            InverterState::Run => self.handle_run(&sc, dt_s),
-            InverterState::Fault => {
-                // ゲート遮断を維持し、reset_fault() を待つ
-            }
+            RunStep::Output(ref_hz) => self.output(ref_hz, &sc, dt_s),
+            RunStep::Shutdown => self.shutdown_output(),
         }
     }
 
-    /// `Run` 状態の処理（速度の目標のランプ → 速度制御 → 電流制御 → 三相の電圧指令）
+    /// 速度の目標 `ref_hz` から三相の電圧を計算して指令する（速度制御 → 電流制御 → 三相の電圧指令）
     ///
-    /// Trace: SPEC-CMD-003, SPEC-CMD-006, SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-012, SPEC-VEC-014
-    fn handle_run(&mut self, sc: &SinCos, dt_s: f32) {
-        let ref_hz = self.ramp.step(dt_s);
-        if !self.run_cmd && ref_hz <= 0.0 {
-            self.state = InverterState::Stop;
-            self.shutdown_output();
-            return;
-        }
+    /// Trace: SPEC-CMD-003, SPEC-VEC-009, SPEC-VEC-010, SPEC-VEC-012
+    fn output(&mut self, ref_hz: f32, sc: &SinCos, dt_s: f32) {
         let reference = Dq {
             d: 0.0,
             q: self.vec.speed_pi(ref_hz, self.speed_hz, dt_s),
@@ -277,14 +247,14 @@ impl<P: VecInverterPort> VectorApp<P> {
     ///
     /// Trace: SPEC-CMD-007
     pub const fn state(&self) -> InverterState {
-        self.state
+        self.core.state()
     }
 
     /// 速度の目標（ランプの出力。電気角の周波数）\[Hz\]
     ///
     /// Trace: SPEC-CMD-007, SPEC-VEC-017
     pub const fn freq_hz(&self) -> f32 {
-        self.ramp.freq_hz
+        self.core.ramp.freq_hz
     }
 
     /// 直近に計測した回転速度（電気角の周波数）\[Hz\]
@@ -351,14 +321,14 @@ impl<P: VecInverterPort> VectorApp<P> {
     ///
     /// Trace: SPEC-PARAM-009
     pub const fn target_hz(&self) -> f32 {
-        self.ramp.target_hz
+        self.core.ramp.target_hz
     }
 
     /// 過電流の判定が続いた回数
     ///
     /// Trace: SPEC-PARAM-009
     pub const fn oc_count(&self) -> u32 {
-        self.oc_filter.count()
+        self.core.oc_filter.count()
     }
 
     /// ベクトル制御器（積分項・電圧の制限の計測と、ゲインの読み出しに使う）
@@ -375,7 +345,7 @@ impl<P: VecInverterPort> VectorApp<P> {
     ///
     /// Trace: SPEC-PARAM-008
     pub fn set_vec_param(&mut self, id: VecParam, value: f64) -> Result<(), ParamError> {
-        let stopped = self.state == InverterState::Stop;
+        let stopped = self.core.is_stopped();
         self.vec.set_param(id, to_f32(value), stopped)
     }
 
@@ -402,10 +372,10 @@ impl<P: VecInverterPort> VectorApp<P> {
     ///
     /// Trace: SPEC-PARAM-003, SPEC-PARAM-008
     pub fn set_param(&mut self, id: VfParam, value: f64) -> Result<(), ParamError> {
-        let stopped = self.state == InverterState::Stop;
+        let stopped = self.core.is_stopped();
         let value = f64::from(to_f32(value));
         self.cfg.set_param(&self.base, id, value, stopped)?;
-        self.ramp.accel_rate_hz_s = to_f32(self.cfg.accel_rate_hz_s);
+        self.core.ramp.accel_rate_hz_s = to_f32(self.cfg.accel_rate_hz_s);
         Ok(())
     }
 
@@ -413,7 +383,7 @@ impl<P: VecInverterPort> VectorApp<P> {
     ///
     /// Trace: SPEC-PARAM-008
     pub const fn oc_trip_count(&self) -> u32 {
-        self.oc_filter.trip_count()
+        self.core.oc_filter.trip_count()
     }
 
     /// 過電流でトリップするのに要る、判定の連続の数を変える（`Stop` のときだけ）
@@ -423,15 +393,15 @@ impl<P: VecInverterPort> VectorApp<P> {
     ///
     /// Trace: SPEC-PARAM-003, SPEC-PARAM-008
     pub fn set_oc_trip_count(&mut self, value: f64) -> Result<(), ParamError> {
-        let stopped = self.state == InverterState::Stop;
-        self.oc_filter.set_trip_count(value, stopped)
+        let stopped = self.core.is_stopped();
+        self.core.oc_filter.set_trip_count(value, stopped)
     }
 
     /// 運転指令中か
     ///
     /// Trace: SPEC-PARAM-009
     pub const fn run_cmd(&self) -> bool {
-        self.run_cmd
+        self.core.run_cmd()
     }
 
     /// 注入した入出力への参照

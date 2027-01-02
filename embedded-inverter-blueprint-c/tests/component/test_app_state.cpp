@@ -971,7 +971,7 @@ TEST_F(AppStateTest, ChangingParametersDoesNotDelayTrip)
         EXPECT_EQ(app_set_param(&app_, VF_PARAM_OC_THRESHOLD, 15.0f), PARAM_OK);
     }
     EXPECT_EQ(app_get_state(&app_), INV_STATE_STOP);
-    EXPECT_EQ(oc_filter_get_count(&app_.oc_filter), 2U);
+    EXPECT_EQ(app_get_oc_count(&app_), 2U);
     EXPECT_EQ(app_set_param(&app_, VF_PARAM_OC_TRIP_COUNT, 1.0f), PARAM_OK);
     Tick(1);
     EXPECT_EQ(app_get_state(&app_), INV_STATE_FAULT);
