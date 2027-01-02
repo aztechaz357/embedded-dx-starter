@@ -1,0 +1,17 @@
+stateDiagram-v2
+    %% 題名: 単位ステップ応答（揺れながら収まる）
+    %% 接続先: vector
+    %% 表示: speed_hz, iq_ref_a
+    %% 速度制御の比例ゲインを下げ、積分ゲインを上げて、倒立振子のように、目標の上下に揺れてから収まる動きを見る
+    [*] --> ステップ : accel_rate_hz_s = 200, speed_kp = 0.1, speed_ki = 10, run 1
+    ステップ --> 行き過ぎ : when speed_hz > 1.5
+    ステップ --> 不合格 : after 0.5 s
+    行き過ぎ --> 揺れ戻し : when speed_hz < 0.7
+    行き過ぎ --> 不合格 : after 0.5 s
+    揺れ戻し --> 不合格 : when state == FAULT
+    揺れ戻し --> 収束の確認 : after 1.7 s
+    収束の確認 --> 不合格 : when speed_hz > 1.1
+    収束の確認 --> 不合格 : when speed_hz < 0.9
+    収束の確認 --> 合格 : after 1.0 s
+    合格 --> [*]
+    不合格 --> [*]

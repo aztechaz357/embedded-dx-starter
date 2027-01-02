@@ -1,0 +1,21 @@
+stateDiagram-v2
+    %% 題名: 負荷トルクの急変と速度の回復
+    %% 接続先: vector
+    %% 表示: speed_hz, iq_ref_a, load_nm
+    %% 50 Hz で回しながら負荷トルクを急に掛け、急に外す。速度が一度ずれてから、目標に戻ることを確かめる
+    [*] --> 加速 : load_nm = 0, run 50
+    加速 --> 待機 : when freq_hz >= 50
+    加速 --> 不合格 : after 3 s
+    待機 --> 負荷あり : after 1.0 s / load_nm = 3
+    負荷あり --> 不合格 : when state == FAULT
+    負荷あり --> 不合格 : when speed_hz < 40
+    負荷あり --> 回復の確認 : after 1.5 s
+    回復の確認 --> 不合格 : when speed_hz < 49.5
+    回復の確認 --> 負荷なし : after 0.5 s / load_nm = 0
+    負荷なし --> 不合格 : when state == FAULT
+    負荷なし --> 不合格 : when speed_hz > 60
+    負荷なし --> 終わりの確認 : after 1.5 s
+    終わりの確認 --> 不合格 : when speed_hz > 50.5
+    終わりの確認 --> 合格 : after 0.5 s
+    合格 --> [*]
+    不合格 --> [*]

@@ -30,6 +30,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/waveform_viewer"]
 
+# 動かし方のテンプレート（テストシナリオ）も配布物に入れる
+[tool.hatch.build.targets.wheel.force-include]
+"scenarios" = "waveform_viewer/scenarios"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
