@@ -30,9 +30,12 @@
 
 pub mod calc;
 
+use core::cell::Cell;
+
 use embedded_hal::digital::OutputPin;
 use embedded_hal::pwm::SetDutyCycle;
 use inv_hal::HalInverter;
+use inv_library::TWO_PI;
 
 /// U・V 相の電流を測った最新の AD 変換値を返すもの
 ///
@@ -112,6 +115,21 @@ pub enum InitError {
     CurrentAdc,
 }
 
+/// 観測のために読み出す、今の値（配列は U・V・W 相の順）
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct Measure {
+    /// ゲートが有効か（ハードウェアが遮断した後は `false`）
+    pub gate_on: bool,
+    /// 保護の判定に使った相電流 \[A\]（計測できなければ無限大）
+    pub current_a: [f32; 3],
+    /// 出している相電圧の、キャリア周期の平均 \[V\]
+    pub voltage_v: [f32; 3],
+    /// デューティ比（上アームのオン比率）
+    pub duty: [f32; 3],
+    /// U 相の位相 \[rad\]（0 以上 2π 未満）
+    pub phase_rad: f32,
+}
+
 /// キャリア周波数の下限 \[Hz\]
 const CARRIER_MIN_HZ: u32 = 2000;
 /// PWM の周期の下限 \[カウント\]（デューティ比の分解能 1% を確保する）
@@ -141,6 +159,10 @@ pub struct Stm32Inverter<U, V, W, G, A, T> {
     freq_hz: f32,
     /// U 相の位相 \[回転\]
     phase_turns: f32,
+    /// PWM に書いた、三相のデューティ比
+    duty: [f32; 3],
+    /// 直近に読んだ U・V 相の電流 \[A\]（`read_current_a` は `&self` なので `Cell` に残す）
+    current_a: Cell<[f32; 2]>,
     /// ゲートが有効か
     gate_on: bool,
     /// PWM またはゲートの操作に失敗したか（一度失敗したら戻さない）
@@ -173,6 +195,8 @@ where
             voltage_v: 0.0,
             freq_hz: 0.0,
             phase_turns: 0.0,
+            duty: [0.5; 3],
+            current_a: Cell::new([0.0; 2]),
             gate_on: false,
             failed: false,
         };
@@ -247,13 +271,35 @@ where
         self.gate_on
     }
 
+    /// 観測のために、今の値をまとめて読む（出力と保護の動作には影響しない）
+    ///
+    /// 電流は AD 変換値を読み直さず、保護の判定で読んだ値を返す。読み直すと変換終了の記録が消え、
+    /// 次の判定が計測の故障と誤るためである。
+    ///
+    /// Trace: SPEC-HW-018
+    pub fn measure(&self) -> Measure {
+        let gate_on = self.gate_on && !self.trip.is_tripped();
+        let [iu_a, iv_a] = self.current_a.get();
+        // 遮断中は、デューティ比が残っていても電圧は出ない
+        let vdc_v = if gate_on { self.cfg.vdc_v } else { 0.0 };
+        Measure {
+            gate_on,
+            current_a: [iu_a, iv_a, -iu_a - iv_a],
+            voltage_v: calc::phase_voltage(self.duty, vdc_v),
+            duty: self.duty,
+            phase_rad: self.phase_turns * TWO_PI,
+        }
+    }
+
     /// 三相のデューティ比（0〜1）を PWM に書く
     ///
     /// Trace: SPEC-HW-002
     fn write_duty(&mut self, duty: [f32; 3]) -> Result<(), ()> {
         write_channel(&mut self.pwm.0, duty[0])?;
         write_channel(&mut self.pwm.1, duty[1])?;
-        write_channel(&mut self.pwm.2, duty[2])
+        write_channel(&mut self.pwm.2, duty[2])?;
+        self.duty = duty;
+        Ok(())
     }
 }
 
@@ -306,15 +352,17 @@ where
     ///
     /// Trace: SPEC-HW-007, SPEC-HW-014, SPEC-HW-017
     fn read_current_a(&self) -> f64 {
-        match self.adc.read_counts() {
+        let (phases, peak_a) = match self.adc.read_counts() {
             Ok(counts) if !self.failed => {
                 let [iu_a, iv_a] = counts.map(|c| {
                     (f32::from(c) - self.cfg.current_offset_count) * self.cfg.current_a_per_count
                 });
-                f64::from(calc::peak_current(iu_a, iv_a))
+                ([iu_a, iv_a], f64::from(calc::peak_current(iu_a, iv_a)))
             }
-            _ => f64::INFINITY,
-        }
+            _ => ([f32::INFINITY; 2], f64::INFINITY),
+        };
+        self.current_a.set(phases);
+        peak_a
     }
 
     /// ゲートを遮断し、三相のデューティ比をそろえる

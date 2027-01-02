@@ -49,9 +49,9 @@ flowchart TB
 <!-- usdm:test-levels:c:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 152 | UT-APP 27、UT-AVEC 10、UT-CAP 7、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MON 3、UT-MW 24、UT-OPT 10、UT-PMSM 8、UT-SCMD 8、UT-STM 14、UT-TASK 10、UT-VEC 18 |
-| コンポーネント統合テスト | `IT-` | 33 | IT-CTRL 5、IT-HSIM 7、IT-SCMD 3、IT-SDBG 5、IT-STM 3、IT-SWCH 5、IT-TUNE 5 |
-| システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 55 | RT 10、ST 11、ST-RT 9、TN 9、VB 16 |
+| コンポーネントテスト | `UT-` | 153 | UT-APP 27、UT-AVEC 10、UT-CAP 7、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MON 3、UT-MW 24、UT-OPT 10、UT-PMSM 8、UT-SCMD 8、UT-STM 15、UT-TASK 10、UT-VEC 18 |
+| コンポーネント統合テスト | `IT-` | 34 | IT-CTRL 5、IT-HSIM 7、IT-SCMD 3、IT-SDBG 5、IT-STM 3、IT-SWCH 5、IT-TUNE 6 |
+| システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 56 | RT 10、ST 11、ST-RT 9、TN 10、VB 16 |
 | システム統合テスト | `SIT-` | 15 | SIT-TOOL 15 |
 | 受け入れテスト | `AT-` | 6 | AT 6 |
 | 静的な検査（テストレベルではない） | `SA-` | 5 | SA 5 |
@@ -417,6 +417,7 @@ HAL に、呼ばれた順番と引数を記録する Fake を注入し、HAL の
 | UT-STM-12 | `InitFailsWhenAdcDoesNotRespond`<br>ADC が応答しなければ初期化に失敗し、ゲートは遮断のまま | 1. 校正（ADCAL）・有効化（ADEN）・変換（JADSTART）のどれか 1 つに応答しない ADC で初期化する | ・どれも false を返し、ゲートは遮断、カウンタは停止する<br>・待ち時間の合計は 1.1 ms 以内 | SPEC-HW-010 |
 | UT-STM-13 | `InvalidCommandOutputsZeroVoltage`<br>異常な指令では 0 V になる | 1. 200 V・50 Hz で 30 回更新してから、異常な電圧または周波数を指令して 1 回更新する<br>2. 200 V・5000 Hz（上限ちょうど）を指令して 1 回更新する | ・手順 1: 三相のデューティ比が等しい（線間電圧 0 V）<br>・手順 2: 三相のデューティ比が異なる（指令として受け付ける） | SPEC-HW-011 |
 | UT-STM-15 | `CommandDoesNotOverrideHardwareBreak`<br>ハードウェアが遮断した後は、電圧を指令してもゲートを有効にしない | 1. 200 V・50 Hz で運転中に、ハードウェアの遮断を起こす<br>2. 電圧指令を続けて 2 回出す<br>3. ゲート遮断を指示し、記録が残ったまま電圧を指令する<br>4. 記録を 2 回読んでから、ゲート遮断の指示と電圧指令を出す | ・手順 2・3: ゲートは遮断のまま<br>・手順 4: 記録は 1 回目が true、2 回目が false で、電圧指令でゲートが有効になる | SPEC-HW-016 |
+| UT-STM-18 | `MeasureDoesNotDisturbProtection`<br>今の値をまとめて読んでも、計測と保護に影響しない | 1. 初期化の直後に読む<br>2. 200 V・50 Hz で 30 回更新し、U 相 3 A・V 相 -5 A の電流を読んでから、値を 2 回読む<br>3. もう一度電流を読む前に変換を終わらせ、値を読んでから電流を読む<br>4. ハードウェアの遮断を起こして読む<br>5. 変換が終わらないまま電流を読んでから、値を読む | ・手順 1: ゲートは遮断、電流・電圧・位相は 0、デューティ比は 0.5<br>・手順 2: 2 回とも同じ。電流は 3・-5・2 A。デューティ比は比較レジスタの値、電圧の和は 0 で、U-V 間の電圧はデューティ比の差 × 320 V。位相は 30 × 50 / 10000 回転<br>・手順 3: 電流は有限（計測の故障と判定しない）<br>・手順 4: ゲートは遮断、電圧は 0<br>・手順 5: 電流の大きさは三相とも無限大 | SPEC-HW-018 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:UT-STM:end -->
@@ -621,11 +622,12 @@ HAL の関数を通して模擬モータ・仮想 PMSM を動かし、つなぎ�
 <!-- usdm:test-cases:c:IT-TUNE:start -->
 | ID | テスト名 | 前提・手順 | 期待値 | 検証する仕様 |
 |---|---|---|---|---|
-| IT-TUNE-01 | `ListsParametersAndVariables`<br>設定値と変数の一覧を返す | 1. params と vars を実行する | ・設定値 5 つと "# end params"、変数 6 つと "# max 4" と "# end vars"。モータの定数はない | SPEC-FW-012<br>SPEC-FW-014 |
+| IT-TUNE-01 | `ListsParametersAndVariables`<br>設定値と変数の一覧を返す | 1. params と vars を実行する | ・設定値 5 つと "# end params"、変数 19 と "# max 4" と "# end vars"。モータの定数はない | SPEC-FW-012<br>SPEC-FW-014 |
 | IT-TUNE-02 | `SetRepliesLikeSimulator`<br>set の返事が、シミュレータと同じ文になる | 1. STOP で、範囲の端・その外・小数・数でない値・知らない名前・値の数の違う指令を、両方で実行する<br>2. 両方を RUN にして、いつでも変えられる値と、STOP だけの値を変える | ・手順 1・2: 返事が 1 文字も違わず、5 つの設定値も同じ | SPEC-FW-012<br>SPEC-FW-013 |
 | IT-TUNE-03 | `ProtectionOnlyGetsStricter`<br>保護の値は、STOP のときだけ、安全な側にだけ変わる | 1. STOP で、しきい値を 16 A、次に 2 A にする<br>2. 50 Hz で運転して RUN にし、しきい値を 15 A に戻す指令を出す<br>3. FAULT になるまで、100 周期を上限に続ける | ・手順 1: 16 A は断り、2 A は受け付ける<br>・手順 2: 断り、しきい値は 2 A のまま<br>・手順 3: FAULT になる。そのときの電流は 2 A を超え、標準の 15 A より小さい | SPEC-FW-013 |
 | IT-TUNE-04 | `SelectsUpToFourVariables`<br>変数を 4 個まで選び、断ったときは前の選択を残す | 1. 両方を RUN にして、変数を 4 個選び、値の行を作る<br>2. 5 個・知らない名前・重複・名前なし・空白で区切った名前を指定する<br>3. watch off、period 10・1・値なしを実行する | ・手順 1: 返事と値の行が、シミュレータと 1 文字も違わない<br>・手順 2: 理由を返し、選択は変わらない（5 個と間隔のほかは、シミュレータと同じ文）<br>・手順 3: 選択が空になる。間隔は 10 だけ受け付ける | SPEC-FW-014 |
 | IT-TUNE-05 | `RowIsAlwaysNumericAndShort`<br>どの値も数として送り、1 行の長さが UART で送れる量に収まる | 1. 周波数 400 Hz、電圧 200 V、電流を +∞・-∞・-0.00004 A にして、値の行を作る<br>2. いちばん長い行（時刻 99999.99 s）の長さを、CSV の行（最大 48 文字）に足す | ・手順 1: 電流は 999.9990、-999.9990、0.0000（符号なし）<br>・手順 2: 10 ms に送れる 115 文字より短い | SPEC-FW-014 |
+| IT-TUNE-07 | `SendsInverterSignals`<br>実機インバータの値と状態を、決まった単位で送る | 1. 運転中の値を用意し、足した 13 の変数を 4 個ずつ選んで、値の行を作る<br>2. 電流を計測できず FAULT になったときの値で、ゲート・状態・異常停止・W 相の電流の行を作る | ・手順 1: デューティ比は % に換算し、ほかはそのままの値になる<br>・手順 2: ゲートは 0、状態は 2、異常停止は 1、電流は -999.9990 | SPEC-FW-014 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:c:IT-TUNE:end -->
@@ -686,7 +688,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 
 #### 5.3.3 仮想評価ボード `tools/virtual-board`
 
-実機と同じファームウェア（`nucleo_g474re.elf`）を動かし、UART の指令で操作する。結果は、UART の記録と、仮想モータの電流・回転速度で確かめる。テストコードは [nucleo_g474re.robot](../../../tools/virtual-board/tests/nucleo_g474re.robot)（この表は手で書いているので、テストを変えたら直す）。リアルタイム OS の ASP3 を使うファームウェア（`nucleo_g474re_asp3.elf`）も、同じ 16 件で確かめる。調整用のファームウェア（`nucleo_g474re_tune.elf`）は、VB-16 を除く 15 件と TN-01〜05（[tuning.robot](../../../tools/virtual-board/tests/tuning.robot)）で確かめる。Rust 版の調整用も同じ 20 件である。ASP3 を使う調整用のファームウェア（`nucleo_g474re_asp3_tune.elf`）は、同じ 20 件と TN-06〜09 で確かめる。タスクの周期のテスト（RT-01〜10）は [rtos/README.md](../../rtos/README.md) にある。
+実機と同じファームウェア（`nucleo_g474re.elf`）を動かし、UART の指令で操作する。結果は、UART の記録と、仮想モータの電流・回転速度で確かめる。テストコードは [nucleo_g474re.robot](../../../tools/virtual-board/tests/nucleo_g474re.robot)（この表は手で書いているので、テストを変えたら直す）。リアルタイム OS の ASP3 を使うファームウェア（`nucleo_g474re_asp3.elf`）も、同じ 16 件で確かめる。調整用のファームウェア（`nucleo_g474re_tune.elf`）は、VB-16 を除く 15 件と TN-01〜05・10（[tuning.robot](../../../tools/virtual-board/tests/tuning.robot)）で確かめる。Rust 版の調整用も同じ 20 件である。ASP3 を使う調整用のファームウェア（`nucleo_g474re_asp3_tune.elf`）は、同じ 20 件と TN-06〜09 で確かめる。タスクの周期のテスト（RT-01〜10）は [rtos/README.md](../../rtos/README.md) にある。
 
 | ID | 目的 | 手順 | 期待値 | 検証する仕様 |
 |---|---|---|---|---|
@@ -715,6 +717,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | TN-07 | FAULT の前後の電流を、1 ms ごとに残して送る | `capture on`、`run 50`、負荷 20 N·m。送っている間に `params` | 500 行が 1 ms ごとに並び、0.01 s ごとの値が CSV と同じ。FAULT の前に、15 A を超えた行と判定の回数 1〜4 が続く。CSV の行は抜けず、どの 0.1 s も 115200 bit/s 未満 | SPEC-FW-016 |
 | TN-08 | 運転を続けたまま、指令した時刻の前後を見られる | `capture on` の前に `capture now`。変数を 4 個選んで運転し、`capture now` を 2 回 | 始める前と、送り終わる前は断る。500 行が並び、運転を続ける。CSV と変数の行は抜けず、どの 0.1 s も 115200 bit/s 未満 | SPEC-FW-016・014 |
 | TN-09 | 記録の有無で、FAULT になる時刻が変わらない | `capture off` と `capture on` で、同じ時刻に負荷 20 N·m | FAULT の行の時刻が同じで、電流のピークの差が 0.02 A 未満 | SPEC-FW-016 |
+| TN-10 | 三相の電流・電圧・デューティ比と、状態の信号が、運転と遮断に合う | `run 5`（10 ms ごとの記録で波形が分かる 5 Hz）。4 個ずつ選び直し、最後に `run 50`、負荷 20 N·m | 三相の電流は和が 0 で、最大が保護に使う電流と同じ。電圧は位相どおりの正弦波。デューティ比から求めた線間電圧は 20 V。FAULT でゲートが 0、異常停止が 1 になる。CSV の行は抜けない | SPEC-FW-014, SPEC-HW-018 |
 
 ### 5.4 システム統合テスト（SIT）
 
@@ -739,7 +742,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | SIT-TOOL-06 | `test_changes_parameters_of_built_sim_inv`<br>ビルド済みの sim_inv の設定値を、運転中に変える | 1. 取得を始めて params を送り、一覧が届くまで待つ<br>2. run 50 で RUN になるまで待ち、V/f 比を 3 に、過電流しきい値を 10 に変える指令を送る<br>3. 周波数が 50 Hz になるまで待つ | ・手順 1: 7 つの設定値が届き、範囲は最小 ≦ 今の値 ≦ 最大<br>・手順 2: V/f 比は成功、過電流しきい値は STOP のときだけという理由で断られる<br>・手順 3: 電圧は 150 V（3 V/Hz × 50 Hz）。捨てた行はない | SPEC-TOOL-015<br>SPEC-TOOL-016<br>SPEC-TOOL-017 |
 | SIT-TOOL-07 | `test_watches_variables_of_built_sim_inv`<br>ビルド済みの sim_inv の変数を選んで受け取る | 1. 取得を始めて vars を送り、一覧が届くまで待つ<br>2. 一覧の 10 すべてを選び、run 50 で 20 Hz を超えるまで待つ | ・手順 1: 10 の信号が、種類と一緒に届く<br>・手順 2: 同じ時刻の出力周波数・電圧・電流は、波形の行の値と一致する。目標周波数は 50 Hz になる。捨てた行はない | SPEC-TOOL-018<br>SPEC-TOOL-019 |
 | SIT-TOOL-08 | `test_tunes_vector_control_of_built_sim_inv`<br>ビルド済みの sim_inv のベクトル制御を、1 ms ごとに計測しながら調整する | 1. --control vector で取得を始め、変数と設定値の一覧が届くまで待つ<br>2. 間隔を 1 ms にして iq_a・iq_ref_a・load_nm を選び、run 20 で 20 Hz になるまで待つ<br>3. 負荷トルクを 2 N·m に変え、0.3 s 待つ | ・手順 1: 30 の信号、15 の設定値、間隔 10 ms と 1 ms<br>・手順 2: 値の行は 1 ms ごとに抜けなく届く<br>・手順 3: q 軸電流が、2 N·m に必要な 3.3 A（2 ÷ (1.5 × 極対数 2 × 0.2 Wb)）以上に増える。捨てた行はない | SPEC-TOOL-018<br>SPEC-TOOL-021 |
-| SIT-TOOL-09 | `test_tunes_on_board`<br>評価ボードの変数を選び、設定値を変えて、波形で確かめる | 前提: 調整用のファームウェア（nucleo_g474re_tune か nucleo_g474re_asp3_tune）が実時間で動いている<br>1. STOP の行が届いたら、変数と設定値の一覧を頼み、届くまで待つ<br>2. current_a・target_hz・run_cmd・oc_count を選び、過電流しきい値を 12 A、加減速レートを 100 Hz/s にする<br>3. run 50 で 50 Hz になるまで待ち、過電流しきい値を 15 A に戻す指令を送る<br>4. 軸を固定し、FAULT になるまで待つ | ・手順 1: 6 つの変数（選べるのは 4 個まで）と 5 つの設定値<br>・手順 2: どちらも受け付けられ、変更の記録が 2 つ残る<br>・手順 3: 加速の傾きは 100 Hz/s。しきい値は STOP のときだけという理由で断られ、12 A のまま<br>・手順 4: 過電流の判定が続いた回数が増える（ASP3 を使う版は、10 ms の間に遮断まで進むので調べない）。波形の行は 0.01 s ごとに抜けなく届き、捨てた行はない | SPEC-TOOL-022 |
+| SIT-TOOL-09 | `test_tunes_on_board`<br>評価ボードの変数を選び、設定値を変えて、波形で確かめる | 前提: 調整用のファームウェア（nucleo_g474re_tune か nucleo_g474re_asp3_tune）が実時間で動いている<br>1. STOP の行が届いたら、変数と設定値の一覧を頼み、届くまで待つ<br>2. current_a・target_hz・run_cmd・oc_count を選び、過電流しきい値を 12 A、加減速レートを 100 Hz/s にする<br>3. run 50 で 50 Hz になるまで待ち、過電流しきい値を 15 A に戻す指令を送る<br>4. 軸を固定し、FAULT になるまで待つ | ・手順 1: ディジタル信号・アナログ信号・変数の 19（選べるのは 4 個まで）と 5 つの設定値<br>・手順 2: どちらも受け付けられ、変更の記録が 2 つ残る<br>・手順 3: 加速の傾きは 100 Hz/s。しきい値は STOP のときだけという理由で断られ、12 A のまま<br>・手順 4: 過電流の判定が続いた回数が増える（ASP3 を使う版は、10 ms の間に遮断まで進むので調べない）。波形の行は 0.01 s ごとに抜けなく届き、捨てた行はない | SPEC-TOOL-022 |
 | SIT-TOOL-10 | `test_receives_capture_on_board`<br>FAULT の前後の電流を、評価ボードから 1 ms ごとに受け取る | 前提: ASP3 を使う調整用のファームウェア（nucleo_g474re_asp3_tune）が実時間で動いている。ほかの版では飛ばす<br>1. 変数の一覧を頼み、記録ができる接続先と分かったら、記録を始める<br>2. run 50 で 50 Hz になったら、負荷トルクを 20 N·m にして、FAULT の記録が届くまで待つ | ・記録は 500 行で、1 ms ごとに並び、0.01 s ごとの電流は波形の行と同じ<br>・FAULT の前の 4 行は、しきい値 15 A を超え、判定の回数が 1〜4<br>・波形の行は 0.01 s ごとに抜けなく届き、捨てた行はない | SPEC-TOOL-023 |
 | SIT-TOOL-11 | `test_changes_load_with_firmware_on_board`<br>仮想モータの負荷トルクを変え、波形で確かめる | 前提: 仮想評価ボードが実時間で動いている（どのファームウェアでもよい）<br>1. 負荷トルクの値を頼む。run 50 で 50 Hz になるまで待つ<br>2. 負荷トルクを 5 N·m にする<br>3. 範囲の外（-0.1・30.1）、数でない値（NaN・5x）、知らない名前、知らない指令、長すぎる行を送る<br>4. 30 N·m にして、FAULT になるまで待つ<br>5. 評価ボードをリセットし、負荷トルクの値を頼む | ・手順 1: 0 N·m、範囲は 0〜30 N·m<br>・手順 2: 受け付けた時刻は波形の時刻と 0.1 s 以内で合い、電流の最大が 1 A より大きく増える。RUN のまま<br>・手順 3: すべて断り、5 N·m のまま<br>・手順 4: 過電流の保護が働いて FAULT になる<br>・手順 5: 0 N·m に戻る | SPEC-TOOL-025<br>SPEC-TOOL-026 |
 | SIT-TOOL-12 | `test_disturbs_motor_with_firmware_on_board`<br>ノイズ・センサのずれ・直流電圧を、決めた時間だけ変える | 前提: 仮想評価ボードが実時間で動いている（どのファームウェアでもよい）<br>1. 停止中に、ノイズ 3 A を 0.5 s、センサのずれ -4 A を 0.5 s の順に起こす<br>2. 範囲の外の値（20.1 A・-20.1 A・401 V・故障の 0.5 と 2）と時間（0・61・x）を送る<br>3. 50 Hz で運転し、直流電圧を 160 V に 1 s だけ下げる<br>4. 停止し、直流電圧を 300 V に変えてから、センサのずれ 16 A を 0.5 s 起こし、評価ボードをリセットする | ・手順 1: ノイズの間の電流は毎回変わり、6 A 以下（W 相は U 相と V 相から計算するので、最大 2 倍）。ずれの間は 4 A。どちらも 0.5 s（1 ms 以内）で元に戻り、電流は 0 A になる<br>・手順 2: すべて断り、値は変わらない<br>・手順 3: 運転を続けたまま、1 s で 320 V に戻る<br>・手順 4: FAULT になる。リセットすると直流電圧は 320 V、ずれは 0 A に戻る | SPEC-TOOL-026<br>SPEC-TOOL-027<br>SPEC-TOOL-028<br>SPEC-TOOL-035 |
@@ -796,7 +799,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | テスト結果 | ctest のテスト（コンポーネント・コンポーネント統合・システム・受け入れ・静的な検査）がすべて成功 | ✅ |
 | カバレッジ（library ＋ app ＋ middleware ＋ HAL の実装、gcovr） | 行・関数・分岐すべて 100%（行か分岐が届かなければ `just cov` が失敗） | ✅ 100% |
 | 仮想評価ボードのテスト | VB のすべてが成功 | ✅ |
-| 仮想評価ボードのテスト（調整用のファームウェア） | VB-16 を除く VB と、TN-01〜05 がすべて成功 | ✅ |
+| 仮想評価ボードのテスト（調整用のファームウェア） | VB-16 を除く VB と、TN-01〜05・10 がすべて成功 | ✅ |
 | 仮想評価ボードのテスト（ASP3 を使う、調整用のファームウェア） | VB-16 を除く VB と、TN のすべてが成功 | ✅ |
 | 仮想評価ボードのテスト（ASP3 を使う版） | VB のすべてと、タスクのテスト（RT）のすべてが成功（内容は [rtos/README.md](../../rtos/README.md)） | ✅ |
 | システム統合テスト | C 言語版を相手に、SIT-TOOL のすべてが成功 | ✅ |
@@ -891,6 +894,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-HW-03 | SPEC-HW-014 運転中に電流計測に失敗したとき（前の制御周期から AD 変換が 1 回も終わっていないときを含む）は、 電流の計測値を無限大とし、過電流保護で停止させる | `hal_read_current_a` | IT-STM-03, テスト | ✅ |
 | REQ-HW-03 | SPEC-HW-015 外部の遮断信号（過電流検出回路やゲートドライバの異常出力、Low で遮断）が約 50 ns 以上続いたら、 ソフトウェアを介さずに全相の上下アームをオフにする | `start_timer` | UT-STM-05 | ✅ |
 | REQ-HW-03 | SPEC-HW-016 遮断信号で遮断したら、信号が戻っても自動では復帰しない。遮断の記録を Application 層に伝え、 記録が残っている間は電圧の指令を受けてもゲートを有効にしない | `hal_poll_hw_trip`, `hal_set_pwm_voltage` | IT-STM-02, UT-STM-15 | ✅ |
+| REQ-HW-04 | SPEC-HW-018 ゲートの状態・三相の電流・三相の電圧（モータの中性点に対する、キャリア周期の平均）・三相のデューティ比・出力の位相を まとめて読める。電流は保護の判定に使った値とし、読んでも、次の計測と保護の判定は変わらない | `stm32_inverter_measure`, `stm32_pwm_calc_phase_voltage` | UT-STM-18 | ✅ |
 | REQ-TASK-01 | SPEC-TASK-001 タイマ割り込みの処理 1 回につき、制御周期の処理を 1 回行う | `control_task_init`, `control_task_on_timer` | IT-CTRL-05, UT-TASK-01, UT-TASK-02 | ✅ |
 | REQ-TASK-01 | SPEC-TASK-002 割り込みの間隔の最小・最大、設定した周期と間隔の差（絶対値）の最大（ジッタ）、割り込みの処理時間の最大を、 32 ビットのカウンタで計測する。カウンタが一周しても正しく計測し、計測は途中でやり直せる | `clear_timing`, `control_task_get_timing`, `control_task_on_control`, `control_task_on_timer`, `control_task_reset_timing`, `update_exec`, `update_interval` | UT-TASK-03, UT-TASK-04, UT-TASK-05, UT-TASK-08 | ✅ |
 | REQ-TASK-02 | SPEC-TASK-003 制御周期の処理・指令・状態の読み出しは、割り込み禁止区間の中で行う。1 回で読んだ状態は、同じ制御周期の値とする | `control_task_get_param`, `control_task_get_param_range`, `control_task_get_status`, `control_task_get_timing`, `control_task_on_control`, `control_task_on_protect`, `control_task_on_timer`, `control_task_reset_fault`, `control_task_reset_timing`, `control_task_set_param`, `control_task_start`, `control_task_stop` | UT-TASK-02, UT-TASK-06, UT-TASK-07, UT-TASK-10 | ✅ |
@@ -920,7 +924,7 @@ C 言語版と Rust 版の一致は、CI の `rust` ジョブで確かめる。
 | REQ-FW-03 | SPEC-FW-011 10 ms ごとの処理が間に合わないときも、過電流の遮断と、運転・停止の指令の受け付けを続ける | `command_task`, `periodic_task` | テスト | ✅ |
 | REQ-FW-04 | SPEC-FW-012 調整用のファームウェアは、UART の指令で、V/f 比・加減速レート・出力電圧上限・過電流しきい値・過電流の判定回数の 一覧を返し、1 つずつ変える。範囲・断る理由・返事の形式は、シミュレータ（SPEC-PARAM-001・002）と同じとする | `ParamEntry`, `inverter_tune_execute`, `inverter_tune_list_line` | IT-TUNE-01, IT-TUNE-02 | ✅ |
 | REQ-FW-04 | SPEC-FW-013 調整用のファームウェアでも、過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、 起動したときの値より大きくできない（SPEC-PARAM-003 と同じ）。ハードウェアの遮断（SPEC-HW-015）の電流は変えられない | `ParamEntry`, `inverter_tune_execute` | IT-TUNE-02, IT-TUNE-03 | ✅ |
-| REQ-FW-04 | SPEC-FW-014 調整用のファームウェアは、名前で選んだ変数（出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数のうち 4 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として送る。4 個選んでも CSV の行は抜けない | `ParamEntry`, `inverter_tune_execute`, `inverter_tune_list_line`, `inverter_tune_row` | IT-TUNE-01, IT-TUNE-04, IT-TUNE-05 | ✅ |
+| REQ-FW-04 | SPEC-FW-014 調整用のファームウェアは、名前で選んだ変数（出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数・ゲートの状態・状態・異常停止・ 三相の電流と電圧とデューティ比・出力の位相のうち 4 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として送る。4 個選んでも CSV の行は抜けない | `ParamEntry`, `inverter_tune_execute`, `inverter_tune_list_line`, `inverter_tune_row` | IT-TUNE-01, IT-TUNE-04, IT-TUNE-05, IT-TUNE-07 | ✅ |
 | REQ-FW-04 | SPEC-FW-015 調整用でないファームウェア（実機に書き込むもの）は、設定値を変える指令・変数を選ぶ指令・1 ms ごとの記録の指令を断り、動作を変えない | — | テスト | ✅ |
 | REQ-FW-04 | SPEC-FW-016 ASP3 を使う調整用のファームウェアは、UART の指令で 1 ms ごとの記録を始めると、FAULT になったときか、指令したときに、 その前 400 ms と後 100 ms の電流と、過電流の判定が続いた回数を、1 ms ごとに 1 行として送る。 記録は保護の判定の後に値を写すだけで、出力・FAULT になる時刻・CSV の行を変えない | `execute_capture`, `inverter_app_on_capture`, `inverter_capture_line`, `inverter_capture_record`, `inverter_capture_request`, `send_capture`, `static const char *const g_names[] = {"o` | UT-CAP-01, UT-CAP-02, UT-CAP-03, UT-CAP-04, UT-CAP-05, UT-CAP-06, UT-CAP-07 | ✅ |
 

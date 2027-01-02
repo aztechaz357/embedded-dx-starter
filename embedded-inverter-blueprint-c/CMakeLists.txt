@@ -291,7 +291,7 @@ if(BUILD_TESTING)
     # 調整用のファームウェアの指令（マイコンに依存しない部分）を、シミュレータの返事と比べる
     add_level_test(integration test_inverter_tune LIBS sim_options)
     target_sources(test_inverter_tune PRIVATE firmware/inverter_tune.c)
-    target_include_directories(test_inverter_tune PRIVATE firmware)
+    target_include_directories(test_inverter_tune PRIVATE firmware layers/03_hal/stm32/include)
 
     # ---- システムテスト・受け入れテスト ----
     # ビルドした sim_inv を別プロセスとして動かす

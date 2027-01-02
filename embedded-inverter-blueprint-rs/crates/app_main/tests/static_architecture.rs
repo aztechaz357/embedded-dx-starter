@@ -71,7 +71,7 @@ impl Layer {
                 Self::Hal,
                 Self::HalImpl,
             ],
-            Self::TunePart => &[Self::App, Self::Middleware],
+            Self::TunePart => &[Self::App, Self::Middleware, Self::HalImpl],
             Self::App => &[Self::Middleware, Self::Library],
             Self::Middleware => &[Self::Hal, Self::Library],
             Self::HalImpl => &[Self::Hal, Self::HalImpl, Self::Hardware, Self::Library],

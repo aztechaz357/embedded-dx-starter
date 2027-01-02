@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 HEADER = "time_s,state,freq_hz,voltage_v,current_a"
@@ -109,6 +110,70 @@ class BoardLog:
             expected = [row[0], *(row[columns.index(n)] for n in names)]
             if any(abs(float(a) - float(b)) > 0.0051 for a, b in zip(expected, values)):
                 raise AssertionError(f"{csv!r} does not match {watched!r}")
+
+    def _watched(self, names: str) -> list[tuple[float, ...]]:
+        """その変数を選んでから、次に選び直すまでの値を返す.
+
+        Args:
+            names: 選んだ変数（コンマ区切り）
+
+        """
+        lines = self._lines()
+        rows: list[tuple[float, ...]] = []
+        for line in lines[lines.index(f"# ok watch {names}") + 1 :]:
+            if line.startswith("# ok watch"):
+                break
+            if line.startswith("@"):
+                rows.append(tuple(float(v) for v in line.split(",")[1:]))
+        if len(rows) < 20:
+            raise AssertionError(f"{names}: only {len(rows)} rows")
+        return rows
+
+    def phase_currents_should_match_measured(self) -> None:
+        """三相の電流の和が 0 で、大きさの最大が、保護に使う電流と同じになる."""
+        rows = self._watched("iu_a,iv_a,iw_a,current_a")
+        for row in rows:
+            if abs(sum(row[:3])) > 0.0005 or abs(max(row[:3], key=abs) - row[3]) > 0.0005:
+                raise AssertionError(f"phase currents do not match: {row}")
+        if not min(r[0] for r in rows) < -0.1 < 0.1 < max(r[0] for r in rows):
+            raise AssertionError("iu_a does not alternate")
+
+    def phase_voltages_should_follow_phase(self, line_v: str) -> None:
+        """三相の電圧が、送られてきた位相の正弦波になる.
+
+        Args:
+            line_v: 線間電圧の実効値 [V]
+
+        """
+        peak = float(line_v) * math.sqrt(2 / 3)
+        rows = self._watched("vu_v,vv_v,vw_v,phase_rad")
+        for *volts, phase in rows:
+            expected = [peak * math.sin(phase - 2 * math.pi * k / 3) for k in range(3)]
+            if any(abs(a - b) > 0.02 * peak for a, b in zip(volts, expected)):
+                raise AssertionError(f"{volts} at {phase} rad, expected {expected}")
+        if max(r[3] for r in rows) - min(r[3] for r in rows) < 5:
+            raise AssertionError("phase_rad does not turn")
+
+    def duties_should_make_line_voltage(self, line_v: str, dc_v: str) -> None:
+        """ゲートが有効で、デューティ比の差から求めた線間電圧が、指令と同じ大きさになる.
+
+        Args:
+            line_v: 線間電圧の実効値 [V]
+            dc_v: 直流電圧 [V]
+
+        """
+        for u, v, w, gate in self._watched("duty_u,duty_v,duty_w,gate_on"):
+            squares = (u - v) ** 2 + (v - w) ** 2 + (w - u) ** 2
+            volts = math.sqrt(squares / 3) * float(dc_v) / 100
+            if gate != 1 or abs(volts - float(line_v)) > 0.02 * float(line_v):
+                raise AssertionError(f"{volts} V from {(u, v, w)}, gate {gate}")
+
+    def digital_signals_should_show_trip(self) -> None:
+        """運転中は (ゲート 1, 状態 1, 異常 0)、止まった後は (0, 2, 1) で、ほかの組み合わせがない."""
+        rows = self._watched("gate_on,state,fault,run_cmd")
+        seen = list(dict.fromkeys(r[:3] for r in rows))
+        if seen != [(1, 1, 0), (0, 2, 1)]:
+            raise AssertionError(f"gate_on, state, fault: {seen}")
 
     def uart_load_should_be_below(self, bits_per_second: str) -> None:
         """どの 0.1 s（記録 10 行分）でも、送った量が UART の速さに収まる.

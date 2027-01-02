@@ -1,6 +1,6 @@
 /**
  * @file test_stm32_inverter.cpp
- * @brief HAL 層の実機の実装（STM32）のコンポーネントテスト（UT-STM-01〜13・15）
+ * @brief HAL 層の実機の実装（STM32）のコンポーネントテスト（UT-STM-01〜13・15・18）
  *
  * @par テスト対象
  * stm32_pwm_calc.h の計算と、stm32_inverter.h のレジスタ操作。
@@ -508,6 +508,77 @@ TEST_F(Stm32Test, CommandDoesNotOverrideHardwareBreak)
     hal_.gate_shutdown(hal_.ctx);
     hal_.set_pwm_voltage(hal_.ctx, 200.0f, 50.0f);
     EXPECT_TRUE(GateOn());
+}
+
+/**
+ * @test UT-STM-18 今の値をまとめて読んでも、計測と保護に影響しない
+ * @par 目的
+ * 観測用の値が実際の出力と合い、読むことで次の電流の判定を誤らせないことを確認する。
+ * @verifies SPEC-HW-018
+ * @par 技法
+ * 状態遷移テスト（起動直後・運転・ハードウェアの遮断・計測の停止）
+ * @par 手順
+ * -# 初期化の直後に読む
+ * -# 200 V・50 Hz で 30 回更新し、U 相 3 A・V 相 -5 A の電流を読んでから、値を 2 回読む
+ * -# もう一度電流を読む前に変換を終わらせ、値を読んでから電流を読む
+ * -# ハードウェアの遮断を起こして読む
+ * -# 変換が終わらないまま電流を読んでから、値を読む
+ * @par 期待値
+ * - 手順 1: ゲートは遮断、電流・電圧・位相は 0、デューティ比は 0.5
+ * - 手順 2: 2 回とも同じ。電流は 3・-5・2 A。デューティ比は比較レジスタの値、電圧の和は 0 で、U-V 間の電圧はデューティ比の差 × 320 V。位相は 30 × 50 / 10000 回転
+ * - 手順 3: 電流は有限（計測の故障と判定しない）
+ * - 手順 4: ゲートは遮断、電圧は 0
+ * - 手順 5: 電流の大きさは三相とも無限大
+ */
+TEST_F(Stm32Test, MeasureDoesNotDisturbProtection)
+{
+    Stm32Measure m{};
+    Init();
+    stm32_inverter_measure(&inv_, &m);
+    EXPECT_FALSE(m.gate_on);
+    EXPECT_FLOAT_EQ(m.phase_rad, 0.0f);
+    for (int i = 0; i < 3; i++) {
+        EXPECT_FLOAT_EQ(m.current_a[i], 0.0f) << i;
+        EXPECT_FLOAT_EQ(m.voltage_v[i], 0.0f) << i;
+        EXPECT_FLOAT_EQ(m.duty[i], 0.5f) << i;
+    }
+
+    hal_.set_pwm_voltage(hal_.ctx, 200.0f, 50.0f);
+    for (int i = 0; i < 30; i++) {
+        PwmUpdate();
+    }
+    SetCurrent(3.0f, -5.0f);
+    (void)hal_.read_current_a(hal_.ctx);
+    for (int n = 0; n < 2; n++) {
+        stm32_inverter_measure(&inv_, &m);
+        EXPECT_TRUE(m.gate_on);
+        EXPECT_NEAR(m.current_a[0], 3.0f, 1e-4f);
+        EXPECT_NEAR(m.current_a[1], -5.0f, 1e-4f);
+        EXPECT_NEAR(m.current_a[2], 2.0f, 1e-4f);
+        EXPECT_FLOAT_EQ(m.duty[0], static_cast<float>(g_tim.CCR1) / 8500.0f);
+        EXPECT_FLOAT_EQ(m.duty[1], static_cast<float>(g_tim.CCR2) / 8500.0f);
+        EXPECT_FLOAT_EQ(m.duty[2], static_cast<float>(g_tim.CCR3) / 8500.0f);
+        EXPECT_NE(m.duty[0], m.duty[1]);
+        EXPECT_NEAR(m.voltage_v[0] + m.voltage_v[1] + m.voltage_v[2], 0.0f, 1e-3f);
+        EXPECT_NEAR(m.voltage_v[0] - m.voltage_v[1], (m.duty[0] - m.duty[1]) * 320.0f, 1e-3f);
+        EXPECT_NEAR(m.phase_rad, 0.3f * std::acos(-1.0f), 1e-4f);
+    }
+
+    g_adc.ISR = ADC_ISR_JEOS;
+    stm32_inverter_measure(&inv_, &m);
+    EXPECT_TRUE(std::isfinite(hal_.read_current_a(hal_.ctx)));
+
+    HardwareBreak();
+    stm32_inverter_measure(&inv_, &m);
+    EXPECT_FALSE(m.gate_on);
+    EXPECT_FLOAT_EQ(m.voltage_v[0], 0.0f);
+
+    g_adc.ISR = 0U;
+    EXPECT_TRUE(std::isinf(hal_.read_current_a(hal_.ctx)));
+    stm32_inverter_measure(&inv_, &m);
+    for (const float i : m.current_a) {
+        EXPECT_TRUE(std::isinf(i));
+    }
 }
 
 } // namespace

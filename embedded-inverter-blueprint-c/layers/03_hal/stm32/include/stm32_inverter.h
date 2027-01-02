@@ -32,6 +32,7 @@
 #include <stdint.h>
 
 #include "hal_inverter.h"
+#include "stm32_pwm_calc.h"
 #include "stm32_registers.h"
 
 #ifdef __cplusplus
@@ -66,7 +67,9 @@ typedef struct Stm32Inverter {
     volatile float voltage_v; /**< 線間電圧の指令（実効値）[V] */
     volatile float freq_hz;   /**< 出力周波数の指令 [Hz] */
     volatile bool gate_on;    /**< ゲート有効フラグ */
-    float phase_turns;        /**< U 相の位相 [回転]（更新割り込みだけが使う） */
+    float phase_turns; /**< U 相の位相 [回転]（書くのは更新割り込みだけ） */
+    float iu_a;        /**< 直近に読んだ U 相の電流 [A] */
+    float iv_a;        /**< 直近に読んだ V 相の電流 [A] */
 } Stm32Inverter;
 
 /**
@@ -87,6 +90,19 @@ bool stm32_inverter_init(Stm32Inverter *inv, const Stm32InverterPort *port,
  * @trace SPEC-HW-002 SPEC-HW-003
  */
 void stm32_inverter_on_pwm_update(Stm32Inverter *inv);
+
+/**
+ * @brief 観測のために、今の値をまとめて読む（出力と保護の動作には影響しない）
+ *
+ * 電流は ADC を読み直さず、保護の判定で読んだ値を返す。読み直すと変換終了の記録が消え、
+ * 次の判定が計測の故障と誤るためである。
+ * 更新割り込みと制御周期の割り込みが書く値を読むので、割り込み禁止区間で呼ぶ。
+ *
+ * @param inv          実機インバータ
+ * @param[out] measure 今の値
+ * @trace SPEC-HW-018
+ */
+void stm32_inverter_measure(const Stm32Inverter *inv, Stm32Measure *measure);
 
 /**
  * @brief 実機インバータを HAL インタフェースとして公開する

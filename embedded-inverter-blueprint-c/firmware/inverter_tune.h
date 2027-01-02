@@ -4,7 +4,8 @@
  *
  * 形式と、断る理由の文は、PC のシミュレータ（app_main/sim_debug.h・sim_watch.h）と同じにする。違うのは次の点:
  *
- * - 模擬モータの定数・負荷・ゲートの状態はない（モータは仮想評価ボードの側にある）
+ * - 模擬モータの定数と負荷はない（モータは仮想評価ボードの側にある）
+ * - 三相のデューティ比と、出力の位相がある
  * - 同時に選べる変数は INVERTER_WATCH_MAX 個まで。`vars` の返事の終わりに `# max <数>` で知らせる
  * - 変数を送る間隔は 10 ms だけ
  *
@@ -20,10 +21,17 @@
 
 #include "control_task.h"
 #include "inverter_app.h"
+#include "stm32_pwm_calc.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** @brief 記録の 1 行分の、すべての変数の元になる値（同じ割り込み禁止区間で読む） */
+typedef struct InverterSignals {
+    ControlStatus status; /**< 制御の状態 */
+    Stm32Measure measure; /**< 実機インバータの値 */
+} InverterSignals;
 
 /**
  * @brief 設定値か変数の指令を 1 つ実行し、返事を作る
@@ -53,12 +61,12 @@ bool inverter_tune_list_line(InverterReplyKind kind, const ControlTask *task, si
  * @brief 選んだ変数の値の行を作る（改行を含む）
  * @param watch     選んだ変数（1 個以上）
  * @param tick      記録の行の番号
- * @param status    その行の値
+ * @param signals   その行の値
  * @param[out] line 行
  * @param size      line の大きさ [byte]
  * @trace SPEC-FW-014
  */
-void inverter_tune_row(const InverterWatch *watch, uint32_t tick, const ControlStatus *status,
+void inverter_tune_row(const InverterWatch *watch, uint32_t tick, const InverterSignals *signals,
                        char *line, size_t size);
 
 #ifdef __cplusplus
