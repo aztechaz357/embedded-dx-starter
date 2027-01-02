@@ -47,6 +47,8 @@ class Source(ABC):
     simulation = False
     #: True: 設定値と変数の一覧を頼んでみる（対応していない接続先は断るか、返事をしない）
     queryable = False
+    #: True: 接続先が自分の標準シナリオで動く（テストシナリオの指令と重なる）
+    scripted = False
 
     def __init__(self) -> None:
         """停止の合図と、送信のロックを用意する."""

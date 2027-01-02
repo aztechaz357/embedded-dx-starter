@@ -1,0 +1,14 @@
+stateDiagram-v2
+    %% 題名: 単位ステップ応答（標準のゲイン）
+    %% 接続先: vector
+    %% 表示: speed_hz, iq_ref_a
+    %% 速度の目標を 0 Hz から 1 Hz へ一気に上げ、行き過ぎが小さく、すぐに収まることを確かめる
+    [*] --> ステップ : accel_rate_hz_s = 200, run 1
+    ステップ --> 不合格 : when state == FAULT
+    ステップ --> 不合格 : when speed_hz > 1.3
+    ステップ --> 収束の確認 : after 1.0 s
+    収束の確認 --> 不合格 : when speed_hz > 1.05
+    収束の確認 --> 不合格 : when speed_hz < 0.95
+    収束の確認 --> 合格 : after 2.0 s
+    合格 --> [*]
+    不合格 --> [*]

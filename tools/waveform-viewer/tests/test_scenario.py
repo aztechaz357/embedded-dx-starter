@@ -1,4 +1,4 @@
-"""テストシナリオの読み取り（scenario）と実行（scenario_run）のコンポーネントテスト（UT-SCN-01〜10）."""
+"""テストシナリオの読み取り（scenario）と実行（scenario_run）のコンポーネントテスト（UT-SCN-01〜13）."""
 
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from waveform_viewer import scenario_run
-from waveform_viewer.__main__ import main
+from waveform_viewer import scenario_run, templates
+from waveform_viewer.__main__ import build_parser, main, make_source
 from waveform_viewer.acquisition import Acquisition
 from waveform_viewer.buffer import SampleBuffer
-from waveform_viewer.scenario import Scenario, ScenarioError, load, parse
-from waveform_viewer.scenario_run import Outcome, ScenarioRunner
+from waveform_viewer.scenario import TARGETS, Scenario, ScenarioError, load, parse
+from waveform_viewer.scenario_run import Outcome, ScenarioRunner, target_of
 from waveform_viewer.sources import Source
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "scenarios"
@@ -148,6 +148,48 @@ class FakeMotor(Source):
 
     def _close(self) -> None:
         """閉じる資源はない."""
+
+
+class FakeSim(FakeBoard):
+    """シミュレータの代わり: 波形と同じ接続で、設定値を変える.
+
+    抵抗は、インダクタンスの 100 倍までしか受け付けない（sim_inv の V/f 制御と同じ）。
+    """
+
+    simulation = True
+
+    def __init__(self) -> None:
+        """起動したときの値で作る."""
+        super().__init__()
+        self.values = {"motor_r_ohm": 20.0, "motor_l_h": 0.5, "oc_threshold_a": 15.0}
+        self.stubborn = False  #: True なら、設定値の変更をすべて断る
+
+    def send(self, line: str) -> None:
+        """設定値の指令に返事をし、ほかは評価ボードの代わりと同じに扱う."""
+        super().send(line)
+        match line.split():
+            case ["params"]:
+                for name, value in self.values.items():
+                    when = "stop" if name == "oc_threshold_a" else "any"
+                    self.replies.put(f"# param {name} {value:g} 0.1 1000 X {when}")
+                self.replies.put("# end params")
+            case ["set", name, text]:
+                new = {**self.values, name: float(text)}
+                if self.stubborn or new["motor_r_ohm"] > 100 * new["motor_l_h"]:
+                    self.replies.put(f"# error set {name} 範囲の外です")
+                    return
+                self.values = new
+                self.replies.put(f"# ok set {name} {float(text):g} {self.time_s:.2f}")
+
+
+@pytest.fixture
+def sim() -> Iterator[tuple[FakeSim, Acquisition]]:
+    """つないだシミュレータの代わり."""
+    source = FakeSim()
+    acq = Acquisition(source, SampleBuffer())
+    acq.start()
+    yield source, acq
+    acq.stop()
 
 
 @pytest.fixture
@@ -502,3 +544,136 @@ def test_headless_scenario_returns_result(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit) as e:
         main(options)
     assert e.value.code == 2 and "1 行目" in capsys.readouterr().err
+
+
+# UT-SCN-11 題名・接続先・表示・説明を読む
+#
+# - **目的**: テンプレートの一覧に出す内容と、波形に出す変数を、図と同じファイルに書けることを確認する。
+# - **技法**: 同値分割（書いてある・書いてない）、エラー推測（ない接続先・名前でない文字）
+# - **手順**:
+#   1. 題名・接続先・表示と、始めの矢印の前と後に注釈を書いた図を読む
+#   2. 何も書いていない図を読む
+#   3. ない接続先と、空白を含む変数の名前を書いた図を読む
+# - **期待値**:
+#   - 手順 1: 書いたとおりに読む。表示の変数は、条件に使う変数の後に並び、重ならない。説明は、始めの矢印の前の注釈だけ
+#   - 手順 2: 題名・接続先・表示・説明は空
+#   - 手順 3: 2 つとも、行の番号と理由を付けて断る
+# - **Verifies**: SPEC-TOOL-051
+def test_reads_notes():
+    s = scenario(
+        "%% 題名: 応答を見る",
+        "%% 接続先: vf, board",
+        "%% 表示: oc_count, target_hz, freq_hz",
+        "%% 説明の 1 行目",
+        "%% 2 行目",
+        "[*] --> a",
+        "%% 途中の注釈",
+        "a --> 合格 : when target_hz > 1",
+    )
+    assert (s.title, s.targets) == ("応答を見る", ("vf", "board"))
+    assert s.note == "説明の 1 行目\n2 行目"
+    assert s.variables == ("target_hz", "oc_count")
+    plain = scenario("[*] --> a", "a --> 合格 : after 1 s")
+    assert (plain.title, plain.targets, plain.shown, plain.note) == ("", (), (), "")
+    with pytest.raises(ScenarioError) as e:
+        scenario("%% 接続先: uart", "%% 表示: a b", "[*] --> a", "a --> 合格 : after 1 s")
+    assert "2 行目" in e.value.problems[0] and "uart" in e.value.problems[0]
+    assert "3 行目" in e.value.problems[1]
+
+
+# UT-SCN-12 シミュレータで実行し、設定値を元に戻す
+#
+# - **目的**: 評価ボードがなくても試せることと、終わった後に設定値が残らないことを確認する。
+# - **技法**: 状態遷移テスト、異常系（保護の値・時間を決めた変更・違う接続先・標準シナリオ・戻せない）
+# - **手順**:
+#   1. インダクタンスを 2 H、抵抗を 200 Ω に変えて合格になるシナリオを実行する（戻す順によっては、1 回目が断られる）
+#   2. 過電流しきい値の変更と、時間を決めた変更を含むシナリオを実行する
+#   3. ベクトル制御用のシナリオを実行する
+#   4. 標準シナリオで動いているシミュレータで実行する
+#   5. 実行中に、設定値の変更を断るようになる
+# - **期待値**:
+#   - 手順 1: 合格。停止指令を送り、2 つの設定値は 0.5 H と 20 Ω に戻る
+#   - 手順 2〜4: 理由を出して断り、運転の指令も、設定値の変更も送らない
+#   - 手順 5: 実行できない結果になり、元に戻せなかったことを伝える
+# - **Verifies**: SPEC-TOOL-050
+def test_runs_on_simulator(sim, monkeypatch):
+    source, acq = sim
+    assert target_of(acq) is None  # 設定値の一覧が届く前
+    change = scenario(
+        "%% 接続先: vf",
+        "[*] --> a : motor_l_h = 2, motor_r_ohm = 200, run 50",
+        "a --> 合格 : when freq_hz >= 50",
+    )
+    standard = dict(source.values)
+    progress = ScenarioRunner(change, acq).run()
+    assert progress.outcome is Outcome.PASSED, progress.message
+    assert target_of(acq) == "vf" and source.values == standard
+    assert "set motor_r_ohm 200.0" in source.sent and "stop" in source.sent
+
+    def refused(*arrows: str) -> str:
+        source.sent.clear()
+        time.sleep(0.05)
+        progress = ScenarioRunner(scenario(*arrows), acq).run()
+        assert progress.outcome is Outcome.ERROR and not progress.steps
+        assert not [x for x in source.sent if x.startswith(("run", "set"))]
+        return progress.message
+
+    end = "a --> 合格 : after 1 s"
+    text = refused("[*] --> a : oc_threshold_a = 10, motor_r_ohm = 9 for 1 s, run 5", end)
+    assert "変えられません: oc_threshold_a" in text and "for は" in text
+    assert "--control vector" in refused("%% 接続先: vector", "[*] --> a : run 5", end)
+    source.scripted = True
+    assert "--manual" in refused("[*] --> a : run 5", end)
+    source.scripted = False
+
+    monkeypatch.setattr(scenario_run, "REPLY_TIMEOUT_S", 0.5)
+    runner = ScenarioRunner(
+        scenario("[*] --> a : motor_r_ohm = 9", "a --> 合格 : when freq_hz > 60"), acq
+    )
+    runner.start()
+    limit = time.monotonic() + 5.0
+    while source.values["motor_r_ohm"] != 9.0 and time.monotonic() < limit:
+        time.sleep(0.005)
+    time.sleep(0.05)
+    source.stubborn = True
+    runner.abort(5.0)
+    assert runner.progress.outcome is Outcome.ERROR
+    assert "元に戻せませんでした" in runner.progress.message
+
+
+# UT-SCN-13 テンプレートを並べ、名前で開く
+#
+# - **目的**: 置いてあるテンプレートが、どれも一覧に出せることと、誤ったファイルを足してもツールが動くことを確認する。
+# - **技法**: 同値分割（名前・ファイル）、エラー推測（書き方の誤り）
+# - **手順**:
+#   1. 置いてあるテンプレートをすべて読む
+#   2. 名前・ファイルの場所・どちらでもない文字から、ファイルを探す
+#   3. --sim と --scenario で、取得元を作る。--scenario なしでも作る
+#   4. 書き方の誤ったファイルだけを置いたフォルダを読む
+# - **期待値**:
+#   - 手順 1: どれも題名・接続先・説明があり、3 種類の接続先のすべてに 2 つ以上ある。題名は重ならない
+#   - 手順 2: 名前はテンプレートの場所になり、ほかはそのまま返る
+#   - 手順 3: --scenario があれば --manual で起動し、標準シナリオと重ならない。なければ、標準シナリオで動く
+#   - 手順 4: どの接続先の一覧にも、誤りがあると分かる名前で出る
+# - **Verifies**: SPEC-TOOL-050 SPEC-TOOL-051
+def test_lists_templates(tmp_path, monkeypatch):
+    found = templates.templates()
+    assert all(t.targets and t.note and t.title != t.name for t in found)
+    assert len({t.title for t in found}) == len(found)
+    for target in TARGETS:
+        assert len([t for t in found if target in t.targets]) >= 2
+
+    path = templates.find("step_response")
+    assert path.is_file() and path.name == "step_response.mmd"
+    assert templates.find(str(path)) == path and templates.find("none") == Path("none")
+
+    options = ["--sim", "sim_inv"]
+    source = make_source(build_parser().parse_args([*options, "--scenario", "x"]))
+    assert "--manual" in source._command and not source.scripted
+    source = make_source(build_parser().parse_args(options))
+    assert "--manual" not in source._command and source.scripted
+
+    (tmp_path / "broken.mmd").write_text("graph TD", encoding="utf-8")
+    monkeypatch.setattr(templates, "folder", lambda: tmp_path)
+    (broken,) = templates.templates.__wrapped__()
+    assert "誤り" in broken.title and broken.targets == tuple(TARGETS)

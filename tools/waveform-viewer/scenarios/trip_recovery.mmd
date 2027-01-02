@@ -1,0 +1,21 @@
+stateDiagram-v2
+    %% 題名: トリップ → 異常リセット → 再運転
+    %% 接続先: vf
+    %% 表示: motor_r_ohm, oc_count
+    %% 急な過負荷で異常停止した後、負荷を戻して異常リセットすると、また運転できることを確かめる
+    [*] --> 加速 : motor_r_ohm = 20, run 50
+    加速 --> 定常 : when freq_hz >= 50
+    加速 --> 不合格 : after 3 s
+    定常 --> 不合格 : when state == FAULT
+    定常 --> 過負荷 : after 0.5 s / motor_r_ohm = 5
+    過負荷 --> 異常停止 : when state == FAULT / motor_r_ohm = 20
+    過負荷 --> 不合格 : after 0.5 s
+    %% 電流が大きいうちに異常リセットすると、また異常停止するので、下がるのを待つ
+    異常停止 --> リセット : after 1.0 s / reset
+    リセット --> 再運転 : when state == STOP / run 30
+    リセット --> 不合格 : after 0.5 s
+    再運転 --> 合格 : when freq_hz >= 30
+    再運転 --> 不合格 : when state == FAULT
+    再運転 --> 不合格 : after 2 s
+    合格 --> [*]
+    不合格 --> [*]

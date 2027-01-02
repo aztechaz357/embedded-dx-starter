@@ -1,4 +1,4 @@
-"""UML の状態遷移図で描いたテストシナリオを読み、検査する（SPEC-TOOL-029）.
+"""UML の状態遷移図で描いたテストシナリオを読み、検査する（SPEC-TOOL-029、050、051）.
 
 Mermaid の ``stateDiagram-v2`` の文字を読む。1 つの状態がシナリオの 1 段階になる。
 
@@ -11,6 +11,14 @@ Mermaid の ``stateDiagram-v2`` の文字を読む。1 つの状態がシナリ�
 | ``合格 --> [*]``・``不合格 --> [*]`` | 終わりの段階と、結果 |
 
 することは ``,`` で区切って並べる。矢印を複数書いたときは、先に書いたものから調べる。
+
+注釈（``%%``）の中の次の 3 つは、シナリオの説明として読む。どれも省ける。
+
+| 書き方 | 意味 |
+|---|---|
+| ``%% 題名: 単位ステップ応答`` | 画面のテンプレートの一覧に出す名前 |
+| ``%% 接続先: vf, vector, board`` | 実行できる接続先 |
+| ``%% 表示: speed_hz, iq_ref_a`` | 実行するときに波形に出す変数 |
 """
 
 from __future__ import annotations
@@ -32,6 +40,12 @@ MARK = "[*]"
 #: いつも波形に出ている値（これ以外は、接続先の変数の一覧から選ぶ）
 WAVE_VALUES = ("freq_hz", "voltage_v", "current_a")
 STATES = ("STOP", "RUN", "FAULT")
+#: 接続先の種類と、画面に出す名前
+TARGETS = {
+    "vf": "シミュレータの V/f 制御（--control vf）",
+    "vector": "シミュレータのベクトル制御（--control vector）",
+    "board": "仮想評価ボード（--virtual-board）",
+}
 #: 時間を決めた変更の範囲 [s]（MotorConsole.cs と同じ）
 MIN_DURATION_S = 0.001
 MAX_DURATION_S = 60.0
@@ -48,6 +62,7 @@ _NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
 _ARROW = re.compile(r"(\[\*\]|[^\s:\[\]{}<>]+)\s*-->\s*(\[\*\]|[^\s:\[\]{}<>]+)\s*(?::\s*(.*))?$")
 _AFTER = re.compile(rf"after\s+({_NUMBER})\s*s$")
 _WHEN = re.compile(r"when\s+(\w+)\s*(>=|<=|==|!=|>|<)\s*(\S+)$")
+_NOTE = re.compile(r"(題名|接続先|表示)\s*[:：]\s*(.*)$")
 _RUN = re.compile(rf"run\s+({_NUMBER})$")
 _SET = re.compile(rf"(\w+)\s*=\s*({_NUMBER})(?:\s+for\s+({_NUMBER})\s*s)?$")
 
@@ -88,11 +103,11 @@ class Condition:
 
 @dataclass(frozen=True, slots=True)
 class Action:
-    """すること 1 つ. ``name`` があれば仮想モータの条件、なければ運転の指令."""
+    """すること 1 つ. ``name`` があれば接続先の条件、なければ運転の指令."""
 
     line: int  #: 書いてある行の番号
     command: str = ""  #: 運転の指令
-    name: str = ""  #: 仮想モータの条件の名前
+    name: str = ""  #: 条件の名前（仮想モータの条件か、シミュレータの設定値）
     value: float = 0.0  #: 新しい値
     duration_s: float = 0.0  #: 元に戻すまでの時間 [s]（0 なら戻さない）
 
@@ -119,6 +134,10 @@ class Scenario:
     start: Transition  #: 始めの矢印
     transitions: tuple[Transition, ...]  #: 段階の間の矢印（書いた順）
     stages: tuple[str, ...] = field(default=())  #: 段階の名前（出てくる順）
+    title: str = ""  #: 題名（書いてなければ空）
+    targets: tuple[str, ...] = ()  #: 実行できる接続先の種類（書いてなければ空で、どこでも試せる）
+    shown: tuple[str, ...] = ()  #: 実行するときに波形に出す変数
+    note: str = ""  #: 始めの矢印より前に書いた説明
 
     def exits(self, stage: str) -> tuple[Transition, ...]:
         """段階から出る矢印を、書いた順に返す.
@@ -136,8 +155,11 @@ class Scenario:
 
     @property
     def variables(self) -> tuple[str, ...]:
-        """条件に使う値のうち、接続先に選んで伝える変数."""
-        names = (t.when.name for t in self.transitions if t.when is not None)
+        """条件に使う値と波形に出す値のうち、接続先に選んで伝える変数."""
+        names = (
+            *(t.when.name for t in self.transitions if t.when is not None),
+            *self.shown,
+        )
         return tuple(dict.fromkeys(n for n in names if n not in (*WAVE_VALUES, "state")))
 
 
@@ -179,9 +201,21 @@ def parse(text: str, name: str = "scenario") -> Scenario:
     problems: list[str] = []
     arrows: list[Transition] = []
     header = False
+    notes: dict[str, tuple[str, ...]] = {}
+    remarks: list[str] = []
     for number, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
-        if not line or line.startswith("%%"):
+        if not line:
+            continue
+        if line.startswith("%%"):
+            remark = line.lstrip("%").strip()
+            if match := _NOTE.match(remark):
+                try:
+                    notes[match[1]] = _note(match[1], match[2])
+                except commands.CommandError as e:
+                    problems.append(f"{number} 行目: {e}")
+            elif remark and not arrows:
+                remarks.append(remark)
             continue
         if not header:
             header = True
@@ -207,7 +241,33 @@ def parse(text: str, name: str = "scenario") -> Scenario:
     starts = [t for t in arrows if t.source == MARK]
     inner = tuple(t for t in arrows if MARK not in (t.source, t.target))
     stages = dict.fromkeys(s for t in arrows for s in (t.source, t.target) if s != MARK)
-    return Scenario(name, starts[0], inner, tuple(stages))
+    return Scenario(
+        name,
+        starts[0],
+        inner,
+        tuple(stages),
+        title="".join(notes.get("題名", ())),
+        targets=notes.get("接続先", ()),
+        shown=notes.get("表示", ()),
+        note="\n".join(remarks),
+    )
+
+
+# @trace SPEC-TOOL-051
+def _note(key: str, text: str) -> tuple[str, ...]:
+    """題名・接続先・表示を読む（題名は 1 つの文字、ほかは ``,`` で区切る）."""
+    if key == "題名":
+        return (text,)
+    words = tuple(dict.fromkeys(w.strip() for w in text.split(",")))
+    if key == "接続先":
+        wrong = [w for w in words if w not in TARGETS]
+        if wrong:
+            raise commands.CommandError(
+                f"接続先は {'・'.join(TARGETS)} から選んでください: {wrong[0] or '（空）'}"
+            )
+    elif any(not re.fullmatch(r"\w+", w) for w in words):
+        raise commands.CommandError(f"表示には、変数の名前を , で区切って書いてください: {text}")
+    return words
 
 
 def _transition(line: int, source: str, target: str, label: str) -> Transition:
