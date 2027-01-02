@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from waveform_viewer import commands
 from waveform_viewer.buffer import SampleBuffer
 from waveform_viewer.captures import CaptureStore
-from waveform_viewer.parameters import ParameterStore
+from waveform_viewer.parameters import CONTROL_MODE, ParameterStore
 from waveform_viewer.samples import CSV_HEADER, VECTOR_CSV_HEADER, Sample, parse_line
 from waveform_viewer.sources import Source
 from waveform_viewer.variables import VariableStore
@@ -137,10 +137,22 @@ class Acquisition:
         with contextlib.suppress(ConnectionError):
             self.send(commands.variables())
 
+    # @trace SPEC-TOOL-042
+    def _reload(self) -> None:
+        """制御方式が変わったので、前の変数を捨て、設定値と変数の一覧を取り直す."""
+        self.variables.reset()
+        self.request_parameters()
+        self.request_variables()
+
     def _feed_reply(self, line: str) -> bool:
         """設定値・変数・1 ms ごとの記録の返事なら読む（波形の行なら False）."""
         if line.startswith("@") and not self.observing:
             return True  # 観測を止めている間の、選んだ変数の値
+        mode = self.parameters.control_mode
+        if line.startswith(f"# ok set {CONTROL_MODE} ") and self.parameters.feed(line):
+            if self.parameters.control_mode != mode:
+                self._reload()
+            return True
         return line[:1] in ("#", "@", "^") and (
             self.parameters.feed(line) or self.variables.feed(line) or self.captures.feed(line)
         )

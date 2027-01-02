@@ -1,6 +1,6 @@
 /**
  * @file test_sim_vector.cpp
- * @brief ベクトル制御のシステムテスト（ST-07〜09）：sim_inv --control vector の CSV を確かめる
+ * @brief ベクトル制御のシステムテスト（ST-07〜10）：sim_inv --control vector の CSV を確かめる
  *
  * @par テスト対象
  * ビルドした sim_inv（4 層の結合 ＋ 仮想 PMSM）を --control vector で起動したときの標準出力。
@@ -17,6 +17,7 @@
  */
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -213,6 +214,69 @@ TEST_F(SimVectorTest, StopsAndRestartsWithCommands)
     EXPECT_LE(std::fabs(rows_[250].speed), 0.05);
     EXPECT_EQ(rows_[260].state, "RUN");
     EXPECT_NEAR(rows_[340].speed, 20.0, 0.2);
+}
+
+/**
+ * @test ST-10 停止中に制御方式を切り替え、それぞれの方式で運転できる
+ * @par 目的
+ * 起動し直さずに V/f 制御とベクトル制御を行き来できることと、出力の形が切り替わることを確認する。
+ * @verifies SPEC-PARAM-013
+ * @par 技法
+ * システムテスト・状態遷移テスト（V/f 制御 → ベクトル制御 → V/f 制御）
+ * @par 手順
+ * -# sim_inv --commands scenarios/switch-control.txt --duration 2 を実行する
+ *    （0.05 s でベクトル制御、0.10 s run 20、0.30 s の切り替えは運転中、0.80 s stop、1.40 s で V/f 制御、1.50 s run 20）
+ * @par 期待値
+ * - ヘッダは、始め・0.05 s・1.40 s の 3 回で、列の数は 5・8・5
+ * - 0.30 s・1.30 s の指令は、理由を出して断る
+ * - 0.80 s の速度は 20 Hz（誤差 0.5 Hz 以内）。1.95 s は V/f 制御の 20 Hz・80 V
+ * - 時刻は 0.00 s から 2.00 s まで、抜けも戻りもない
+ */
+TEST(SimSwitchTest, SwitchesControlWhileStopped)
+{
+    const std::string cmd = std::string("\"") + SIM_INV_PATH + "\" --commands \"" + SIM_SCENARIO_DIR +
+                            "/switch-control.txt\" --duration 2";
+    FILE *p = SIM_POPEN(cmd.c_str(), "r");
+    ASSERT_NE(p, nullptr) << "cannot start: " << cmd;
+    std::vector<std::string> rows;
+    std::string headers;
+    std::string replies;
+    std::string columns;
+    char buf[256];
+    while (std::fgets(buf, sizeof buf, p) != nullptr) {
+        const std::string line(buf);
+        const auto count = std::count(line.begin(), line.end(), ',') + 1;
+        if (line[0] == 't') {
+            headers += std::to_string(rows.size()) + ":" + std::to_string(count) + " ";
+            columns = std::to_string(count);
+        } else if (line[0] == '#') {
+            replies += line;
+        } else if (line[0] != '@') {
+            EXPECT_EQ(std::to_string(count), columns) << line;
+            rows.push_back(line);
+        } else {
+            /* 選んだ変数の行 */
+        }
+    }
+    EXPECT_EQ(SIM_PCLOSE(p), 0);
+
+    EXPECT_EQ(headers, "0:5 5:8 140:5 ");
+    EXPECT_NE(replies.find("# ok set control_mode 1 0.05"), std::string::npos);
+    EXPECT_NE(replies.find("# error set control_mode STOP のときだけ変えられます（今は RUN）"),
+              std::string::npos);
+    EXPECT_NE(replies.find("# error set control_mode 整数で"), std::string::npos);
+    EXPECT_NE(replies.find("# ok set control_mode 0 1.40"), std::string::npos);
+    ASSERT_EQ(rows.size(), 201U);
+    for (size_t k = 0; k < rows.size(); ++k) {
+        EXPECT_NEAR(std::atof(rows[k].c_str()), static_cast<double>(k) * 0.01, 0.001);
+    }
+    double value[8] = {};
+    char state[8] = {};
+    ASSERT_EQ(std::sscanf(rows[80].c_str(), "%lf,%7[A-Z],%lf,%lf,%lf,%lf", &value[0], state,
+                          &value[1], &value[2], &value[3], &value[4]),
+              6);
+    EXPECT_NEAR(value[4], 20.0, 0.5);
+    EXPECT_EQ(rows[195].rfind("1.95,RUN,20.00,80.00,", 0), 0U) << rows[195];
 }
 
 }  // namespace

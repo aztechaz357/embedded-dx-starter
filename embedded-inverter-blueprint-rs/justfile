@@ -132,6 +132,7 @@ parity: build
     just _parity vec_watch --control vector --commands ../embedded-inverter-blueprint-c/scenarios/watch-vector.txt --duration 1
     just _parity vec_replies --control vector --commands ../embedded-inverter-blueprint-c/scenarios/debug-replies.txt --duration 1
     just _parity vec_watch_all --control vector --commands ../embedded-inverter-blueprint-c/scenarios/watch-all.txt --duration 0.5
+    just _parity switch --commands ../embedded-inverter-blueprint-c/scenarios/switch-control.txt --duration 2
     @echo "parity OK: C と Rust の出力は完全一致（V/f 制御とベクトル制御の標準シナリオ・指令ファイル）"
 
 # ビルド済みの C 言語版と Rust 版を同じ引数で動かし、出力を比べる（parity から使う）

@@ -2,7 +2,7 @@
  * @file sim_debug.c
  * @brief sim_inv の設定値を、動作中に見る・変える指令の実装（sim_debug.h を参照）
  * @trace SPEC-PARAM-001 SPEC-PARAM-002 SPEC-PARAM-003 SPEC-PARAM-004 SPEC-PARAM-005
- * @trace SPEC-PARAM-008 SPEC-PARAM-010
+ * @trace SPEC-PARAM-008 SPEC-PARAM-010 SPEC-PARAM-013
  */
 #include "sim_debug.h"
 
@@ -14,9 +14,10 @@
 
 /** @brief 設定値の置き場所 */
 typedef enum {
-    PARAM_AT_VF = 0,     /**< V/f 制御のソフト（id: VfParam） */
-    PARAM_AT_LOAD,       /**< RL の模擬モータの負荷抵抗 */
-    PARAM_AT_INDUCTANCE, /**< RL の模擬モータのインダクタンス */
+    PARAM_AT_CONTROL = 0, /**< 制御方式（SimTarget::control） */
+    PARAM_AT_VF,          /**< V/f 制御のソフト（id: VfParam） */
+    PARAM_AT_LOAD,        /**< RL の模擬モータの負荷抵抗 */
+    PARAM_AT_INDUCTANCE,  /**< RL の模擬モータのインダクタンス */
     PARAM_AT_RAMP,  /**< ベクトル制御のランプと過電流の判定（id: VfParam） */
     PARAM_AT_VEC,   /**< ベクトル制御のゲインと上限（id: VecParam） */
     PARAM_AT_PMSM,  /**< 仮想 PMSM の定数（id: PmsmField） */
@@ -42,6 +43,7 @@ typedef struct {
 
 /** @brief V/f 制御で変えられる設定値（足すときは、ここに 1 行足す） */
 static const ParamEntry g_vf_params[] = {
+    {"control_mode", "-", PARAM_AT_CONTROL, 0},
     {"v_per_hz", "V/Hz", PARAM_AT_VF, (int)VF_PARAM_V_PER_HZ},
     {"accel_rate_hz_s", "Hz/s", PARAM_AT_VF, (int)VF_PARAM_ACCEL_RATE},
     {"max_voltage_v", "V", PARAM_AT_VF, (int)VF_PARAM_MAX_VOLTAGE},
@@ -53,6 +55,7 @@ static const ParamEntry g_vf_params[] = {
 
 /** @brief ベクトル制御で変えられる設定値（極対数は、制御とモータで一致が必要なので入れない） */
 static const ParamEntry g_vec_params[] = {
+    {"control_mode", "-", PARAM_AT_CONTROL, 0},
     {"current_kp", "V/A", PARAM_AT_VEC, (int)VEC_PARAM_CURRENT_KP},
     {"current_ki", "V/(A·s)", PARAM_AT_VEC, (int)VEC_PARAM_CURRENT_KI},
     {"speed_kp", "A/Hz", PARAM_AT_VEC, (int)VEC_PARAM_SPEED_KP},
@@ -122,6 +125,11 @@ static ParamRange param_range(const ParamEntry *entry, const SimTarget *target)
     SimVecInverterConfig base;
 
     switch (entry->place) {
+    case PARAM_AT_CONTROL:
+        range.max = (float)SIM_CONTROL_VECTOR;
+        range.integer = true;
+        range.stop_only = true;
+        break;
     case PARAM_AT_LOAD:
         range.min = (float)SIM_CMD_MIN_LOAD_OHM;
         range.max =
@@ -166,6 +174,9 @@ static float param_get(const ParamEntry *entry, const SimTarget *target)
     float value;
 
     switch (entry->place) {
+    case PARAM_AT_CONTROL:
+        value = (float)target->control;
+        break;
     case PARAM_AT_LOAD:
         value = sim_inverter_get_load_ohm(target->motor);
         break;
@@ -222,13 +233,45 @@ static void motor_set(const ParamEntry *entry, const SimTarget *target, float va
 }
 
 /**
+ * @brief 今の状態を返す
+ * @param target 反映する先
+ * @return 選んだ制御方式のソフトの状態
+ */
+static InvState target_state(const SimTarget *target)
+{
+    return (target->control == SIM_CONTROL_VECTOR) ? vec_app_get_state(target->vapp)
+                                                   : app_get_state(target->app);
+}
+
+/**
+ * @brief 制御方式を切り替える。受け付けないときは、何も変えない
+ *
+ * 切り替えた先の制御ソフトとモータは、前に止めたときの設定値と状態から続ける。
+ *
+ * @param range  変えてよい範囲
+ * @param[in,out] target 反映する先
+ * @param value  0: V/f 制御 / 1: ベクトル制御
+ * @return 受け付けたら PARAM_OK、だめなら理由
+ * @trace SPEC-PARAM-013
+ */
+static ParamResult control_set(const ParamRange *range, SimTarget *target, float value)
+{
+    const ParamResult result = param_check(range, value, target_state(target) == INV_STATE_STOP);
+
+    if (result == PARAM_OK) {
+        target->control = (value > 0.0f) ? SIM_CONTROL_VECTOR : SIM_CONTROL_VF;
+    }
+    return result;
+}
+
+/**
  * @brief 設定値を変える。受け付けないときは、何も変えない
  * @param entry  設定値
  * @param target 反映する先
  * @param value  新しい値
  * @return 受け付けたら PARAM_OK、だめなら理由
  */
-static ParamResult param_set(const ParamEntry *entry, const SimTarget *target, float value)
+static ParamResult param_set(const ParamEntry *entry, SimTarget *target, float value)
 {
     ParamRange range;
     ParamResult result;
@@ -244,6 +287,9 @@ static ParamResult param_set(const ParamEntry *entry, const SimTarget *target, f
         break;
     }
     range = param_range(entry, target);
+    if (entry->place == PARAM_AT_CONTROL) {
+        return control_set(&range, target, value);
+    }
     /* 計算で決まる端の値を、丸めの誤差で断らないようにする */
     range.min /= (float)SIM_PARAM_TOLERANCE;
     range.max *= (float)SIM_PARAM_TOLERANCE;
@@ -252,17 +298,6 @@ static ParamResult param_set(const ParamEntry *entry, const SimTarget *target, f
         motor_set(entry, target, value);
     }
     return result;
-}
-
-/**
- * @brief 今の状態を返す
- * @param target 反映する先
- * @return 選んだ制御方式のソフトの状態
- */
-static InvState target_state(const SimTarget *target)
-{
-    return (target->control == SIM_CONTROL_VECTOR) ? vec_app_get_state(target->vapp)
-                                                   : app_get_state(target->app);
 }
 
 /**
@@ -313,7 +348,7 @@ static const ParamEntry *find_param(const char *name, const SimTarget *target)
  * @param time_s 今の制御周期の時刻 [s]
  * @param out    書き込み先
  */
-static void set_param(const char *name, const char *text, const SimTarget *target, double time_s,
+static void set_param(const char *name, const char *text, SimTarget *target, double time_s,
                       FILE *out)
 {
     const ParamEntry *entry = find_param(name, target);
@@ -349,7 +384,7 @@ static void set_param(const char *name, const char *text, const SimTarget *targe
     }
 }
 
-void sim_debug_execute(const char *text, const SimTarget *target, double time_s, FILE *out)
+void sim_debug_execute(const char *text, SimTarget *target, double time_s, FILE *out)
 {
     char word[SIM_CMD_LINE];
     char name[SIM_CMD_LINE];

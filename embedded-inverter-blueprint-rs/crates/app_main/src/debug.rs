@@ -15,7 +15,7 @@ use inv_command::{MAX_LOAD_OHM, MAX_TORQUE_NM, MIN_LOAD_OHM};
 use inv_hal_sim::SimVecInverterConfig;
 
 use crate::command::{to_f32, PARAM_TOLERANCE};
-use crate::options::SIM_DT_S;
+use crate::options::{Control, SIM_DT_S};
 use crate::target::{VecTarget, VfTarget, PMSM};
 
 /// 模擬モータのインダクタンスの最小 \[H\]
@@ -24,6 +24,16 @@ const MIN_INDUCTANCE_H: f64 = 0.05;
 const MAX_INDUCTANCE_H: f64 = 5.0;
 /// 仮想 PMSM の定数を変えてよい範囲（起動したときの値の 1/4〜4 倍）
 const PMSM_RANGE: f64 = 4.0;
+
+/// 制御方式の設定値の名前（0: V/f 制御、1: ベクトル制御）
+pub const CONTROL_MODE: &str = "control_mode";
+/// 制御方式の範囲（C 言語版と同じく、0 か 1 で、`Stop` のときだけ変えられる）
+const CONTROL_RANGE: ParamRange = ParamRange {
+    min: 0.0,
+    max: 1.0,
+    integer: true,
+    stop_only: true,
+};
 
 /// 設定値の一覧の 1 行
 pub struct Entry<P> {
@@ -287,24 +297,81 @@ fn format_g(value: f64) -> String {
     format!("{}e{sign}{:02}", trim(mantissa), exponent.abs())
 }
 
+/// 設定値 1 つの、一覧の行を書く
+fn list_one(
+    name: &str,
+    value: f64,
+    range: &ParamRange,
+    unit: &str,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    writeln!(
+        out,
+        "# param {name} {} {} {} {unit} {}",
+        format_g(value),
+        format_g(range.min),
+        format_g(range.max),
+        if range.stop_only { "stop" } else { "any" }
+    )
+}
+
 /// 設定値の一覧を書く
 ///
 /// Trace: SPEC-PARAM-001
 fn list_params<T: Tunable>(target: &T, out: &mut impl Write) -> io::Result<()> {
     for e in T::PARAMS {
-        let range = target.range(e.place);
-        writeln!(
-            out,
-            "# param {} {} {} {} {} {}",
-            e.name,
-            format_g(target.get(e.place)),
-            format_g(range.min),
-            format_g(range.max),
-            e.unit,
-            if range.stop_only { "stop" } else { "any" }
-        )?;
+        let (value, range) = (target.get(e.place), target.range(e.place));
+        list_one(e.name, value, &range, e.unit, out)?;
     }
     writeln!(out, "# end params")
+}
+
+/// 制御方式を、設定値の一覧の最初の行に書く
+///
+/// # Errors
+/// 書けないとき、その理由を返す。
+///
+/// Trace: SPEC-PARAM-013
+pub fn list_control(control: Control, out: &mut impl Write) -> io::Result<()> {
+    let value = f64::from(u8::from(control == Control::Vector));
+    list_one(CONTROL_MODE, value, &CONTROL_RANGE, "-", out)
+}
+
+/// 文字列を数にする
+fn parse_value(text: &str) -> Result<f64, String> {
+    text.parse()
+        .map_err(|_| format!("数ではありません: {text}"))
+}
+
+/// 断った理由を、返事の文にする
+fn reason(why: ParamError, range: &ParamRange, unit: &str, state: &str, text: &str) -> String {
+    match why {
+        ParamError::NotStopped => format!("STOP のときだけ変えられます（今は {state}）"),
+        ParamError::NotInteger => format!("整数で指定してください: {text}"),
+        ParamError::OutOfRange => format!(
+            "範囲は {}〜{} {unit} です: {text}",
+            format_g(range.min),
+            format_g(range.max)
+        ),
+    }
+}
+
+/// 新しい制御方式を調べ、受け付けないときは理由を返す
+///
+/// # Errors
+/// `Stop` でないとき、0 か 1 でないとき、その理由を返す。
+///
+/// Trace: SPEC-PARAM-013
+pub fn parse_control(text: &str, state: &str) -> Result<Control, String> {
+    let value = f64::from(to_f32(parse_value(text)?));
+    CONTROL_RANGE
+        .check(value, state == "STOP")
+        .map_err(|why| reason(why, &CONTROL_RANGE, "-", state, text))?;
+    Ok(if value > 0.0 {
+        Control::Vector
+    } else {
+        Control::Vf
+    })
 }
 
 /// 設定値を 1 つ変え、断ったときは理由を返す
@@ -313,25 +380,11 @@ fn set_param<T: Tunable>(target: &mut T, name: &str, text: &str) -> Result<f64, 
         .iter()
         .find(|e| e.name == name)
         .ok_or_else(|| "この名前の設定値はありません".to_owned())?;
-    let value: f64 = text
-        .parse()
-        .map_err(|_| format!("数ではありません: {text}"))?;
+    let value = parse_value(text)?;
     let range = target.range(entry.place);
     target
         .set(entry.place, f64::from(to_f32(value)))
-        .map_err(|why| match why {
-            ParamError::NotStopped => format!(
-                "STOP のときだけ変えられます（今は {}）",
-                target.state_name()
-            ),
-            ParamError::NotInteger => format!("整数で指定してください: {text}"),
-            ParamError::OutOfRange => format!(
-                "範囲は {}〜{} {} です: {text}",
-                format_g(range.min),
-                format_g(range.max),
-                entry.unit
-            ),
-        })?;
+        .map_err(|why| reason(why, &range, entry.unit, target.state_name(), text))?;
     Ok(target.get(entry.place))
 }
 
@@ -402,7 +455,7 @@ mod tests {
 #[cfg(test)]
 mod integration_tests {
     //! 設定値の指令と制御ソフト・模擬モータのコンポーネント統合テスト
-    //! （IT-SDBG-01〜05、C 言語版 `tests/integration/test_sim_debug.cpp` と同じケース）
+    //! （IT-SDBG-01〜05。06 は `target.rs`。C 言語版 `tests/integration/test_sim_debug.cpp` と同じケース）
 
     use super::*;
     use crate::target::{new_vector, new_vf};

@@ -1,4 +1,4 @@
-"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07〜11、操作パネル・設定値の表・変数の一覧・1 ms ごとの記録・仮想モータ UT-PNL-01〜12）. 画面を出さない Qt（offscreen）で動かす."""
+"""波形表示の画面（gui）のコンポーネントテスト（UT-GUI-01〜05・07〜11、操作パネル・設定値の表・変数の一覧・1 ms ごとの記録・仮想モータ UT-PNL-01〜14）. 画面を出さない Qt（offscreen）で動かす."""
 
 from __future__ import annotations
 
@@ -939,3 +939,58 @@ def test_motor_condition_is_changed_for_a_while(app):
     panel.apply("load_nm")
     sent = [s for s in motor.source.sent if s != "params"]
     assert sent[-2:] == ["set load_nm 0.0", "set load_nm 6.0"]
+
+
+# UT-PNL-14 制御方式を画面で切り替える
+#
+# - **目的**: STOP のときだけ制御方式を選べ、切り替わると信号の選択と図が新しくなることを確認する。
+# - **技法**: 操作のテスト（送った行を記録する取得元）、状態遷移（STOP・RUN）、同値分割（切り替えられる・られない接続先）
+# - **手順**:
+#   1. 制御方式のない一覧を受け取った画面を調べる
+#   2. 制御方式のある一覧を受け取り、変数を 1 つ選んでから、ベクトル制御を選ぶ
+#   3. 切り替わった返事と、ベクトル制御の一覧を受け取る
+#   4. RUN になる
+#   5. 断った返事を受け取る
+# - **期待値**:
+#   - 手順 1: 選択欄は隠れている
+#   - 手順 2: 選択欄が出て "set control_mode 1.0" を送り、返事が来るまで表示は V/f 制御。設定値の表には、制御方式の行がない
+#   - 手順 3: 表示がベクトル制御になり、図もベクトル制御になる。変数は選ばれていない
+#   - 手順 4: 選べなくなる
+#   - 手順 5: 理由が出る
+# - **Verifies**: SPEC-TOOL-042
+def test_control_mode_is_switched_from_panel(app):
+    win, src = window_with_parameters()
+    acq, combo = win.acquisition, win.control_panel.mode_combo
+    win.refresh()
+    assert combo.isHidden()
+
+    def lists(mode: int, names: str) -> None:
+        for line in (f"# param control_mode {mode} 0 1 - stop", "# end params"):
+            acq.parameters.feed(line)
+        for name in names.split():
+            acq.variables.feed(f"# var {name} A")
+        acq.variables.feed("# end vars")
+        win.refresh()
+
+    lists(0, "freq_hz target_hz")
+    assert not combo.isHidden() and combo.isEnabled() and combo.currentText() == "V/f 制御"
+    assert "control_mode" not in win.parameter_panel.rows
+    win.variable_panel.checks["target_hz"].click()
+    combo.setCurrentIndex(1)
+    combo.activated.emit(1)
+    assert src.sent[-1] == "set control_mode 1.0"
+    win.refresh()
+    assert combo.currentText() == "V/f 制御"
+
+    acq._feed_reply("# ok set control_mode 1 0.10")
+    lists(1, "freq_hz target_hz iq_ref_a")
+    assert combo.currentText() == "ベクトル制御"
+    assert win.block_view.diagram.title == "ベクトル制御"
+    assert not win.variable_panel.checks["target_hz"].isChecked()
+
+    fill(win.controller.buffer, [Sample(0.2, "RUN", 1, 1, 1)])
+    win.refresh()
+    assert not combo.isEnabled()
+    acq.parameters.feed("# error set control_mode 理由")
+    win.refresh()
+    assert win.control_panel.message.text() == "理由"

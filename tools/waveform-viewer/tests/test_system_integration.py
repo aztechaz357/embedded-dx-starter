@@ -1,4 +1,4 @@
-"""システム統合テスト（SIT-TOOL-01〜16）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
+"""システム統合テスト（SIT-TOOL-01〜17）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
 
 テスト対象はツールと相手の間のインタフェース（標準入出力・CSV ファイル・UART）で、相手は本物を動かす。
 
@@ -126,7 +126,7 @@ def test_controls_built_sim_inv(sim_inv):
 #   2. run 50 で RUN になるまで待ち、V/f 比を 3 に、過電流しきい値を 10 に変える指令を送る
 #   3. 周波数が 50 Hz になるまで待つ
 # - **期待値**:
-#   - 手順 1: 7 つの設定値が届き、範囲は最小 ≦ 今の値 ≦ 最大
+#   - 手順 1: 8 つの設定値が届き、範囲は最小 ≦ 今の値 ≦ 最大
 #   - 手順 2: V/f 比は成功、過電流しきい値は STOP のときだけという理由で断られる
 #   - 手順 3: 電圧は 150 V（3 V/Hz × 50 Hz）。捨てた行はない
 # - **Verifies**: SPEC-TOOL-015 SPEC-TOOL-016 SPEC-TOOL-017
@@ -139,7 +139,7 @@ def test_changes_parameters_of_built_sim_inv(sim_inv):
     try:
         acq.request_parameters()
         wait_until(acq, "一覧の受信", lambda _: bool(store.parameters))
-        assert len(store.parameters) == 7
+        assert len(store.parameters) == 8
         assert all(p.minimum <= p.value <= p.maximum for p in store.parameters)
         acq.send(commands.run(50))
         wait_state(acq, "RUN")
@@ -207,7 +207,7 @@ def test_watches_variables_of_built_sim_inv(sim_inv):
 #   2. 間隔を 1 ms にして iq_a・iq_ref_a・load_nm を選び、run 20 で 20 Hz になるまで待つ
 #   3. 負荷トルクを 2 N·m に変え、0.3 s 待つ
 # - **期待値**:
-#   - 手順 1: 30 の信号、15 の設定値、間隔 10 ms と 1 ms
+#   - 手順 1: 30 の信号、16 の設定値、間隔 10 ms と 1 ms
 #   - 手順 2: 値の行は 1 ms ごとに抜けなく届く
 #   - 手順 3: q 軸電流が、2 N·m に必要な 3.3 A（2 ÷ (1.5 × 極対数 2 × 0.2 Wb)）以上に増える。捨てた行はない
 # - **Verifies**: SPEC-TOOL-018 SPEC-TOOL-021
@@ -221,7 +221,7 @@ def test_tunes_vector_control_of_built_sim_inv(sim_inv):
         acq.request_parameters()
         wait_until(acq, "一覧の受信", lambda _: bool(store.variables and acq.parameters.parameters))
         assert len(store.variables) == 30 and store.periods == (10, 1)
-        assert len(acq.parameters.parameters) == 15
+        assert len(acq.parameters.parameters) == 16
         acq.send(commands.period(1))
         acq.send(commands.watch(["iq_a", "iq_ref_a", "load_nm"]))
         acq.send(commands.run(20))
@@ -307,6 +307,52 @@ def test_diagram_signals_exist_in_built_sim_inv(sim_inv, control, title):
     diagram = diagram_for(names)
     assert diagram is not None and diagram.title == title
     assert {c.name for c in diagram.chips} <= names
+
+
+# SIT-TOOL-17 ビルド済みの sim_inv の制御方式を、起動したまま切り替える
+#
+# - **目的**: 実物のシミュレータで、同じ接続のまま V/f 制御とベクトル制御を行き来できることを確認する。
+# - **技法**: システム統合テスト（実物の sim_inv の標準入出力）、状態遷移（V/f 制御 → ベクトル制御 → V/f 制御）
+# - **手順**:
+#   1. V/f 制御で起動し、一覧が届いたらベクトル制御に切り替え、ベクトル制御の図に変わるまで待つ
+#   2. q 軸電流の目標を選んで 10 Hz で運転し、値が届いたら、運転中に V/f 制御に切り替える
+#   3. 止めてから V/f 制御に切り替え、V/f 制御の図に変わるまで待つ
+# - **期待値**:
+#   - 手順 1・3: 切り替わる。手順 2: 切り替えは断られる
+#   - 波形の時刻は戻らず、捨てた行は、止めた瞬間に切れた 1 行まで
+# - **Verifies**: SPEC-TOOL-042
+def test_switches_control_of_built_sim_inv(sim_inv):
+    args = ["--realtime", "--manual", "--duration", "0"]
+    acq = Acquisition(ProcessSource([str(sim_inv), *args]), SampleBuffer())
+
+    def title() -> str:
+        diagram = diagram_for(frozenset(v.name for v in acq.variables.variables))
+        return "" if diagram is None else diagram.title
+
+    acq.start()
+    try:
+        acq.request_parameters()
+        acq.request_variables()
+        wait_until(acq, "V/f 制御の図", lambda _: title() == "V/f 制御")
+        acq.send(commands.set_param("control_mode", 1.0))
+        wait_until(acq, "ベクトル制御の図", lambda _: title() == "ベクトル制御")
+        acq.send(commands.watch(["iq_ref_a"]))
+        acq.send(commands.run(10))
+        wait_state(acq, "RUN")
+        wait_until(acq, "選んだ変数の受信", lambda _: len(acq.variables.traces(0, 1e9).time_s) > 5)
+        acq.send(commands.set_param("control_mode", 0.0))
+        wait_until(acq, "断る返事", lambda _: not acq.parameters.result("control_mode").ok)
+        assert acq.parameters.control_mode == 1
+        acq.send(commands.stop())
+        wait_state(acq, "STOP")
+        acq.send(commands.set_param("control_mode", 0.0))
+        wait_until(acq, "V/f 制御の図", lambda _: title() == "V/f 制御")
+        assert acq.variables.selected == ()
+    finally:
+        acq.stop()
+    times = [s.time_s for s in acq.buffer.snapshot()]
+    assert all(a < b for a, b in itertools.pairwise(times))
+    assert acq.stats().rejected <= 1
 
 
 # SIT-TOOL-03 ビルド済みの sim_inv の出力を読み込み、そのまま保存し直す

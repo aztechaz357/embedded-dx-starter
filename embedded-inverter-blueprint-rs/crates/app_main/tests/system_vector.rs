@@ -1,4 +1,4 @@
-//! ベクトル制御のシステムテスト（ST-07〜09、C 言語版 `tests/system/test_sim_vector.cpp` と同じケース）
+//! ベクトル制御のシステムテスト（ST-07〜10、C 言語版 `tests/system/test_sim_vector.cpp` と同じケース）
 //!
 //! `sim_inv --control vector` を起動し、標準出力の CSV をモータの式から求めた値（定常状態の速度・電流）と、
 //! 状態遷移・保護の振る舞いで確かめる。C 言語版と CSV がバイト単位で一致することは `just parity` で確かめる。
@@ -13,6 +13,12 @@ use std::process::Command;
 const VECTOR_SCENARIO: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../embedded-inverter-blueprint-c/scenarios/vector-torque-stop.txt"
+);
+
+/// 制御方式を切り替える指令ファイル（C 言語版の `scenarios/`）
+const SWITCH_SCENARIO: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../embedded-inverter-blueprint-c/scenarios/switch-control.txt"
 );
 
 /// ベクトル制御の CSV の 1 行
@@ -180,4 +186,54 @@ fn stops_and_restarts_with_commands() {
     assert!(rows[250].speed.abs() <= 0.05);
     assert_eq!(rows[260].state, "RUN");
     assert_near(rows[340].speed, 20.0, 0.2, "speed 3.40 s");
+}
+
+/// ST-10 停止中に制御方式を切り替え、それぞれの方式で運転できる
+///
+/// - **目的**: 起動し直さずに V/f 制御とベクトル制御を行き来できることと、出力の形が切り替わることを確認する。
+/// - **技法**: システムテスト・状態遷移テスト（V/f 制御 → ベクトル制御 → V/f 制御）
+/// - **手順**:
+///   1. `sim_inv --commands scenarios/switch-control.txt --duration 2` を実行する
+///      （0.05 s でベクトル制御、0.10 s run 20、0.30 s の切り替えは運転中、0.80 s stop、1.40 s で V/f 制御、1.50 s run 20）
+/// - **期待値**:
+///   - ヘッダは、始め・0.05 s・1.40 s の 3 回で、列の数は 5・8・5
+///   - 0.30 s・1.30 s の指令は、理由を出して断る
+///   - 0.80 s の速度は 20 Hz（誤差 0.5 Hz 以内）。1.95 s は V/f 制御の 20 Hz・80 V
+///   - 時刻は 0.00 s から 2.00 s まで、抜けも戻りもない
+/// - **Verifies**: SPEC-PARAM-013
+#[test]
+fn switches_control_while_stopped() {
+    let out = Command::new(env!("CARGO_BIN_EXE_sim_inv"))
+        .args(["--commands", SWITCH_SCENARIO, "--duration", "2"])
+        .output()
+        .expect("cannot start sim_inv");
+    assert!(out.status.success());
+    let stdout = String::from_utf8(out.stdout).expect("utf-8");
+    let mut headers = Vec::new();
+    let mut rows: Vec<Vec<&str>> = Vec::new();
+    for line in stdout.lines().filter(|l| !l.starts_with(['#', '@'])) {
+        let cells: Vec<&str> = line.split(',').collect();
+        if line.starts_with("time_s") {
+            headers.push((rows.len(), cells.len()));
+        } else {
+            assert_eq!(cells.len(), headers.last().expect("header").1, "{line}");
+            rows.push(cells);
+        }
+    }
+    assert_eq!(headers, [(0, 5), (5, 8), (140, 5)]);
+    for reply in [
+        "# ok set control_mode 1 0.05",
+        "# error set control_mode STOP のときだけ変えられます（今は RUN）",
+        "# error set control_mode 整数で",
+        "# ok set control_mode 0 1.40",
+    ] {
+        assert!(stdout.contains(reply), "{reply}");
+    }
+    assert_eq!(rows.len(), 201);
+    for (k, row) in (0_u32..).zip(&rows) {
+        let t: f64 = row[0].parse().expect("number");
+        assert_near(t, f64::from(k) * 0.01, 0.001, "time");
+    }
+    assert_near(rows[80][5].parse().expect("number"), 20.0, 0.5, "speed");
+    assert_eq!(rows[195][..4], ["1.95", "RUN", "20.00", "80.00"]);
 }

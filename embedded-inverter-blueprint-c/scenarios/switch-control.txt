@@ -1,0 +1,19 @@
+# 停止中に、V/f 制御とベクトル制御を切り替える例
+# C 版と Rust 版の出力が同じことを、Rust 版の just parity で確かめるためにも使う
+0.00 watch target_hz
+# ベクトル制御に切り替える（信号の選択は消えるので、選び直す）
+0.05 set control_mode 1
+0.05 params
+0.05 watch iq_ref_a,speed_hz
+0.10 run 20
+# 運転中は断られる
+0.30 set control_mode 0
+0.80 stop
+# 範囲の外と、整数でない値も断られる
+1.30 set control_mode 2
+1.30 set control_mode 0.5
+# V/f 制御に戻す
+1.40 set control_mode 0
+1.40 params
+1.40 watch target_hz
+1.50 run 20

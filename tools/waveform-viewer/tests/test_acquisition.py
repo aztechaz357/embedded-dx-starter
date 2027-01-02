@@ -1,4 +1,4 @@
-"""取得スレッド（acquisition）と起動オプション（__main__）のコンポーネントテスト（UT-ACQ-01〜04、UT-CLI-01〜02）."""
+"""取得スレッド（acquisition）と起動オプション（__main__）のコンポーネントテスト（UT-ACQ-01〜05、UT-CLI-01〜02）."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from waveform_viewer.__main__ import build_parser, make_motor, make_source
 from waveform_viewer.acquisition import Acquisition, AcquisitionStats
 from waveform_viewer.buffer import SampleBuffer
-from waveform_viewer.samples import CSV_HEADER
+from waveform_viewer.samples import CSV_HEADER, VECTOR_CSV_HEADER
 from waveform_viewer.sources import ProcessSource, SerialSource, Source, UdpSource
 
 
@@ -197,3 +197,44 @@ def test_waveform_continues_without_motor():
         assert isinstance(motor.error, OSError) and not motor.running
         acq.stop()
     assert motor.parameters.get("load_nm").value == 5.0
+
+
+class AnsweringSource(ListSource):
+    """送られた指令を記録する取得元."""
+
+    def __init__(self, lines: list[str]) -> None:
+        """返す行を決める."""
+        super().__init__(lines)
+        self.sent: list[str] = []
+
+    def send(self, line: str) -> None:
+        """送られた指令を記録する."""
+        self.sent.append(line)
+
+
+# UT-ACQ-05 制御方式が切り替わったら、前の変数を捨てて、一覧を取り直す
+#
+# - **目的**: 切り替えた後に、前の制御方式の信号や波形が残らないことを確認する。
+# - **技法**: 状態遷移、同値分割（切り替わった・同じ制御方式・断られた）
+# - **手順**:
+#   1. V/f 制御の一覧と、選んだ変数の値 1 行を返した後、同じ制御方式を指定した返事と、断った返事を返す
+#   2. 手順 1 の後に、ベクトル制御に切り替えた返事と、新しい CSV のヘッダを返す
+# - **期待値**:
+#   - 手順 1: 何も送らず、選択と波形は残る
+#   - 手順 2: params と vars を 1 回ずつ送り、変数の一覧・選択・波形は空になる。ヘッダは、捨てた行に数えない
+# - **Verifies**: SPEC-TOOL-042
+def test_reloads_lists_when_control_mode_changes():
+    lines = ["# param control_mode 0 0 1 - stop", "# end params"]
+    lines += ["# var target_hz Hz variable", "# end vars", "# ok watch target_hz", "@0.00,50"]
+    lines += ["# ok set control_mode 0 0.01", "# error set control_mode 理由"]
+    switched = ["# ok set control_mode 1 0.02", VECTOR_CSV_HEADER]
+    for extra, sent, left in (([], [], 1), (switched, ["params", "vars"], 0)):
+        src = AnsweringSource([*lines, *extra])
+        acq = Acquisition(src, SampleBuffer())
+        acq.start()
+        acq.join(5.0)
+        store = acq.variables
+        assert acq.error is None and src.sent == sent
+        assert len(store.variables) == len(store.selected) == left
+        assert len(store.traces(0.0, 1.0).time_s) == left
+        assert acq.stats().rejected == 0

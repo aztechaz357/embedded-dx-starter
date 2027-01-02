@@ -53,9 +53,18 @@ uv run waveform-viewer --file waveform.csv --speed 0
 | `--no-trigger` | FAULT への遷移で止めない（画面の「トリガ」でも切り替えられる） |
 | `--speed 倍率` | 記録の再生の速さ（実時間の倍率、既定 1。0 は待たずに一度に読み込む）。`--file` と画面の「CSV 読込」で使う |
 | `--manual` | シミュレータを標準シナリオなしで起動し、操作パネルの指令だけで動かす（`--sim` のとき） |
-| `--control vf\|vector` | シミュレータの制御方式（既定 vf。`--sim` のとき） |
+| `--control vf\|vector` | シミュレータの始めの制御方式（既定 vf。`--sim` のとき）。起動した後は、画面の「制御方式」の欄で切り替えられる |
 | `--scenario ファイル` | テストシナリオを開く（`--virtual-board` のとき）。`--headless` と一緒なら、1 回実行して合否を返す |
 | `--headless` | 画面を開かず、受信した件数と最新のサンプルを 1 秒ごとに表示する（Ctrl+C で終了） |
+
+### 制御方式の切り替え
+
+シミュレータにつなぐと、操作パネルの左端に「V/f 制御」か「ベクトル制御」を選ぶ欄が出ます。起動し直さずに切り替えられます。
+
+- 選べるのは STOP のときだけです。運転中は「運転停止」を押し、止まってから切り替えます。
+- 切り替えると、つなぐモータ・設定値の表・信号の一覧・ブロック図も替わります。選んでいた信号は外れるので、選び直してください。
+- 設定値とモータの状態は、制御方式ごとに残ります。戻すと、前に止めたときの値から続きます。
+- 評価ボードのファームウェアは V/f 制御だけなので、この欄は出ません。
 
 ### 画面の操作
 
@@ -343,10 +352,10 @@ uv run ruff format .       # 整形（CI は --check で検査）
 <!-- usdm:test-levels:tool:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 122 | UT-ACQ 4、UT-BLK 4、UT-BUF 5、UT-CLI 2、UT-CPT 3、UT-DSP 11、UT-GUI 11、UT-MSR 2、UT-OSC 8、UT-PNL 13、UT-PRM 6、UT-REC 5、UT-SCN 10、UT-SCV 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-TRG 4、UT-VAR 7 |
+| コンポーネントテスト | `UT-` | 125 | UT-ACQ 5、UT-BLK 4、UT-BUF 5、UT-CLI 2、UT-CPT 3、UT-DSP 11、UT-GUI 11、UT-MSR 2、UT-OSC 8、UT-PNL 14、UT-PRM 7、UT-REC 5、UT-SCN 10、UT-SCV 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-TRG 4、UT-VAR 7 |
 | コンポーネント統合テスト | `IT-` | 4 | IT-ACQ 2、IT-GUI 2 |
 | システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 3 | ST-CLI 3 |
-| システム統合テスト | `SIT-` | 16 | SIT-TOOL 16 |
+| システム統合テスト | `SIT-` | 17 | SIT-TOOL 17 |
 | 受け入れテスト | `AT-` | 1 | AT-TOOL 1 |
 | 静的な検査（テストレベルではない） | `SA-` | 0 | — |
 

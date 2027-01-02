@@ -34,7 +34,7 @@ from waveform_viewer.display import (
     Mode,
     Segment,
 )
-from waveform_viewer.parameters import Change, Parameter
+from waveform_viewer.parameters import CONTROL_MODE, CONTROL_MODES, Change, Parameter
 from waveform_viewer.recording import DEFAULT_REPLAY_SPEED, FileSource, save_csv
 from waveform_viewer.scenario_run import Step
 from waveform_viewer.scenario_view import ScenarioPanel
@@ -207,6 +207,11 @@ class ControlPanel(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
 
+        self.mode_combo = QtWidgets.QComboBox()  #: 制御方式（切り替えられる接続先だけに出す）
+        for value, title in CONTROL_MODES.items():
+            self.mode_combo.addItem(title, value)
+        self.mode_combo.activated.connect(self._switch_mode)
+        row.addWidget(self.mode_combo)
         row.addWidget(QtWidgets.QLabel("目標周波数 [Hz]"))
         self.freq_spin = QtWidgets.QDoubleSpinBox()
         self.freq_spin.setRange(0.1, commands.MAX_FREQ_HZ)
@@ -252,6 +257,7 @@ class ControlPanel(QtWidgets.QWidget):
         can = self.acquisition is not None and self.acquisition.source.can_send
         for w in (self.freq_spin, self.run_button, self.stop_button, self.reset_button):
             w.setEnabled(can)
+        self._update_mode(can)
         vector = (
             self.acquisition is not None and self.acquisition.parameters.get("load_nm") is not None
         )
@@ -266,6 +272,31 @@ class ControlPanel(QtWidgets.QWidget):
             )
         elif vector:
             self.load_button.setToolTip("ベクトル制御では、設定値の表の「負荷トルク」を使います")
+
+    # @trace SPEC-TOOL-042
+    def _update_mode(self, can: bool) -> None:
+        """今の制御方式と、切り替えられるかを出す（切り替えられない接続先では隠す）."""
+        store = None if self.acquisition is None else self.acquisition.parameters
+        mode = None if store is None else store.control_mode
+        self.mode_combo.setVisible(mode is not None)
+        if self.acquisition is None or store is None or mode is None:
+            return
+        latest = self.acquisition.latest
+        stopped = latest is not None and latest.state == "STOP"
+        self.mode_combo.setEnabled(can and stopped)
+        self.mode_combo.setToolTip(
+            "制御方式を切り替える" if stopped else "制御方式は、STOP のときだけ切り替えられます"
+        )
+        if not self.mode_combo.view().isVisible():  # 選んでいる途中では動かさない
+            self.mode_combo.setCurrentIndex(self.mode_combo.findData(mode))
+        result = store.result(CONTROL_MODE)
+        if result is not None and not result.ok:
+            self.message.setText(result.text)
+
+    # @trace SPEC-TOOL-042
+    def _switch_mode(self) -> None:
+        """選んだ制御方式を接続先に伝える."""
+        self._send(commands.set_param(CONTROL_MODE, self.mode_combo.currentData()))
 
     def _send(self, line: str) -> None:
         """指令を送り、結果を表示する.
@@ -375,6 +406,7 @@ class ParameterPanel(QtWidgets.QScrollArea):
     def _clear(self) -> None:
         """行をすべて消す."""
         while (item := self.grid.takeAt(0)) is not None:
+            item.widget().hide()  # 消えるまでの間、新しい欄に重ねない
             item.widget().deleteLater()
         self.rows = {}
         self.duration = None
@@ -474,7 +506,10 @@ class ParameterPanel(QtWidgets.QScrollArea):
             return
         motor = self.acquisition.motor
         self._poll("board", self.acquisition)
-        on_board = self.acquisition.parameters.parameters
+        # 制御方式は、操作パネルで切り替える
+        on_board = tuple(
+            p for p in self.acquisition.parameters.parameters if p.name != CONTROL_MODE
+        )
         on_motor: tuple[Parameter, ...] = ()
         if motor is not None:
             self._poll("motor", motor)
@@ -639,6 +674,7 @@ class VariablePanel(QtWidgets.QScrollArea):
         self.acquisition = acquisition
         self.checks: dict[str, QtWidgets.QCheckBox] = {}
         self._requested = False
+        self._resets = 0
         self.setWidgetResizable(True)
         self.setMinimumWidth(220)
         body = QtWidgets.QWidget()
@@ -681,6 +717,7 @@ class VariablePanel(QtWidgets.QScrollArea):
         """
         self.acquisition = acquisition
         self._requested = False
+        self._resets = acquisition.variables.resets
         self.capture.set_acquisition(acquisition)
         self.message.setText("")
         self._build(())
@@ -688,6 +725,7 @@ class VariablePanel(QtWidgets.QScrollArea):
     def _build(self, variables: tuple[Variable, ...]) -> None:
         """欄を、種類ごとに見出しを付けて作り直す."""
         while (item := self.box.takeAt(0)) is not None:
+            item.widget().hide()  # 消えるまでの間、新しい欄に重ねない
             item.widget().deleteLater()
         self.checks = {}
         always = {attr: label for attr, label, _, _ in PLOTS}
@@ -778,7 +816,8 @@ class VariablePanel(QtWidgets.QScrollArea):
             self._requested = True
             self.acquisition.request_variables()
         variables = store.variables
-        if [v.name for v in variables] != list(self.checks):
+        if self._resets != store.resets or [v.name for v in variables] != list(self.checks):
+            self._resets = store.resets
             self._build(variables)
             if variables and not source.simulation:
                 self._send()  # ボードに、前につないだときの選択が残っていることがある

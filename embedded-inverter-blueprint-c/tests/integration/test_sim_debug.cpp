@@ -1,6 +1,6 @@
 /**
  * @file test_sim_debug.cpp
- * @brief 設定値の指令（sim_debug）と制御ソフト・模擬モータのコンポーネント統合テスト（IT-SDBG-01〜05）
+ * @brief 設定値の指令（sim_debug）と制御ソフト・模擬モータのコンポーネント統合テスト（IT-SDBG-01〜06）
  *
  * @par テスト対象
  * app_main/sim_debug.h の sim_debug_execute から、Application 層と HAL 層の模擬インバータまで。
@@ -87,11 +87,12 @@ protected:
  * @par 手順
  * -# params を実行する
  * @par 期待値
- * - 7 つの設定値が 1 行ずつ出て、最後に "# end params"。負荷抵抗の最大は 50 Ω、インダクタンスの最小は 0.2 H
+ * - 制御方式と 7 つの設定値が 1 行ずつ出て、最後に "# end params"。負荷抵抗の最大は 50 Ω、インダクタンスの最小は 0.2 H
  */
 TEST_F(SimDebugTest, ListsParameters)
 {
     EXPECT_EQ(Execute("params"),
+              "# param control_mode 0 0 1 - stop\n"
               "# param v_per_hz 4 0.5 8 V/Hz any\n"
               "# param accel_rate_hz_s 50 1 200 Hz/s any\n"
               "# param max_voltage_v 200 10 200 V stop\n"
@@ -186,7 +187,7 @@ TEST_F(SimDebugTest, RejectsWithReason)
  * -# V/f 制御だけの設定値・範囲の外の値を指定する
  * -# 運転を始めてから、過電流しきい値を指定する
  * @par 期待値
- * - 手順 1: 15 の設定値と "# end params"。モータの定数の範囲は、標準の値の 1/4〜4 倍
+ * - 手順 1: 制御方式と 15 の設定値と "# end params"。モータの定数の範囲は、標準の値の 1/4〜4 倍
  * - 手順 2: 指定した値になる。極対数は 2 のまま
  * - 手順 3・4: 理由を返して断る
  */
@@ -194,6 +195,7 @@ TEST_F(SimDebugTest, VectorControlParameters)
 {
     target_.control = SIM_CONTROL_VECTOR;
     EXPECT_EQ(Execute("params"),
+              "# param control_mode 1 0 1 - stop\n"
               "# param current_kp 6 0.5 20 V/A any\n"
               "# param current_ki 600 0 3000 V/(A·s) any\n"
               "# param speed_kp 0.8 0 5 A/Hz any\n"
@@ -297,6 +299,64 @@ TEST_F(SimDebugTest, VectorControlStaysFiniteAtRangeCorners)
         }
         EXPECT_LE(peak, 30.0f) << "bits=" << bits;
     }
+}
+
+/**
+ * @test IT-SDBG-06 制御方式は STOP のときだけ切り替わり、それぞれの設定値は残る
+ * @par 目的
+ * 運転中や FAULT 中に制御方式が変わらないことと、切り替えても変えた設定値が消えないことを確認する。
+ * @verifies SPEC-PARAM-013
+ * @par 技法
+ * 状態遷移（STOP・RUN・FAULT）、同値分割（0・1・範囲の外・整数でない値・NaN）
+ * @par 手順
+ * -# v_per_hz を 5 にし、control_mode に 2・0.5・nan を指定する
+ * -# control_mode を 1 にし、current_kp を 8 にする
+ * -# ベクトル制御で運転を始め、control_mode に 0 を指定する
+ * -# 止めてから control_mode を 0 にし、もう一度 1 にする
+ * -# V/f 制御を FAULT にし、control_mode に 1 を指定する
+ * @par 期待値
+ * - 手順 1・3・5: 理由を返して断り、制御方式は変わらない
+ * - 手順 2・4: 切り替わり、v_per_hz は 5、current_kp は 8 のまま
+ */
+TEST_F(SimDebugTest, SwitchesControlOnlyWhenStopped)
+{
+    Execute("set v_per_hz 5");
+    EXPECT_EQ(Execute("set control_mode 2"), "# error set control_mode 範囲は 0〜1 - です: 2\n");
+    EXPECT_EQ(Execute("set control_mode 0.5"),
+              "# error set control_mode 整数で指定してください: 0.5\n");
+    EXPECT_NE(Execute("set control_mode nan").find("範囲は"), std::string::npos);
+    EXPECT_EQ(target_.control, SIM_CONTROL_VF);
+
+    EXPECT_EQ(Execute("set control_mode 1"), "# ok set control_mode 1 1.23\n");
+    EXPECT_EQ(target_.control, SIM_CONTROL_VECTOR);
+    Execute("set current_kp 8");
+
+    vec_app_start(&vapp_, 10.0f);
+    vec_app_tick(&vapp_, 1e-4f);
+    EXPECT_EQ(Execute("set control_mode 0"),
+              "# error set control_mode STOP のときだけ変えられます（今は RUN）\n");
+    EXPECT_EQ(target_.control, SIM_CONTROL_VECTOR);
+
+    vec_app_stop(&vapp_);
+    for (int i = 0; (i < 10000) && (vec_app_get_state(&vapp_) != INV_STATE_STOP); ++i) {
+        vec_app_tick(&vapp_, 1e-4f);
+        sim_vec_inverter_step(&pmsm_, 1e-4f);
+    }
+    EXPECT_EQ(Execute("set control_mode 0"), "# ok set control_mode 0 1.23\n");
+    EXPECT_NE(Execute("params").find("# param v_per_hz 5 "), std::string::npos);
+    EXPECT_EQ(Execute("set control_mode 1"), "# ok set control_mode 1 1.23\n");
+    EXPECT_NE(Execute("params").find("# param current_kp 8 "), std::string::npos);
+
+    Execute("set control_mode 0");
+    sim_inverter_set_load_ohm(&motor_, 0.1f);
+    app_start(&app_, 50.0f);
+    for (int i = 0; (i < 1000) && (app_get_state(&app_) != INV_STATE_FAULT); ++i) {
+        app_tick(&app_, 0.01f);
+        sim_inverter_step(&motor_, 0.01f);
+    }
+    EXPECT_EQ(Execute("set control_mode 1"),
+              "# error set control_mode STOP のときだけ変えられます（今は FAULT）\n");
+    EXPECT_EQ(target_.control, SIM_CONTROL_VF);
 }
 
 }  // namespace

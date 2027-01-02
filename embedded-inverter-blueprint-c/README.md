@@ -220,6 +220,8 @@ Rust 版も同じ指令ファイルから同じ CSV を出します（`just pari
 | `period <ms>` | `# ok period <ms>`。`@` の行を出す間隔を 10 ms（既定）か 1 ms にする。1 ms はベクトル制御だけで、`@` の行は CSV の行の間にも出る |
 | `watch off` | `# ok watch off`。`@` の行を止める |
 
+制御方式は `set control_mode 1`（ベクトル制御）と `set control_mode 0`（V/f 制御）で、STOP のときだけ切り替えられます。切り替えると新しい CSV のヘッダが出て、信号の選択は消えます。
+
 過電流しきい値（`oc_threshold_a`）・判定回数（`oc_trip_count`）・電圧の上限（`max_voltage_v`）・q 軸電流の上限（`iq_max_a`）は、STOP のときだけ、起動したときの値より安全な側にだけ変えられます。変えた値は保存されず、起動し直すと元に戻ります。
 
 ```sh
@@ -227,10 +229,11 @@ Rust 版も同じ指令ファイルから同じ CSV を出します（`just pari
 ./build/bin/sim_inv --commands scenarios/watch-vars.txt --duration 1   # 目標周波数などを CSV と一緒に出す
 ./build/bin/sim_inv --control vector --commands scenarios/watch-vector.txt --duration 0.5   # q 軸電流などを 1 ms ごとに出す
 ./build/bin/sim_inv --control vector --commands scenarios/watch-all.txt --duration 0.5   # すべての信号を 1 ms ごとに出す
+./build/bin/sim_inv --commands scenarios/switch-control.txt --duration 2   # 停止中に制御方式を切り替える
 ./build/bin/sim_inv --commands scenarios/debug-replies.txt --duration 1   # 一覧と、断られる指令の返事を一通り出す
 ```
 
-要求・仕様は SPEC-PARAM-001〜012、実装は `app_main/sim_debug.c`・`app_main/sim_watch.c`・`app_main/monitor.c`（信号の一覧と選択を持つ Monitor オブジェクト）と `layers/02_middleware/src/control_param.c`、テストは `tests/integration/test_sim_debug.cpp`・`test_sim_watch.cpp` などです。設計は [docs/design/debug-tool.md](docs/design/debug-tool.md) にあります。
+要求・仕様は SPEC-PARAM-001〜013、実装は `app_main/sim_debug.c`・`app_main/sim_watch.c`・`app_main/monitor.c`（信号の一覧と選択を持つ Monitor オブジェクト）と `layers/02_middleware/src/control_param.c`、テストは `tests/integration/test_sim_debug.cpp`・`test_sim_watch.cpp` などです。設計は [docs/design/debug-tool.md](docs/design/debug-tool.md) にあります。
 
 ## シミュレーション波形（過電流トリップ検証）
 

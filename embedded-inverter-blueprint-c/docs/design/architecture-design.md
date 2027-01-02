@@ -71,7 +71,7 @@
 | REQ-TOOL-10 | 仮想評価ボードにつないだまま、モータの負荷と外乱を画面から変えられること | SPEC-TOOL-025, SPEC-TOOL-026, SPEC-TOOL-027, SPEC-TOOL-028, SPEC-TOOL-035 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-11 | UML の図で設計したテストシナリオを、仮想評価ボードで実行できること | SPEC-TOOL-029, SPEC-TOOL-030, SPEC-TOOL-031, SPEC-TOOL-032, SPEC-TOOL-033, SPEC-TOOL-034 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-12 | オシロスコープやメモリハイコーダと同じ使い方で、波形を観測できること | SPEC-TOOL-036, SPEC-TOOL-037, SPEC-TOOL-038, SPEC-TOOL-039, SPEC-TOOL-040 | ✅ 実装済 0.9.0 |
-| REQ-TOOL-13 | 制御の流れの図を見ながら、途中の信号の波形を観測できること | SPEC-TOOL-041 | ✅ 実装済 0.9.0 |
+| REQ-TOOL-13 | 制御の流れの図を見ながら、途中の信号の波形を観測できること | SPEC-TOOL-041, SPEC-TOOL-042 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-04 | 観測した波形を残し、後から見直せること | SPEC-TOOL-011, SPEC-TOOL-012 | ✅ 実装済 0.5.0 |
 | REQ-TOOL-05 | 開発者が手元ですぐに使え、品質を保ったまま改良できること | SPEC-TOOL-013, SPEC-TOOL-014 | ✅ 実装済 0.5.0 |
 | REQ-HW-01 | PC で確かめた制御ロジックで、三相モータを駆動できること | SPEC-HW-001, SPEC-HW-002, SPEC-HW-003, SPEC-HW-004, SPEC-HW-005, SPEC-HW-012 | ✅ 実装済 0.6.0 |
@@ -83,6 +83,7 @@
 | REQ-PARAM-02 | 設定値を変えても、保護が弱くならないこと | SPEC-PARAM-003, SPEC-PARAM-008 | ✅ 実装済 0.9.0 |
 | REQ-PARAM-03 | モータの条件を変えても、意味のある計算結果が得られること | SPEC-PARAM-004, SPEC-PARAM-005, SPEC-PARAM-010 | ✅ 実装済 0.9.0 |
 | REQ-PARAM-04 | 制御の内部の変数を選んで、動作中に計測できること | SPEC-PARAM-006, SPEC-PARAM-007, SPEC-PARAM-009, SPEC-PARAM-011, SPEC-PARAM-012 | ✅ 実装済 0.9.0 |
+| REQ-PARAM-05 | シミュレータを起動し直さずに、制御方式を切り替えられること | SPEC-PARAM-013 | ✅ 実装済 0.9.0 |
 | REQ-FW-01 | 評価ボードで、運転・停止・保護の動作を確かめられること | SPEC-FW-001, SPEC-FW-002, SPEC-FW-003, SPEC-FW-004, SPEC-FW-007 | ✅ 実装済 0.8.0 |
 | REQ-FW-02 | 実機とモータがなくても、ファームウェアの動作を確かめられること | SPEC-FW-005, SPEC-FW-006 | ✅ 実装済 0.8.0 |
 | REQ-FW-03 | リアルタイム OS を使うファームウェアで、過電流を 10 ms より早く見つけて止められること | SPEC-FW-008, SPEC-FW-009, SPEC-FW-010, SPEC-FW-011 | ✅ 実装済 0.9.0 |

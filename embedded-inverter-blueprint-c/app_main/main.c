@@ -20,7 +20,7 @@
  * - `--realtime [--duration <秒>]`: 制御周期ごとに実時間に合わせて 1 行ずつ出力する
  * - `--commands <ファイル>`: 上のシナリオの代わりに、時刻付きの指令ファイルを使う
  * - `--manual`: 実時間モードでシナリオを使わない
- * - `--control vf|vector`: 制御方式（既定は vf。vf の出力は今までと同じ）
+ * - `--control vf|vector`: 制御方式（既定は vf。vf の出力は今までと同じ）。停止中は、指令の `set control_mode` でも切り替えられる
  *
  * 実時間モードでは、標準入力から指令（sim_command.h）を受け付け、次の制御周期の始めに反映する。
  */
@@ -56,18 +56,38 @@ static SimTimedCommand g_vec_scenario[] = {
 };
 
 /**
+ * @brief 今の制御方式の CSV のヘッダを出す（始めと、制御方式を切り替えたとき）
+ * @param target 制御方式
+ * @trace SPEC-SIM-003 SPEC-VEC-017 SPEC-PARAM-013
+ */
+static void print_header(const SimTarget *target)
+{
+    if (target->control == SIM_CONTROL_VECTOR) {
+        printf("time_s,state,freq_hz,voltage_v,current_a,speed_hz,id_a,iq_a\n");
+    } else {
+        printf("time_s,state,freq_hz,voltage_v,current_a\n");
+    }
+}
+
+/**
  * @brief 指令 1 つを、選んだ制御方式のソフトとモータに反映する
  * @param cmd    指令
  * @param step   今の制御周期の番号
- * @param target 反映する先
- * @param watch  選んだ変数
- * @trace SPEC-SIM-007 SPEC-VEC-023 SPEC-PARAM-001 SPEC-PARAM-005 SPEC-PARAM-006
+ * @param[in,out] target 反映する先
+ * @param watch  選んだ変数（制御方式を切り替えたら、何も選んでいない状態に戻す）
+ * @trace SPEC-SIM-007 SPEC-VEC-023 SPEC-PARAM-001 SPEC-PARAM-005 SPEC-PARAM-006 SPEC-PARAM-013
  */
-static void apply_one(const SimCommand *cmd, long step, const SimTarget *target, SimWatch *watch)
+static void apply_one(const SimCommand *cmd, long step, SimTarget *target, SimWatch *watch)
 {
+    const SimControl before = target->control;
+
     if (cmd->kind == SIM_CMD_DEBUG) {
         if (!sim_watch_execute(cmd->text, watch, stdout)) {
             sim_debug_execute(cmd->text, target, (double)step * SIM_DT_S, stdout);
+        }
+        if (target->control != before) {
+            sim_watch_init(watch, target);
+            print_header(target);
         }
     } else if (target->control == SIM_CONTROL_VECTOR) {
         sim_command_apply_vec(cmd, target->vapp, target->pmsm);
@@ -134,7 +154,7 @@ static bool load_scenario(const SimOptions *opt, SimScript *script)
  * @return true: 続ける / false: quit を受け取った
  * @trace SPEC-SIM-007
  */
-static bool apply_commands(SimScript *script, long step, bool use_stdin, const SimTarget *target,
+static bool apply_commands(SimScript *script, long step, bool use_stdin, SimTarget *target,
                            SimWatch *watch)
 {
     const SimCommand *cmd;
@@ -296,11 +316,7 @@ int main(int argc, char *argv[])
         sim_clock_begin();
         t0 = sim_clock_now_s();
     }
-    if (opt.control == SIM_CONTROL_VECTOR) {
-        printf("time_s,state,freq_hz,voltage_v,current_a,speed_hz,id_a,iq_a\n");
-    } else {
-        printf("time_s,state,freq_hz,voltage_v,current_a\n");
-    }
+    print_header(&target);
     for (k = 0; last_step == SIM_UNLIMITED_STEPS || k <= last_step; ++k) {
         const float t = (float)k * dt;
 
@@ -311,7 +327,7 @@ int main(int argc, char *argv[])
             break; /* quit */
         }
 
-        if (opt.control == SIM_CONTROL_VECTOR) {
+        if (target.control == SIM_CONTROL_VECTOR) {
             run_vector_row(t, &target, &watch);
         } else {
             app_tick(&app, dt);
@@ -323,7 +339,7 @@ int main(int argc, char *argv[])
             break; /* 出力先が閉じられた */
         }
 
-        if (opt.control != SIM_CONTROL_VECTOR) {
+        if (target.control != SIM_CONTROL_VECTOR) {
             sim_inverter_step(&motor, dt);
         }
     }
