@@ -61,6 +61,17 @@ void stm32_pwm_calc_duty(float voltage_v, float vdc_v, float phase_turns, float 
     duty[2] = clamp_duty(center + w, max_duty);
 }
 
+void stm32_pwm_calc_phase_voltage(const float duty[STM32_PWM_PHASES], float vdc_v,
+                                  float voltage_v[STM32_PWM_PHASES])
+{
+    const float neutral = (duty[0] + duty[1] + duty[2]) / (float)STM32_PWM_PHASES;
+    int i;
+
+    for (i = 0; i < STM32_PWM_PHASES; i++) {
+        voltage_v[i] = (duty[i] - neutral) * vdc_v;
+    }
+}
+
 float stm32_pwm_calc_peak_current(float iu_a, float iv_a)
 {
     const float iw_a = -iu_a - iv_a;

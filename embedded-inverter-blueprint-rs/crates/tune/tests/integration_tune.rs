@@ -1,11 +1,12 @@
 //! 調整用のファームウェアの指令（`inv_tune`）と制御の処理のコンポーネント統合テスト
-//! （IT-TUNE-01〜05、C 言語版 `tests/integration/test_inverter_tune.cpp` と同じケース）
+//! （IT-TUNE-01〜07、C 言語版 `tests/integration/test_inverter_tune.cpp` と同じケース）
 //!
 //! UART に送る部分は、仮想評価ボードで確かめる。
 
 use inv_app::control_task::ControlTask;
 use inv_app::{ControlConfig, InverterApp, InverterState, VfParam};
 use inv_hal_sim::SimInverter;
+use inv_hal_stm32::Measure;
 use inv_middleware::inverter_io::{InverterInput, InverterIo, InverterPort};
 use inv_tune::{execute, List, Values, Watch};
 
@@ -85,7 +86,7 @@ impl Bench {
     /// 選んだ変数の行
     fn row(&self, tick: u32) -> String {
         let mut out = String::new();
-        let values = self.app(|app| Values::of(app));
+        let values = self.app(|app| Values::of(app, &Measure::default()));
         self.watch
             .write_row(tick, &values, &mut out)
             .expect("write");
@@ -100,7 +101,7 @@ impl Bench {
 /// - **手順**:
 ///   1. params と vars を実行する
 /// - **期待値**:
-///   - 設定値 5 つと "# end params"、変数 6 つと "# max 4" と "# end vars"。モータの定数はない
+///   - 設定値 5 つと "# end params"、変数 19 と "# max 4" と "# end vars"。モータの定数はない
 /// - **Verifies**: SPEC-FW-012, SPEC-FW-014
 #[test]
 fn lists_parameters_and_variables() {
@@ -118,6 +119,19 @@ fn lists_parameters_and_variables() {
         bench.run("vars"),
         "# var freq_hz Hz analog\n# var voltage_v V analog\n# var current_a A analog\n\
          # var target_hz Hz variable\n# var run_cmd - digital\n# var oc_count 回 variable\n\
+         # var gate_on - digital\n\
+         # var state - variable\n\
+         # var fault - digital\n\
+         # var iu_a A analog\n\
+         # var iv_a A analog\n\
+         # var iw_a A analog\n\
+         # var vu_v V analog\n\
+         # var vv_v V analog\n\
+         # var vw_v V analog\n\
+         # var duty_u % variable\n\
+         # var duty_v % variable\n\
+         # var duty_w % variable\n\
+         # var phase_rad rad variable\n\
          # max 4\n# end vars\n"
     );
     let mut out = String::new();
@@ -329,7 +343,7 @@ fn selects_up_to_four_variables() {
 fn row_is_always_numeric_and_short() {
     let mut app = InverterApp::new(NoSensor, CONFIG);
     app.tick(DT_S);
-    let values = Values::of(&app);
+    let values = Values::of(&app, &Measure::default());
     let mut bench = Bench::new();
     let mut row = |names: &str, tick| {
         let mut out = String::new();
@@ -364,4 +378,70 @@ fn recognizes_only_tuning_commands() {
     for line in ["run 50", "stop", "reset", "timing", "settle", "", "run set"] {
         assert!(!inv_tune::is_command(line), "{line}");
     }
+}
+
+/// IT-TUNE-07 実機インバータの値と状態を、決まった単位で送る
+///
+/// - **目的**: 三相の順番・単位の換算・ディジタル信号の 0 と 1 を取り違えないことを確認する。
+/// - **技法**: すべて違う値による、対応の確認。同値分割（運転中・異常停止）
+/// - **手順**:
+///   1. 運転中の値を用意し、足した 13 の変数を 4 個ずつ選んで、値の行を作る
+///   2. 電流を計測できず FAULT になったときの値で、ゲート・状態・異常停止・W 相の電流の行を作る
+/// - **期待値**:
+///   - 手順 1: デューティ比は % に換算し、ほかはそのままの値になる
+///   - 手順 2: ゲートは 0、状態は 2、異常停止は 1、電流は -999.9990
+/// - **Verifies**: SPEC-FW-014
+#[test]
+fn sends_inverter_signals() {
+    let mut bench = Bench::new();
+    let mut row = |names: &str, values: &Values| {
+        let mut out = String::new();
+        assert_eq!(
+            bench.run(&format!("watch {names}")),
+            format!("# ok watch {names}\n")
+        );
+        bench.watch.write_row(0, values, &mut out).expect("write");
+        out
+    };
+    let mut app = InverterApp::new(InverterIo::new(SimInverter::new(20.0, 0.5)), CONFIG);
+    app.start(50.0);
+    app.tick(DT_S);
+    let run = Values::of(
+        &app,
+        &Measure {
+            gate_on: true,
+            current_a: [1.0, 2.0, -3.0],
+            voltage_v: [10.5, 20.5, -31.0],
+            duty: [0.25, 0.5, 0.75],
+            phase_rad: 3.25,
+        },
+    );
+    for (names, values) in [
+        (
+            "gate_on,state,fault,phase_rad",
+            "1.0000,1.0000,0.0000,3.2500",
+        ),
+        ("iu_a,iv_a,iw_a", "1.0000,2.0000,-3.0000"),
+        ("vu_v,vv_v,vw_v", "10.5000,20.5000,-31.0000"),
+        ("duty_u,duty_v,duty_w", "25.0000,50.0000,75.0000"),
+    ] {
+        assert_eq!(row(names, &run), format!("@0.00,{values}\n"));
+    }
+
+    let mut app = InverterApp::new(NoSensor, CONFIG);
+    app.start(50.0);
+    for _ in 0..5 {
+        app.tick(DT_S);
+    }
+    let fault = Values::of(
+        &app,
+        &Measure {
+            current_a: [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY],
+            ..Measure::default()
+        },
+    );
+    assert_eq!(
+        row("gate_on,state,fault,iw_a", &fault),
+        "@0.00,0.0000,2.0000,1.0000,-999.9990\n"
+    );
 }

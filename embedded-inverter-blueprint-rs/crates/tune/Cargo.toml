@@ -9,6 +9,8 @@ publish.workspace = true
 # 組み立て側の部品。調整用のファームウェア（firmware_tune）だけが使う
 [dependencies]
 inv_app = { path = "../01_app" }
+# 観測する値（Measure）の型だけを使う
+inv_hal_stm32 = { path = "../03_hal_stm32" }
 inv_middleware = { path = "../02_middleware" }
 
 [dev-dependencies]

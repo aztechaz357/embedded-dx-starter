@@ -298,6 +298,7 @@ dependencies = [
  "critical-section",
  "inv_app",
  "inv_hal_sim",
+ "inv_hal_stm32",
  "inv_middleware",
 ]
 

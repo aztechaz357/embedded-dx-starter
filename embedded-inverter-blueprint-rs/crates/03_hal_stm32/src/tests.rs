@@ -1,4 +1,4 @@
-//! 実機の HAL のコンポーネントテスト（UT-STM-04〜10・13・16）
+//! 実機の HAL のコンポーネントテスト（UT-STM-04〜10・13・16・18）
 //!
 //! - 周辺回路は模擬（[`fake_board`]）に差し替える
 //! - Application 層と組み合わせるテストは `tests/integration_app.rs`（IT-STM-01〜03）にある
@@ -352,6 +352,64 @@ fn output_failure_shuts_down_and_stays_off() {
     b.gate_low_broken.set(true);
     inv.gate_shutdown();
     assert!(is_zero_voltage(&b) && inv.read_current_a().is_infinite());
+}
+
+/// UT-STM-18 今の値をまとめて読んでも、計測と保護に影響しない
+///
+/// - **目的**: 観測用の値が実際の出力と合い、読むことで AD 変換値を読み直さないことを確認する。
+/// - **技法**: 状態遷移テスト（起動直後・運転・ハードウェアの遮断・計測の失敗）
+/// - **手順**:
+///   1. 組み立てた直後に読む
+///   2. 200 V・50 Hz で 30 回更新し、U 相 3 A・V 相 -5 A の電流を読んでから、ADC を失敗させて値を読む
+///   3. ハードウェアの遮断を起こして読む
+///   4. 計測が失敗する状態で電流を読んでから、値を読む
+/// - **期待値**:
+///   - 手順 1: ゲートは遮断、電流・電圧・位相は 0、デューティ比は 0.5
+///   - 手順 2: 電流は 3・-5・2 A（ADC を読み直さない）。デューティ比は PWM に書いた値、電圧の和は 0 で、U-V 間の電圧はデューティ比の差 × 320 V。位相は 30 × 50 / 10000 回転
+///   - 手順 3: ゲートは遮断、電圧は 0
+///   - 手順 4: 電流の大きさは三相とも無限大
+/// - **Verifies**: SPEC-HW-018
+#[test]
+fn measure_does_not_disturb_protection() {
+    let b = board();
+    let mut inv = build(&b, CFG).unwrap();
+    let first = Measure {
+        duty: [0.5; 3],
+        ..Measure::default()
+    };
+    assert_eq!(inv.measure(), first);
+
+    inv.set_pwm_voltage(200.0);
+    inv.set_frequency(50.0);
+    for _ in 0..30 {
+        inv.on_pwm_update();
+    }
+    b.counts.set(Some([2048 + 150, 2048 - 250]));
+    inv.read_current_a();
+    b.counts.set(None);
+    let m = inv.measure();
+    let near = |a: f32, b: f32, tolerance: f32| assert!((a - b).abs() < tolerance, "{a} {b}");
+    assert!(m.gate_on);
+    for (i, expected) in [3.0, -5.0, 2.0].into_iter().enumerate() {
+        near(m.current_a[i], expected, 1e-4);
+        near(m.duty[i], f32::from(b.duty[i].get()) / 8500.0, 1e-4);
+    }
+    assert!((m.duty[0] - m.duty[1]).abs() > 0.1);
+    near(m.voltage_v.iter().sum(), 0.0, 1e-3);
+    near(
+        m.voltage_v[0] - m.voltage_v[1],
+        (m.duty[0] - m.duty[1]) * 320.0,
+        1e-3,
+    );
+    near(m.phase_rad, 0.15 * TWO_PI, 1e-4);
+
+    b.trip();
+    let m = inv.measure();
+    assert!(!m.gate_on);
+    assert!(m.voltage_v.iter().all(|v| v.abs() < 1e-6));
+
+    assert!(inv.read_current_a().is_infinite());
+    assert!(inv.measure().current_a.iter().all(|i| i.is_infinite()));
 }
 
 /// 失敗しないクロージャも電流計測として使えること（型の確認だけ）

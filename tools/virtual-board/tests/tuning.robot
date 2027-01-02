@@ -170,6 +170,32 @@ TN-09 1 ms ごとの記録の有無で、FAULT になる時刻が変わらない
     # 電流は増え続けるので、遮断が 1 ms 遅れると、ピークも大きくなる
     Should Be True    abs(${off_a} - ${on_a}) < 0.02
 
+TN-10 三相の電流・電圧・デューティ比と、状態の信号が、運転と遮断に合う
+    [Documentation]    10 ms ごとの記録で波形が分かるように、5 Hz（線間 20 V）で運転する
+    Run For    0.1
+    Send    run 5
+    Run For    1
+    Send And Wait    watch iu_a,iv_a,iw_a,current_a
+    Run For    0.5
+    Send And Wait    watch vu_v,vv_v,vw_v,phase_rad
+    Run For    0.5
+    Send And Wait    watch duty_u,duty_v,duty_w,gate_on
+    Run For    0.5
+    Send And Wait    watch gate_on,state,fault,run_cmd
+    Phase Currents Should Match Measured
+    Phase Voltages Should Follow Phase    20
+    Duties Should Make Line Voltage    20    ${DC_V}
+    Last Row Should Be    RUN    5    20
+    # 5 Hz では電圧が低く、過負荷でも過電流にならないので、50 Hz にしてから止める
+    Send    run 50
+    Run For    1.5
+    Execute Command    tim1.motor LoadTorque 20
+    Run For    1
+    Last Row Should Be    FAULT    0    0
+    Digital Signals Should Show Trip
+    Log Should Have No Gaps
+    Uart Load Should Be Below    115200
+
 *** Keywords ***
 Trip After Command
     [Documentation]    指令を 1 つ送ってから過負荷にし、FAULT の行の時刻と、電流のピークを返す

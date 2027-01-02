@@ -114,14 +114,16 @@ struct Status {
 
 impl Status {
     /// アプリケーションから読む
-    fn of(app: &InverterApp<InverterIo<Inverter>>) -> Self {
+    fn of(app: &mut InverterApp<InverterIo<Inverter>>) -> Self {
+        #[cfg(feature = "tune")]
+        let measure = app.io_mut().hal_mut().measure();
         Self {
             state: app.state(),
             freq_hz: app.freq_hz(),
             voltage_v: app.voltage_v(),
             current_a: app.current_a(),
             #[cfg(feature = "tune")]
-            values: inv_tune::Values::of(app),
+            values: inv_tune::Values::of(app, &measure),
         }
     }
 }
@@ -174,12 +176,8 @@ impl Console {
     /// Trace: SPEC-FW-002
     fn report(&mut self) {
         // 番号と状態を、同じ周期の組で読む
-        let (ticks, status) = critical_section::with(|_| {
-            (
-                TICKS.load(Ordering::Relaxed),
-                TASK.with(|app| Status::of(app)),
-            )
-        });
+        let (ticks, status) =
+            critical_section::with(|_| (TICKS.load(Ordering::Relaxed), TASK.with(Status::of)));
         if let (true, Some(status)) = (ticks != self.sent, status) {
             self.sent = ticks; // 送信が間に合わなかった周期は飛ばす
             send_row(&mut self.uart, ticks - 1, &status);

@@ -38,6 +38,8 @@ static uint32_t g_record_count;  /**< 記録した回数（排他: 割り込み�
 #ifdef INVERTER_TUNE
 /** @brief 選んだ変数（送る処理だけが読み書きするので、排他はいらない） */
 static InverterWatch g_watch;
+static Stm32Measure
+    g_recorded_measure; /**< g_recorded と同じときの、実機インバータの値（排他: 割り込み禁止） */
 #endif
 #ifdef INVERTER_CAPTURE
 static InverterCapture g_capture; /**< 1 ms ごとの記録（排他: 割り込み禁止） */
@@ -73,6 +75,9 @@ void inverter_app_on_record(void)
     const unsigned int saved = board_irq_lock(); /* 番号と状態を組で残す */
 
     g_recorded = control_task_get_status(&g_task);
+#ifdef INVERTER_TUNE
+    stm32_inverter_measure(&g_inverter, &g_recorded_measure);
+#endif
     g_record_count++;
     board_irq_unlock(saved);
 }
@@ -236,6 +241,9 @@ static bool report_record(void)
     const unsigned int saved = board_irq_lock(); /* 番号と状態を組で読む */
     const uint32_t count = g_record_count;
     const ControlStatus status = g_recorded;
+#ifdef INVERTER_TUNE
+    const InverterSignals signals = {status, g_recorded_measure};
+#endif
 
     board_irq_unlock(saved);
     if (count == sent) {
@@ -247,7 +255,7 @@ static bool report_record(void)
     if (g_watch.count > 0U) {
         char line[INVERTER_LINE_SIZE];
 
-        inverter_tune_row(&g_watch, count - 1U, &status, line, sizeof line);
+        inverter_tune_row(&g_watch, count - 1U, &signals, line, sizeof line);
         board_uart_write(line);
     }
 #endif

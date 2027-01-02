@@ -28,10 +28,10 @@ typedef struct ParamEntry {
 
 /** @brief 変数の一覧の 1 行 */
 typedef struct VarEntry {
-    const char *name;                             /**< 名前（指令で使う） */
-    const char *unit;                             /**< 単位（なければ "-"） */
-    const char *kind;                             /**< 種類（digital・analog・variable） */
-    double (*value)(const ControlStatus *status); /**< 値を取り出す関数 */
+    const char *name;                          /**< 名前（指令で使う） */
+    const char *unit;                          /**< 単位（なければ "-"） */
+    const char *kind;                          /**< 種類（digital・analog・variable） */
+    double (*value)(const InverterSignals *s); /**< 値を取り出す関数 */
 } VarEntry;
 
 /** @brief 変えられる設定値（順番と単位は sim_debug.c と同じ） */
@@ -43,47 +43,151 @@ static const ParamEntry g_params[] = {
     {"oc_trip_count", "回", VF_PARAM_OC_TRIP_COUNT},
 };
 
-/** @brief 出力周波数 [Hz] @param s 状態 @return 値 */
-static double value_freq_hz(const ControlStatus *s)
+/**
+ * @brief 電流を、CSV の行と同じ範囲に収める
+ * @param current_a 電流 [A]（計測できなければ無限大）
+ * @return -MAX_SHOWN_A 以上 MAX_SHOWN_A 以下の電流 [A]
+ */
+static double shown_current(float current_a)
 {
-    return (double)s->freq_hz;
+    return (double)fmaxf(-MAX_SHOWN_A, fminf(current_a, MAX_SHOWN_A));
 }
 
-/** @brief 出力電圧 [V] @param s 状態 @return 値 */
-static double value_voltage_v(const ControlStatus *s)
+/** @brief 出力周波数 [Hz] @param s 元になる値 @return 値 */
+static double value_freq_hz(const InverterSignals *s)
 {
-    return (double)s->voltage_v;
+    return (double)s->status.freq_hz;
 }
 
-/** @brief 計測した電流 [A] @param s 状態 @return 値 */
-static double value_current_a(const ControlStatus *s)
+/** @brief 出力電圧 [V] @param s 元になる値 @return 値 */
+static double value_voltage_v(const InverterSignals *s)
 {
-    return (double)fmaxf(-MAX_SHOWN_A, fminf(s->current_a, MAX_SHOWN_A));
+    return (double)s->status.voltage_v;
 }
 
-/** @brief 目標周波数 [Hz] @param s 状態 @return 値 */
-static double value_target_hz(const ControlStatus *s)
+/** @brief 計測した電流 [A] @param s 元になる値 @return 値 */
+static double value_current_a(const InverterSignals *s)
 {
-    return (double)s->target_hz;
+    return shown_current(s->status.current_a);
 }
 
-/** @brief 運転指令 @param s 状態 @return 1: あり / 0: なし */
-static double value_run_cmd(const ControlStatus *s)
+/** @brief 目標周波数 [Hz] @param s 元になる値 @return 値 */
+static double value_target_hz(const InverterSignals *s)
 {
-    return s->run_cmd ? 1.0 : 0.0;
+    return (double)s->status.target_hz;
 }
 
-/** @brief 過電流の判定が続いた回数 @param s 状態 @return 値 */
-static double value_oc_count(const ControlStatus *s)
+/** @brief 運転指令 @param s 元になる値 @return 1: あり / 0: なし */
+static double value_run_cmd(const InverterSignals *s)
 {
-    return (double)s->oc_count;
+    return s->status.run_cmd ? 1.0 : 0.0;
 }
 
-/** @brief 選べる変数（順番と単位は sim_watch.c と同じ） */
+/** @brief 過電流の判定が続いた回数 @param s 元になる値 @return 値 */
+static double value_oc_count(const InverterSignals *s)
+{
+    return (double)s->status.oc_count;
+}
+
+/** @brief ゲートが有効か @param s 元になる値 @return 1: 有効 / 0: 遮断 */
+static double value_gate_on(const InverterSignals *s)
+{
+    return s->measure.gate_on ? 1.0 : 0.0;
+}
+
+/** @brief 状態（0: STOP、1: RUN、2: FAULT） @param s 元になる値 @return 値 */
+static double value_state(const InverterSignals *s)
+{
+    return (double)s->status.state;
+}
+
+/** @brief 異常停止か @param s 元になる値 @return 1: FAULT / 0: ほか */
+static double value_fault(const InverterSignals *s)
+{
+    return (s->status.state == INV_STATE_FAULT) ? 1.0 : 0.0;
+}
+
+/** @brief U 相の電流 [A] @param s 元になる値 @return 値 */
+static double value_iu_a(const InverterSignals *s)
+{
+    return shown_current(s->measure.current_a[0]);
+}
+
+/** @brief V 相の電流 [A] @param s 元になる値 @return 値 */
+static double value_iv_a(const InverterSignals *s)
+{
+    return shown_current(s->measure.current_a[1]);
+}
+
+/** @brief W 相の電流 [A] @param s 元になる値 @return 値 */
+static double value_iw_a(const InverterSignals *s)
+{
+    return shown_current(s->measure.current_a[2]);
+}
+
+/** @brief U 相の電圧 [V] @param s 元になる値 @return 値 */
+static double value_vu_v(const InverterSignals *s)
+{
+    return (double)s->measure.voltage_v[0];
+}
+
+/** @brief V 相の電圧 [V] @param s 元になる値 @return 値 */
+static double value_vv_v(const InverterSignals *s)
+{
+    return (double)s->measure.voltage_v[1];
+}
+
+/** @brief W 相の電圧 [V] @param s 元になる値 @return 値 */
+static double value_vw_v(const InverterSignals *s)
+{
+    return (double)s->measure.voltage_v[2];
+}
+
+/** @brief U 相のデューティ比 [%] @param s 元になる値 @return 値 */
+static double value_duty_u(const InverterSignals *s)
+{
+    return (double)s->measure.duty[0] * 100.0;
+}
+
+/** @brief V 相のデューティ比 [%] @param s 元になる値 @return 値 */
+static double value_duty_v(const InverterSignals *s)
+{
+    return (double)s->measure.duty[1] * 100.0;
+}
+
+/** @brief W 相のデューティ比 [%] @param s 元になる値 @return 値 */
+static double value_duty_w(const InverterSignals *s)
+{
+    return (double)s->measure.duty[2] * 100.0;
+}
+
+/** @brief 出力の U 相の位相 [rad] @param s 元になる値 @return 値 */
+static double value_phase_rad(const InverterSignals *s)
+{
+    return (double)s->measure.phase_rad;
+}
+
+/** @brief 選べる変数（シミュレータにもある変数は、名前と単位を sim_watch.c と同じにする） */
 static const VarEntry g_vars[] = {
-    {"freq_hz", "Hz", "analog", value_freq_hz},    {"voltage_v", "V", "analog", value_voltage_v},
-    {"current_a", "A", "analog", value_current_a}, {"target_hz", "Hz", "variable", value_target_hz},
-    {"run_cmd", "-", "digital", value_run_cmd},    {"oc_count", "回", "variable", value_oc_count},
+    {"freq_hz", "Hz", "analog", value_freq_hz},
+    {"voltage_v", "V", "analog", value_voltage_v},
+    {"current_a", "A", "analog", value_current_a},
+    {"target_hz", "Hz", "variable", value_target_hz},
+    {"run_cmd", "-", "digital", value_run_cmd},
+    {"oc_count", "回", "variable", value_oc_count},
+    {"gate_on", "-", "digital", value_gate_on},
+    {"state", "-", "variable", value_state},
+    {"fault", "-", "digital", value_fault},
+    {"iu_a", "A", "analog", value_iu_a},
+    {"iv_a", "A", "analog", value_iv_a},
+    {"iw_a", "A", "analog", value_iw_a},
+    {"vu_v", "V", "analog", value_vu_v},
+    {"vv_v", "V", "analog", value_vv_v},
+    {"vw_v", "V", "analog", value_vw_v},
+    {"duty_u", "%", "variable", value_duty_u},
+    {"duty_v", "%", "variable", value_duty_v},
+    {"duty_w", "%", "variable", value_duty_w},
+    {"phase_rad", "rad", "variable", value_phase_rad},
 };
 
 #define PARAM_COUNT (sizeof(g_params) / sizeof(g_params[0])) /**< 設定値の数 */
@@ -399,7 +503,7 @@ bool inverter_tune_list_line(InverterReplyKind kind, const ControlTask *task, si
                                            : var_line(index, line, size);
 }
 
-void inverter_tune_row(const InverterWatch *watch, uint32_t tick, const ControlStatus *status,
+void inverter_tune_row(const InverterWatch *watch, uint32_t tick, const InverterSignals *signals,
                        char *line, size_t size)
 {
     const uint32_t seconds = tick / INVERTER_RECORD_HZ;
@@ -411,7 +515,7 @@ void inverter_tune_row(const InverterWatch *watch, uint32_t tick, const ControlS
     for (i = 0U; i < watch->count; i++) {
         char value[NUMBER_LEN];
 
-        format_decimal(value, g_vars[watch->index[i]].value(status), 4);
+        format_decimal(value, g_vars[watch->index[i]].value(signals), 4);
         used = strlen(line);
         (void)snprintf(&line[used], size - used, ",%s", value);
     }
