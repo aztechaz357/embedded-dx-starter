@@ -445,9 +445,10 @@ UART は 1 秒に 11,520 文字まで送れる。文字数は代表的な行の�
 |---|---|---|---|---|
 | ディジタル信号 | `digital` | 0 か 1 | `run_cmd` `gate_on` `fault` | `run_cmd` `gate_on` `fault` `voltage_limited` |
 | アナログ信号 | `analog` | 回路やモータに実際にあり、連続して変わる量 | `freq_hz` `voltage_v` `current_a` `motor_r_ohm` | `voltage_v` `current_a` `speed_hz` `load_nm` `iu_a` `iv_a` `iw_a` `vu_v` `vv_v` `vw_v` `angle_rad` `motor_speed_rad_s` `torque_nm` |
-| 変数 | `variable` | ソフトウェアが計算に使う値 | `target_hz` `oc_count` `state` | `freq_hz` `target_hz` `oc_count` `state` `id_a` `iq_a` `id_ref_a` `iq_ref_a` `vd_v` `vq_v` `id_integral_v` `iq_integral_v` `speed_integral_a` |
+| 変数 | `variable` | ソフトウェアが計算に使う値 | `target_hz` `oc_count` `state` | `freq_hz` `target_hz` `oc_count` `state` `id_a` `iq_a` `id_ref_a` `iq_ref_a` `vd_v` `vq_v` `id_integral_v` `iq_integral_v` `speed_integral_a` `elec_angle_rad` |
 
 - この章で足した信号は、`state`（0: STOP、1: RUN、2: FAULT）、`fault`、`id_ref_a`、三相の電流（`iu_a` など）と電圧（`vu_v` など）、`angle_rad`（機械角）、`motor_speed_rad_s`（機械角速度）、`torque_nm`（発生トルク）。
+- `elec_angle_rad`（電気角）は、制御ソフトが座標変換と速度の計算に使った値なので、変数にする。見やすいように、機械角と同じ 0〜2π に戻して出す。モータを進める前に計測するので、同じ行の `angle_rad` より制御周期 1 回分（100 µs）だけ古い。
 - `freq_hz` は、ベクトル制御では速度の目標なので、変数にする。
 
 ### 13.4 作り

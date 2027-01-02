@@ -114,7 +114,7 @@ def test_branches_and_jumps():
         (632, 240),
         (656, 274),
         (680, 372),
-        (970, 372),
+        (930, 372),
         (930, 340),
     }
     assert not crossings & set(VECTOR.branches)

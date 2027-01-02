@@ -273,6 +273,12 @@ static double vec_read_torque_nm(const void *t)
     return (double)sim_vec_inverter_measure(as_target(t)->pmsm).torque_nm;
 }
 
+/** @brief 電気角 [rad] @param t 読む先 @return 値 */
+static double vec_read_elec_angle_rad(const void *t)
+{
+    return (double)vec_app_get_elec_angle_rad(as_target(t)->vapp);
+}
+
 /** @brief ベクトル制御で選べる信号 */
 static const MonitorSignal g_vec_signals[] = {
     {"freq_hz", "Hz", MONITOR_VARIABLE, vec_read_freq_hz},
@@ -305,6 +311,7 @@ static const MonitorSignal g_vec_signals[] = {
     {"angle_rad", "rad", MONITOR_ANALOG, vec_read_angle_rad},
     {"motor_speed_rad_s", "rad/s", MONITOR_ANALOG, vec_read_motor_speed_rad_s},
     {"torque_nm", "N·m", MONITOR_ANALOG, vec_read_torque_nm},
+    {"elec_angle_rad", "rad", MONITOR_VARIABLE, vec_read_elec_angle_rad},
 };
 
 void sim_watch_init(SimWatch *watch, const SimTarget *target)
