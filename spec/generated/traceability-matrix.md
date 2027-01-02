@@ -12,8 +12,8 @@
 
 | 実装 | 対象の仕様（実装済） | 実装へのトレースあり | 検証ありの仕様 | 未トレース |
 |---|---:|---:|---:|---:|
-| C 言語版 | 109 | 98 / 98 | 109 / 109 | ✅ 0 |
-| Rust 版 | 106 | 95 / 95 | 106 / 106 | ✅ 0 |
+| C 言語版 | 110 | 99 / 99 | 110 / 110 | ✅ 0 |
+| Rust 版 | 107 | 96 / 96 | 107 / 107 | ✅ 0 |
 | 波形表示ツール（Python） | 38 | 36 / 36 | 38 / 38 | ✅ 0 |
 
 計画中（未実装）の仕様: 0 件。
@@ -180,6 +180,7 @@
 | REQ-HW-03 | **SPEC-HW-017** PWM またはゲートの操作に失敗したときはゲートの遮断を指示し、以後は初期化し直すまでゲートを有効にせず、電流の計測値を無限大とする | 対象外 | 対象外 | [on_pwm_update](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs)<br>[set_pwm_voltage](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs)<br>[read_current_a](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs)<br>[gate_shutdown](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs) | [UT-STM-16](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/tests.rs)<br>[IT-STM-03](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/tests/integration_app.rs) | 対象外 | 対象外 | ✅ |
 | REQ-HW-03 | **SPEC-HW-015** 外部の遮断信号（過電流検出回路やゲートドライバの異常出力、Low で遮断）が約 50 ns 以上続いたら、 ソフトウェアを介さずに全相の上下アームをオフにする | [start_timer](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/src/stm32_inverter.c) | [UT-STM-05](../../embedded-inverter-blueprint-c/tests/component/test_stm32_inverter.cpp) | [start](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/tim1.rs) | テスト | 対象外 | 対象外 | ✅ |
 | REQ-HW-03 | **SPEC-HW-016** 遮断信号で遮断したら、信号が戻っても自動では復帰しない。遮断の記録を Application 層に伝え、 記録が残っている間は電圧の指令を受けてもゲートを有効にしない | [hal_set_pwm_voltage](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/src/stm32_inverter.c)<br>[hal_poll_hw_trip](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/src/stm32_inverter.c) | [UT-STM-15](../../embedded-inverter-blueprint-c/tests/component/test_stm32_inverter.cpp)<br>[IT-STM-02](../../embedded-inverter-blueprint-c/tests/integration/test_app_stm32.cpp) | [BreakInput::is_tripped](../../embedded-inverter-blueprint-rs/crates/03_hal_nucleo_g474re/src/tim1.rs)<br>[set_pwm_voltage](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs)<br>[poll_hw_trip](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs) | [UT-STM-13](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/tests.rs)<br>[IT-STM-02](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/tests/integration_app.rs) | 対象外 | 対象外 | ✅ |
+| REQ-HW-04 | **SPEC-HW-018** ゲートの状態・三相の電流・三相の電圧（モータの中性点に対する、キャリア周期の平均）・三相のデューティ比・出力の位相を まとめて読める。電流は保護の判定に使った値とし、読んでも、次の計測と保護の判定は変わらない | [stm32_inverter_measure](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/include/stm32_inverter.h)<br>[stm32_pwm_calc_phase_voltage](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/include/stm32_pwm_calc.h) | [UT-STM-18](../../embedded-inverter-blueprint-c/tests/component/test_stm32_inverter.cpp) | [phase_voltage](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/calc.rs)<br>[measure](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs) | [UT-STM-18](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/tests.rs) | 対象外 | 対象外 | ✅ |
 
 ### TASK — 制御周期の割り込み
 
@@ -225,7 +226,7 @@
 | REQ-FW-03 | **SPEC-FW-011** 10 ms ごとの処理が間に合わないときも、過電流の遮断と、運転・停止の指令の受け付けを続ける | [periodic_task](../../embedded-inverter-blueprint-c/rtos/app/periodic_tasks.h)<br>[command_task](../../embedded-inverter-blueprint-c/rtos/app/periodic_tasks.h) | テスト | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
 | REQ-FW-04 | **SPEC-FW-012** 調整用のファームウェアは、UART の指令で、V/f 比・加減速レート・出力電圧上限・過電流しきい値・過電流の判定回数の 一覧を返し、1 つずつ変える。範囲・断る理由・返事の形式は、シミュレータ（SPEC-PARAM-001・002）と同じとする | [ParamEntry](../../embedded-inverter-blueprint-c/firmware/inverter_tune.c)<br>[inverter_tune_execute](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h)<br>[inverter_tune_list_line](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h) | [IT-TUNE-01](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-02](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | [Console::tune](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[List::write_line](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[set_param](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[execute](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs) | [IT-TUNE-01](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs)<br>[IT-TUNE-02](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs)<br>[IT-TUNE-06](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | 対象外 | 対象外 | ✅ |
 | REQ-FW-04 | **SPEC-FW-013** 調整用のファームウェアでも、過電流しきい値・過電流の判定回数・出力電圧上限は、STOP のときだけ変えられ、 起動したときの値より大きくできない（SPEC-PARAM-003 と同じ）。ハードウェアの遮断（SPEC-HW-015）の電流は変えられない | [ParamEntry](../../embedded-inverter-blueprint-c/firmware/inverter_tune.c)<br>[inverter_tune_execute](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h) | [IT-TUNE-02](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-03](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | [set_param](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[execute](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs) | [IT-TUNE-02](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs)<br>[IT-TUNE-03](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | 対象外 | 対象外 | ✅ |
-| REQ-FW-04 | **SPEC-FW-014** 調整用のファームウェアは、名前で選んだ変数（出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数のうち 4 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として送る。4 個選んでも CSV の行は抜けない | [ParamEntry](../../embedded-inverter-blueprint-c/firmware/inverter_tune.c)<br>[inverter_tune_execute](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h)<br>[inverter_tune_list_line](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h)<br>[inverter_tune_row](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h) | [IT-TUNE-01](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-04](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-05](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | [Console::tune](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[Values::of](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[Watch::write_row](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[List::write_line](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[select](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[execute](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs) | [IT-TUNE-01](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs)<br>[IT-TUNE-04](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs)<br>[IT-TUNE-05](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | 対象外 | 対象外 | ✅ |
+| REQ-FW-04 | **SPEC-FW-014** 調整用のファームウェアは、名前で選んだ変数（出力周波数・出力電圧・電流・目標周波数・運転指令・過電流の判定が続いた回数・ゲートの状態・状態・異常停止・ 三相の電流と電圧とデューティ比・出力の位相のうち 4 個まで）の値を、CSV の行の次に、同じ時刻の 1 行として送る。4 個選んでも CSV の行は抜けない | [ParamEntry](../../embedded-inverter-blueprint-c/firmware/inverter_tune.c)<br>[inverter_tune_execute](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h)<br>[inverter_tune_list_line](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h)<br>[inverter_tune_row](../../embedded-inverter-blueprint-c/firmware/inverter_tune.h) | [IT-TUNE-01](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-04](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-05](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp)<br>[IT-TUNE-07](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | [Console::tune](../../embedded-inverter-blueprint-rs/crates/firmware/src/main.rs)<br>[Values::of](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[Watch::write_row](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[List::write_line](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[select](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs)<br>[execute](../../embedded-inverter-blueprint-rs/crates/tune/src/lib.rs) | [IT-TUNE-01](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs)<br>[IT-TUNE-04](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs)<br>[IT-TUNE-05](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs)<br>[IT-TUNE-07](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | 対象外 | 対象外 | ✅ |
 | REQ-FW-04 | **SPEC-FW-015** 調整用でないファームウェア（実機に書き込むもの）は、設定値を変える指令・変数を選ぶ指令・1 ms ごとの記録の指令を断り、動作を変えない | — | テスト | — | [SA-ARCH-03](../../embedded-inverter-blueprint-rs/crates/app_main/tests/static_architecture.rs)<br>テスト | 対象外 | 対象外 | ✅ |
 | REQ-FW-04 | **SPEC-FW-016** ASP3 を使う調整用のファームウェアは、UART の指令で 1 ms ごとの記録を始めると、FAULT になったときか、指令したときに、 その前 400 ms と後 100 ms の電流と、過電流の判定が続いた回数を、1 ms ごとに 1 行として送る。 記録は保護の判定の後に値を写すだけで、出力・FAULT になる時刻・CSV の行を変えない | [send_capture](../../embedded-inverter-blueprint-c/firmware/inverter_app.c)<br>[execute_capture](../../embedded-inverter-blueprint-c/firmware/inverter_app.c)<br>[inverter_app_on_capture](../../embedded-inverter-blueprint-c/firmware/inverter_app.h)<br>[static const char *const g_names[] = {"o](../../embedded-inverter-blueprint-c/firmware/inverter_capture.c)<br>[inverter_capture_record](../../embedded-inverter-blueprint-c/firmware/inverter_capture.h)<br>[inverter_capture_request](../../embedded-inverter-blueprint-c/firmware/inverter_capture.h)<br>[inverter_capture_line](../../embedded-inverter-blueprint-c/firmware/inverter_capture.h) | [UT-CAP-01](../../embedded-inverter-blueprint-c/tests/component/test_inverter_capture.cpp)<br>[UT-CAP-02](../../embedded-inverter-blueprint-c/tests/component/test_inverter_capture.cpp)<br>[UT-CAP-03](../../embedded-inverter-blueprint-c/tests/component/test_inverter_capture.cpp)<br>[UT-CAP-04](../../embedded-inverter-blueprint-c/tests/component/test_inverter_capture.cpp)<br>[UT-CAP-05](../../embedded-inverter-blueprint-c/tests/component/test_inverter_capture.cpp)<br>[UT-CAP-06](../../embedded-inverter-blueprint-c/tests/component/test_inverter_capture.cpp)<br>[UT-CAP-07](../../embedded-inverter-blueprint-c/tests/component/test_inverter_capture.cpp) | 対象外 | 対象外 | 対象外 | 対象外 | ✅ |
 
@@ -318,6 +319,7 @@
 | SPEC-HW-014 |  |  | ●1 |  |  |  |  |  |  | ○1 |
 | SPEC-HW-015 |  |  | ●1 |  |  |  |  |  |  | ○1 |
 | SPEC-HW-016 |  |  | ●2 |  |  |  |  |  |  | ○2 |
+| SPEC-HW-018 |  |  | ●2 |  |  |  |  |  |  | ○1 |
 | SPEC-TASK-001 | ●2 |  |  |  |  |  |  |  |  | ○3 |
 | SPEC-TASK-002 | ●7 |  |  |  |  |  |  |  |  | ○4 |
 | SPEC-TASK-003 | ●12 |  |  |  |  |  |  |  |  | ○4 |
@@ -347,7 +349,7 @@
 | SPEC-FW-011 |  |  |  |  |  |  |  |  | ●2 |  |
 | SPEC-FW-012 |  |  |  |  |  |  | ●3 |  |  | ○2 |
 | SPEC-FW-013 |  |  |  |  |  |  | ●2 |  |  | ○2 |
-| SPEC-FW-014 |  |  |  |  |  |  | ●4 |  |  | ○3 |
+| SPEC-FW-014 |  |  |  |  |  |  | ●4 |  |  | ○4 |
 | SPEC-FW-015 |  |  |  |  |  |  |  |  |  |  |
 | SPEC-FW-016 |  |  |  |  |  |  | ●7 |  |  | ○7 |
 
@@ -433,6 +435,7 @@
 | SPEC-HW-017 |  |  |  |  |  | ●4 ○2 |  |  |  |  |  |  |  |  |
 | SPEC-HW-015 |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |  |
 | SPEC-HW-016 |  |  |  | ●1 |  | ●2 ○2 |  |  |  |  |  |  |  |  |
+| SPEC-HW-018 |  |  |  |  |  | ●2 ○1 |  |  |  |  |  |  |  |  |
 | SPEC-TASK-001 | ●1 ○1 |  |  |  |  |  |  |  | ○1 |  |  |  |  |  |
 | SPEC-TASK-002 | ●5 ○3 |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | SPEC-TASK-003 | ●5 ○1 |  |  |  |  |  |  |  |  |  |  |  |  |  |
@@ -459,7 +462,7 @@
 | SPEC-FW-006 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | SPEC-FW-012 |  |  |  |  |  |  |  |  |  |  |  | ●1 |  | ●3 ○3 |
 | SPEC-FW-013 |  |  |  |  |  |  |  |  |  |  |  |  |  | ●2 ○2 |
-| SPEC-FW-014 |  |  |  |  |  |  |  |  |  |  |  | ●1 |  | ●5 ○3 |
+| SPEC-FW-014 |  |  |  |  |  |  |  |  |  |  |  | ●1 |  | ●5 ○4 |
 | SPEC-FW-015 |  |  |  |  |  |  |  |  | ○1 |  |  |  |  |  |
 
 ### 波形表示ツール（Python）
@@ -642,9 +645,11 @@
 | 03_hal | [layers/03_hal/sim/src/sim_vec_inverter.c](../../embedded-inverter-blueprint-c/layers/03_hal/sim/src/sim_vec_inverter.c) | vec_gate_shutdown | 実装 | SPEC-VEC-019 |
 | 03_hal | [layers/03_hal/stm32/include/stm32_inverter.h](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/include/stm32_inverter.h) | stm32_inverter_init | 実装 | SPEC-HW-003, SPEC-HW-006, SPEC-HW-009, SPEC-HW-010 |
 | 03_hal | [layers/03_hal/stm32/include/stm32_inverter.h](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/include/stm32_inverter.h) | stm32_inverter_on_pwm_update | 実装 | SPEC-HW-002, SPEC-HW-003 |
+| 03_hal | [layers/03_hal/stm32/include/stm32_inverter.h](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/include/stm32_inverter.h) | stm32_inverter_measure | 実装 | SPEC-HW-018 |
 | 03_hal | [layers/03_hal/stm32/include/stm32_inverter.h](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/include/stm32_inverter.h) | stm32_inverter_as_hal | 実装 | SPEC-HW-001 |
 | 03_hal | [layers/03_hal/stm32/include/stm32_pwm_calc.h](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/include/stm32_pwm_calc.h) | stm32_pwm_calc_dead_time | 実装 | SPEC-HW-004 |
 | 03_hal | [layers/03_hal/stm32/include/stm32_pwm_calc.h](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/include/stm32_pwm_calc.h) | stm32_pwm_calc_duty | 実装 | SPEC-HW-002, SPEC-HW-005 |
+| 03_hal | [layers/03_hal/stm32/include/stm32_pwm_calc.h](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/include/stm32_pwm_calc.h) | stm32_pwm_calc_phase_voltage | 実装 | SPEC-HW-018 |
 | 03_hal | [layers/03_hal/stm32/include/stm32_pwm_calc.h](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/include/stm32_pwm_calc.h) | stm32_pwm_calc_peak_current | 実装 | SPEC-HW-007 |
 | 03_hal | [layers/03_hal/stm32/src/stm32_inverter.c](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/src/stm32_inverter.c) | wait_bits | 実装 | SPEC-HW-010 |
 | 03_hal | [layers/03_hal/stm32/src/stm32_inverter.c](../../embedded-inverter-blueprint-c/layers/03_hal/stm32/src/stm32_inverter.c) | calc_period | 実装 | SPEC-HW-003 |
@@ -875,6 +880,7 @@
 | tests | [tests/component/test_stm32_inverter.cpp](../../embedded-inverter-blueprint-c/tests/component/test_stm32_inverter.cpp) | UT-STM-12 | 検証 | SPEC-HW-010 |
 | tests | [tests/component/test_stm32_inverter.cpp](../../embedded-inverter-blueprint-c/tests/component/test_stm32_inverter.cpp) | UT-STM-13 | 検証 | SPEC-HW-011 |
 | tests | [tests/component/test_stm32_inverter.cpp](../../embedded-inverter-blueprint-c/tests/component/test_stm32_inverter.cpp) | UT-STM-15 | 検証 | SPEC-HW-016 |
+| tests | [tests/component/test_stm32_inverter.cpp](../../embedded-inverter-blueprint-c/tests/component/test_stm32_inverter.cpp) | UT-STM-18 | 検証 | SPEC-HW-018 |
 | tests | [tests/integration/test_app_stm32.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_app_stm32.cpp) | IT-STM-01 | 検証 | SPEC-HW-001, SPEC-HW-008 |
 | tests | [tests/integration/test_app_stm32.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_app_stm32.cpp) | IT-STM-02 | 検証 | SPEC-HW-016, SPEC-PROT-009 |
 | tests | [tests/integration/test_app_stm32.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_app_stm32.cpp) | IT-STM-03 | 検証 | SPEC-HW-014 |
@@ -895,6 +901,7 @@
 | tests | [tests/integration/test_inverter_tune.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | IT-TUNE-03 | 検証 | SPEC-FW-013 |
 | tests | [tests/integration/test_inverter_tune.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | IT-TUNE-04 | 検証 | SPEC-FW-014 |
 | tests | [tests/integration/test_inverter_tune.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | IT-TUNE-05 | 検証 | SPEC-FW-014 |
+| tests | [tests/integration/test_inverter_tune.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_inverter_tune.cpp) | IT-TUNE-07 | 検証 | SPEC-FW-014 |
 | tests | [tests/integration/test_sim_command_apply.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_sim_command_apply.cpp) | IT-SCMD-01 | 検証 | SPEC-SIM-007 |
 | tests | [tests/integration/test_sim_command_apply.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_sim_command_apply.cpp) | IT-SCMD-02 | 検証 | SPEC-SIM-007, SPEC-VEC-023 |
 | tests | [tests/integration/test_sim_command_apply.cpp](../../embedded-inverter-blueprint-c/tests/integration/test_sim_command_apply.cpp) | IT-SCMD-03 | 検証 | SPEC-PARAM-005 |
@@ -1170,6 +1177,7 @@
 | 03_hal_sim | [crates/03_hal_sim/tests/integration_hal_sim.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_sim/tests/integration_hal_sim.rs) | IT-HSIM-07 | 検証 | SPEC-PARAM-009 |
 | 03_hal_stm32 | [crates/03_hal_stm32/Cargo.toml](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/Cargo.toml) | Cargo.toml | 実装 | SPEC-ARCH-002, SPEC-HW-001 |
 | 03_hal_stm32 | [crates/03_hal_stm32/src/calc.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/calc.rs) | duty | 実装 | SPEC-HW-002, SPEC-HW-005 |
+| 03_hal_stm32 | [crates/03_hal_stm32/src/calc.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/calc.rs) | phase_voltage | 実装 | SPEC-HW-018 |
 | 03_hal_stm32 | [crates/03_hal_stm32/src/calc.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/calc.rs) | peak_current | 実装 | SPEC-HW-007 |
 | 03_hal_stm32 | [crates/03_hal_stm32/src/calc.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/calc.rs) | dead_time_code | 実装 | SPEC-HW-004 |
 | 03_hal_stm32 | [crates/03_hal_stm32/src/calc.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/calc.rs) | UT-STM-01 | 検証 | SPEC-HW-002 |
@@ -1180,6 +1188,7 @@
 | 03_hal_stm32 | [crates/03_hal_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs) | new | 実装 | SPEC-HW-009, SPEC-HW-013 |
 | 03_hal_stm32 | [crates/03_hal_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs) | set_frequency | 実装 | SPEC-HW-011, SPEC-HW-012 |
 | 03_hal_stm32 | [crates/03_hal_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs) | on_pwm_update | 実装 | SPEC-HW-002, SPEC-HW-012, SPEC-HW-017 |
+| 03_hal_stm32 | [crates/03_hal_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs) | measure | 実装 | SPEC-HW-018 |
 | 03_hal_stm32 | [crates/03_hal_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs) | write_duty | 実装 | SPEC-HW-002 |
 | 03_hal_stm32 | [crates/03_hal_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs) | impl HalInverter for Stm32Inverter | 実装 | SPEC-HW-001 |
 | 03_hal_stm32 | [crates/03_hal_stm32/src/lib.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/lib.rs) | set_pwm_voltage | 実装 | SPEC-HW-002, SPEC-HW-008, SPEC-HW-011, SPEC-HW-016, SPEC-HW-017 |
@@ -1195,6 +1204,7 @@
 | 03_hal_stm32 | [crates/03_hal_stm32/src/tests.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/tests.rs) | UT-STM-10 | 検証 | SPEC-HW-013 |
 | 03_hal_stm32 | [crates/03_hal_stm32/src/tests.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/tests.rs) | UT-STM-13 | 検証 | SPEC-HW-016 |
 | 03_hal_stm32 | [crates/03_hal_stm32/src/tests.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/tests.rs) | UT-STM-16 | 検証 | SPEC-HW-017 |
+| 03_hal_stm32 | [crates/03_hal_stm32/src/tests.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/src/tests.rs) | UT-STM-18 | 検証 | SPEC-HW-018 |
 | 03_hal_stm32 | [crates/03_hal_stm32/tests/integration_app.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/tests/integration_app.rs) | IT-STM-01 | 検証 | SPEC-HW-001, SPEC-HW-008 |
 | 03_hal_stm32 | [crates/03_hal_stm32/tests/integration_app.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/tests/integration_app.rs) | IT-STM-02 | 検証 | SPEC-HW-016, SPEC-PROT-009 |
 | 03_hal_stm32 | [crates/03_hal_stm32/tests/integration_app.rs](../../embedded-inverter-blueprint-rs/crates/03_hal_stm32/tests/integration_app.rs) | IT-STM-03 | 検証 | SPEC-HW-014, SPEC-HW-017 |
@@ -1365,6 +1375,7 @@
 | tune | [crates/tune/tests/integration_tune.rs](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | IT-TUNE-04 | 検証 | SPEC-FW-014 |
 | tune | [crates/tune/tests/integration_tune.rs](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | IT-TUNE-05 | 検証 | SPEC-FW-014 |
 | tune | [crates/tune/tests/integration_tune.rs](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | IT-TUNE-06 | 検証 | SPEC-FW-012 |
+| tune | [crates/tune/tests/integration_tune.rs](../../embedded-inverter-blueprint-rs/crates/tune/tests/integration_tune.rs) | IT-TUNE-07 | 検証 | SPEC-FW-014 |
 
 ### 波形表示ツール（Python）
 

@@ -1,6 +1,6 @@
 /**
  * @file test_inverter_tune.cpp
- * @brief 調整用のファームウェアの指令（inverter_tune）と制御の処理のコンポーネント統合テスト（IT-TUNE-01〜05）
+ * @brief 調整用のファームウェアの指令（inverter_tune）と制御の処理のコンポーネント統合テスト（IT-TUNE-01〜05・07）
  *
  * @par テスト対象
  * firmware/inverter_tune.h から、Application 層の control_task まで。UART に送る部分は仮想評価ボードで確かめる。
@@ -147,7 +147,7 @@ protected:
  * @par 手順
  * -# params と vars を実行する
  * @par 期待値
- * - 設定値 5 つと "# end params"、変数 6 つと "# max 4" と "# end vars"。モータの定数はない
+ * - 設定値 5 つと "# end params"、変数 19 と "# max 4" と "# end vars"。モータの定数はない
  */
 TEST_F(InverterTuneTest, ListsParametersAndVariables)
 {
@@ -159,8 +159,25 @@ TEST_F(InverterTuneTest, ListsParametersAndVariables)
               "# param oc_trip_count 3 1 3 回 stop\n"
               "# end params\n");
     EXPECT_EQ(Execute("vars"),
-              "# var freq_hz Hz analog\n# var voltage_v V analog\n# var current_a A analog\n"
-              "# var target_hz Hz variable\n# var run_cmd - digital\n# var oc_count 回 variable\n"
+              "# var freq_hz Hz analog\n"
+              "# var voltage_v V analog\n"
+              "# var current_a A analog\n"
+              "# var target_hz Hz variable\n"
+              "# var run_cmd - digital\n"
+              "# var oc_count 回 variable\n"
+              "# var gate_on - digital\n"
+              "# var state - variable\n"
+              "# var fault - digital\n"
+              "# var iu_a A analog\n"
+              "# var iv_a A analog\n"
+              "# var iw_a A analog\n"
+              "# var vu_v V analog\n"
+              "# var vv_v V analog\n"
+              "# var vw_v V analog\n"
+              "# var duty_u % variable\n"
+              "# var duty_v % variable\n"
+              "# var duty_w % variable\n"
+              "# var phase_rad rad variable\n"
               "# max 4\n# end vars\n");
 }
 
@@ -263,7 +280,7 @@ TEST_F(InverterTuneTest, SelectsUpToFourVariables)
     const std::string four = "watch oc_count,freq_hz,target_hz,voltage_v";
     EXPECT_EQ(Execute(four), Simulate(four));
     ASSERT_EQ(watch_.count, 4U);
-    const ControlStatus s = control_task_get_status(&task_);
+    const InverterSignals s = {control_task_get_status(&task_), {}};
     char row[INVERTER_LINE_SIZE];
     inverter_tune_row(&watch_, kTick, &s, row, sizeof row);
     EXPECT_EQ(std::string(row),
@@ -302,23 +319,58 @@ TEST_F(InverterTuneTest, SelectsUpToFourVariables)
  */
 TEST_F(InverterTuneTest, RowIsAlwaysNumericAndShort)
 {
-    ControlStatus s = {INV_STATE_RUN, 400.0f, 200.0f, INFINITY, 400.0f, true, 3U};
+    InverterSignals s = {{INV_STATE_RUN, 400.0f, 200.0f, INFINITY, 400.0f, true, 3U}, {}};
     char row[INVERTER_LINE_SIZE];
     ASSERT_EQ(Execute("watch current_a"), "# ok watch current_a\n");
     inverter_tune_row(&watch_, 0U, &s, row, sizeof row);
     EXPECT_STREQ(row, "@0.00,999.9990\n");
-    s.current_a = -INFINITY;
+    s.status.current_a = -INFINITY;
     inverter_tune_row(&watch_, 5U, &s, row, sizeof row);
     EXPECT_STREQ(row, "@0.05,-999.9990\n");
-    s.current_a = -0.00004f;
+    s.status.current_a = -0.00004f;
     inverter_tune_row(&watch_, 5U, &s, row, sizeof row);
     EXPECT_STREQ(row, "@0.05,0.0000\n");
 
-    s.current_a = -INFINITY;
+    s.status.current_a = -INFINITY;
     (void)Execute("watch freq_hz,voltage_v,current_a,target_hz");
     inverter_tune_row(&watch_, 9999999U, &s, row, sizeof row);
     EXPECT_STREQ(row, "@99999.99,400.0000,200.0000,-999.9990,400.0000\n");
     EXPECT_LT(std::string(row).size() + 48U, 115U);
+}
+
+/**
+ * @test IT-TUNE-07 実機インバータの値と状態を、決まった単位で送る
+ * @par 目的
+ * 三相の順番・単位の換算・ディジタル信号の 0 と 1 を取り違えないことを確認する。
+ * @verifies SPEC-FW-014
+ * @par 技法
+ * すべて違う値による、対応の確認。同値分割（運転中・異常停止）
+ * @par 手順
+ * -# 運転中の値を用意し、足した 13 の変数を 4 個ずつ選んで、値の行を作る
+ * -# 電流を計測できず FAULT になったときの値で、ゲート・状態・異常停止・W 相の電流の行を作る
+ * @par 期待値
+ * - 手順 1: デューティ比は % に換算し、ほかはそのままの値になる
+ * - 手順 2: ゲートは 0、状態は 2、異常停止は 1、電流は -999.9990
+ */
+TEST_F(InverterTuneTest, SendsInverterSignals)
+{
+    InverterSignals s = {{INV_STATE_RUN, 50.0f, 200.0f, -3.0f, 50.0f, true, 0U},
+                         {true, {1.0f, 2.0f, -3.0f}, {10.5f, 20.5f, -31.0f}, {0.25f, 0.5f, 0.75f}, 3.25f}};
+    const auto row = [&](const std::string &names) {
+        char text[INVERTER_LINE_SIZE];
+        EXPECT_EQ(Execute("watch " + names), "# ok watch " + names + "\n");
+        inverter_tune_row(&watch_, 0U, &s, text, sizeof text);
+        return std::string(text);
+    };
+    EXPECT_EQ(row("gate_on,state,fault,phase_rad"), "@0.00,1.0000,1.0000,0.0000,3.2500\n");
+    EXPECT_EQ(row("iu_a,iv_a,iw_a"), "@0.00,1.0000,2.0000,-3.0000\n");
+    EXPECT_EQ(row("vu_v,vv_v,vw_v"), "@0.00,10.5000,20.5000,-31.0000\n");
+    EXPECT_EQ(row("duty_u,duty_v,duty_w"), "@0.00,25.0000,50.0000,75.0000\n");
+
+    s.status.state = INV_STATE_FAULT;
+    s.measure.gate_on = false;
+    s.measure.current_a[2] = -INFINITY;
+    EXPECT_EQ(row("gate_on,state,fault,iw_a"), "@0.00,0.0000,2.0000,1.0000,-999.9990\n");
 }
 
 } // namespace

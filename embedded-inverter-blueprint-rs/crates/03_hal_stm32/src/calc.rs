@@ -25,6 +25,14 @@ pub fn duty(voltage_v: f32, vdc_v: f32, phase_turns: f32, max_duty: f32) -> [f32
     [u, v, w].map(|x| (center + x).min(max_duty).max(1.0 - max_duty))
 }
 
+/// デューティ比から、モータの中性点に対する三相の電圧 \[V\]（キャリア周期の平均。和は 0）を計算する
+///
+/// Trace: SPEC-HW-018
+pub fn phase_voltage(duty: [f32; 3], vdc_v: f32) -> [f32; 3] {
+    let neutral = duty.iter().sum::<f32>() / 3.0;
+    duty.map(|d| (d - neutral) * vdc_v)
+}
+
 /// 二相の電流から、三相のうち絶対値が最大の相の電流 \[A\]（符号付き）を返す
 ///
 /// W 相は三相の和が 0 であることから求める。三相が平衡していれば、どの瞬間に測っても

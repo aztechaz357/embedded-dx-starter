@@ -75,6 +75,7 @@
 | REQ-HW-01 | PC で確かめた制御ロジックで、三相モータを駆動できること | SPEC-HW-001, SPEC-HW-002, SPEC-HW-003, SPEC-HW-004, SPEC-HW-005, SPEC-HW-012 | ✅ 実装済 0.6.0 |
 | REQ-HW-02 | モータの電流を計測できること | SPEC-HW-006, SPEC-HW-007 | ✅ 実装済 0.6.0 |
 | REQ-HW-03 | 異常のときや準備ができていないときに、モータへ電圧を出さないこと | SPEC-HW-008, SPEC-HW-009, SPEC-HW-010, SPEC-HW-011, SPEC-HW-013, SPEC-HW-014, SPEC-HW-017, SPEC-HW-015, SPEC-HW-016 | ✅ 実装済 0.6.0 |
+| REQ-HW-04 | 動作を変えずに、三相の電流・電圧とゲートの状態を観測できること | SPEC-HW-018 | ✅ 実装済 0.9.0 |
 | REQ-TASK-01 | 制御周期を一定の間隔で動かし、間隔のずれを確かめられること | SPEC-TASK-001, SPEC-TASK-002 | ✅ 実装済 0.7.0 |
 | REQ-TASK-02 | 割り込みとメイン処理が同時にデータを使っても、誤った値で制御しないこと | SPEC-TASK-003, SPEC-TASK-004, SPEC-TASK-005 | ✅ 実装済 0.7.0 |
 | REQ-PARAM-01 | 動作中に、制御の設定値を変えられること | SPEC-PARAM-001, SPEC-PARAM-002 | ✅ 実装済 0.9.0 |
@@ -178,7 +179,7 @@ flowchart TB
 | `inv_command` | なし | ✅ | 指令（`run 50`・`torque 1` など）の解析。PC と実機の main だけが使う（`load`・`torque` は PC だけで効く） |
 | `app_main` | `inv_app`, `inv_middleware`, `inv_hal_sim`, `inv_command` | — | DI とシナリオの実行 |
 | `inv_firmware` | `inv_app`, `inv_middleware`, `inv_hal_stm32`, `inv_hal_nucleo_g474re`, `inv_command`, `cortex-m-rt` ほか | ✅ | DI、割り込みの処理、UART での操作と記録（4.4 節） |
-| `inv_tune` | `inv_app`, `inv_middleware` | ✅ | 設定値と変数の指令。調整用のファームウェアだけが使う |
+| `inv_tune` | `inv_app`, `inv_middleware`, `inv_hal_stm32`（観測する値の型だけ） | ✅ | 設定値と変数の指令。調整用のファームウェアだけが使う |
 | `inv_firmware_tune` | `inv_firmware` と同じものと `inv_tune` | ✅ | 調整用のファームウェア（仮想評価ボードだけで使う） |
 
 ### 4.1 DIP（依存性逆転の原則）とは

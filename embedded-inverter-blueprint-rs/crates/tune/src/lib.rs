@@ -4,7 +4,7 @@
 //! |---|---|
 //! | `params` | `# param <名前> <今の値> <最小> <最大> <単位> <any か stop>` を 5 行、最後に `# end params` |
 //! | `set <名前> <値>` | `# ok set <名前> <新しい値> <時刻 s>` か `# error set <名前> <理由>` |
-//! | `vars` | `# var <名前> <単位> <種類>` を 6 行、`# max 4`、最後に `# end vars` |
+//! | `vars` | `# var <名前> <単位> <種類>` を 19 行、`# max 4`、最後に `# end vars` |
 //! | `watch <名前>,…` | `# ok watch …`。以後、CSV の行の次に `@<時刻 s>,<値>,…` を送る |
 //! | `watch off`・`period 10` | 選択をやめる・10 ms ごとに送る（ほかの間隔はない） |
 //!
@@ -15,7 +15,8 @@ use core::array;
 use core::fmt::{self, Display, Formatter, Write};
 
 use inv_app::control_task::ControlTask;
-use inv_app::{oc_trip_count_range, InverterApp, ParamError, ParamRange, VfParam};
+use inv_app::{oc_trip_count_range, InverterApp, InverterState, ParamError, ParamRange, VfParam};
+use inv_hal_stm32::Measure;
 use inv_middleware::inverter_io::InverterPort;
 
 /// 一度に選べる変数の数（UART で送れる量から決めた）
@@ -102,13 +103,26 @@ const PARAMS: [Param; 5] = [
 ];
 
 /// 選べる変数の名前・単位・種類（順番は [`Values`] の中と同じ）
-const VARS: [(&str, &str, &str); 6] = [
+const VARS: [(&str, &str, &str); 19] = [
     ("freq_hz", "Hz", "analog"),
     ("voltage_v", "V", "analog"),
     ("current_a", "A", "analog"),
     ("target_hz", "Hz", "variable"),
     ("run_cmd", "-", "digital"),
     ("oc_count", "回", "variable"),
+    ("gate_on", "-", "digital"),
+    ("state", "-", "variable"),
+    ("fault", "-", "digital"),
+    ("iu_a", "A", "analog"),
+    ("iv_a", "A", "analog"),
+    ("iw_a", "A", "analog"),
+    ("vu_v", "V", "analog"),
+    ("vv_v", "V", "analog"),
+    ("vw_v", "V", "analog"),
+    ("duty_u", "%", "variable"),
+    ("duty_v", "%", "variable"),
+    ("duty_w", "%", "variable"),
+    ("phase_rad", "rad", "variable"),
 ];
 
 /// 同じ周期にそろえて読んだ、すべての変数の値
@@ -116,10 +130,18 @@ const VARS: [(&str, &str, &str); 6] = [
 pub struct Values([f64; VARS.len()]);
 
 impl Values {
-    /// アプリケーションから読む（割り込み禁止区間の中で呼ぶ）
+    /// アプリケーションの値と、同じ割り込み禁止区間で読んだ実機インバータの値を組にする
     ///
     /// Trace: SPEC-FW-014
-    pub fn of<P: InverterPort>(app: &InverterApp<P>) -> Self {
+    pub fn of<P: InverterPort>(app: &InverterApp<P>, measure: &Measure) -> Self {
+        let [iu_a, iv_a, iw_a] = measure.current_a.map(shown_current);
+        let [vu_v, vv_v, vw_v] = measure.voltage_v.map(f64::from);
+        let [duty_u, duty_v, duty_w] = measure.duty.map(|d| f64::from(d) * 100.0);
+        let (state, fault) = match app.state() {
+            InverterState::Stop => (0.0, 0.0),
+            InverterState::Run => (1.0, 0.0),
+            InverterState::Fault => (2.0, 1.0),
+        };
         Self([
             app.freq_hz(),
             app.voltage_v(),
@@ -127,8 +149,26 @@ impl Values {
             app.target_hz(),
             f64::from(u8::from(app.run_cmd())),
             f64::from(app.oc_count()),
+            f64::from(u8::from(measure.gate_on)),
+            state,
+            fault,
+            iu_a,
+            iv_a,
+            iw_a,
+            vu_v,
+            vv_v,
+            vw_v,
+            duty_u,
+            duty_v,
+            duty_w,
+            f64::from(measure.phase_rad),
         ])
     }
+}
+
+/// 相電流を、CSV の行と同じ範囲に収める
+fn shown_current(current_a: f32) -> f64 {
+    f64::from(current_a).clamp(-MAX_SHOWN_A, MAX_SHOWN_A)
 }
 
 /// 記録の行の番号を、時刻 \[s\] として書く

@@ -498,7 +498,7 @@ def test_keeps_receiving_after_firmware_rejects_command(board):
 #   3. run 50 で 50 Hz になるまで待ち、過電流しきい値を 15 A に戻す指令を送る
 #   4. 軸を固定し、FAULT になるまで待つ
 # - **期待値**:
-#   - 手順 1: 6 つの変数（選べるのは 4 個まで）と 5 つの設定値
+#   - 手順 1: ディジタル信号・アナログ信号・変数の 19（選べるのは 4 個まで）と 5 つの設定値
 #   - 手順 2: どちらも受け付けられ、変更の記録が 2 つ残る
 #   - 手順 3: 加速の傾きは 100 Hz/s。しきい値は STOP のときだけという理由で断られ、12 A のまま
 #   - 手順 4: 過電流の判定が続いた回数が増える（ASP3 を使う版は、10 ms の間に遮断まで進むので調べない）。波形の行は 0.01 s ごとに抜けなく届き、捨てた行はない
@@ -512,7 +512,8 @@ def test_tunes_on_board(board):
         acq.request_variables()
         acq.request_parameters()
         wait_until(acq, "一覧の受信", lambda _: bool(store.variables and params.parameters), 30.0)
-        assert len(store.variables) == 6 and store.limit == 4
+        assert len(store.variables) == 19 and store.limit == 4
+        assert {v.kind for v in store.variables} == set(Kind)
         assert len(params.parameters) == 5
         acq.send(commands.watch(names))
         acq.send(commands.set_param("oc_threshold_a", 12.0))

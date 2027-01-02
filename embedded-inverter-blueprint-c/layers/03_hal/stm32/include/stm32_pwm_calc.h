@@ -15,6 +15,16 @@ extern "C" {
 /** @brief 相の数（U・V・W） */
 #define STM32_PWM_PHASES 3
 
+/** @brief 観測のために読み出す、実機インバータの今の値（配列は U・V・W 相の順） */
+typedef struct Stm32Measure {
+    bool gate_on; /**< ゲートが有効か（ハードウェアが遮断した後は false） */
+    float
+        current_a[STM32_PWM_PHASES]; /**< 保護の判定に使った相電流 [A]（計測できなければ無限大） */
+    float voltage_v[STM32_PWM_PHASES]; /**< 出している相電圧の、キャリア周期の平均 [V] */
+    float duty[STM32_PWM_PHASES]; /**< デューティ比（上アームのオン比率） */
+    float phase_rad;              /**< U 相の位相 [rad]（0 以上 2π 未満） */
+} Stm32Measure;
+
 /**
  * @brief デッドタイムをタイマの DTG 値（TIMx_BDTR の下位 8 ビット）に変換する
  *
@@ -43,6 +53,16 @@ bool stm32_pwm_calc_dead_time(uint32_t timer_clock_hz, uint32_t dead_time_ns, ui
  */
 void stm32_pwm_calc_duty(float voltage_v, float vdc_v, float phase_turns, float max_duty,
                          float duty[STM32_PWM_PHASES]);
+
+/**
+ * @brief デューティ比から、モータの中性点に対する相電圧（キャリア周期の平均）を計算する
+ * @param duty      U・V・W 相のデューティ比
+ * @param vdc_v     直流電圧 [V]
+ * @param voltage_v [out] U・V・W 相の電圧 [V]（和は 0）
+ * @trace SPEC-HW-018
+ */
+void stm32_pwm_calc_phase_voltage(const float duty[STM32_PWM_PHASES], float vdc_v,
+                                  float voltage_v[STM32_PWM_PHASES]);
 
 /**
  * @brief 二相の電流から、三相のうち絶対値が最大の相の電流を返す

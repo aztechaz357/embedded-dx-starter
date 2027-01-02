@@ -7,6 +7,7 @@
 #include <float.h>
 #include <math.h>
 
+#include "lib_math.h"
 #include "stm32_pwm_calc.h"
 
 /** @brief ADC 電圧レギュレータの起動時間 [µs]（データシートの最大値 20 µs） */
@@ -241,24 +242,22 @@ static void hal_set_pwm_voltage(void *ctx, float voltage_v, float freq_hz)
  * @return 三相のうち絶対値が最大の相の電流 [A]（符号付き）。変換が止まっていれば無限大（過電流保護が働く）
  * @trace SPEC-HW-007 SPEC-HW-014
  */
-/* 引数の型は HalInverter で決まっているため const にできない */
-/* cppcheck-suppress constParameterCallback */
 static float hal_read_current_a(void *ctx)
 {
-    const Stm32Inverter *inv = (const Stm32Inverter *)ctx;
+    Stm32Inverter *inv = (Stm32Inverter *)ctx;
     const float offset = inv->cfg.current_offset_count;
     const float gain = inv->cfg.current_a_per_count;
     ADC_TypeDef *adc = inv->port.adc;
-    float iu_a;
-    float iv_a;
 
     if ((adc->ISR & ADC_ISR_JEOS) == 0U) {
+        inv->iu_a = INFINITY;
+        inv->iv_a = INFINITY;
         return INFINITY;
     }
     adc->ISR = ADC_ISR_JEOS; /* 1 を書いたビットだけが消える */
-    iu_a = ((float)adc->JDR1 - offset) * gain;
-    iv_a = ((float)adc->JDR2 - offset) * gain;
-    return stm32_pwm_calc_peak_current(iu_a, iv_a);
+    inv->iu_a = ((float)adc->JDR1 - offset) * gain;
+    inv->iv_a = ((float)adc->JDR2 - offset) * gain;
+    return stm32_pwm_calc_peak_current(inv->iu_a, inv->iv_a);
 }
 
 /**
@@ -307,6 +306,8 @@ bool stm32_inverter_init(Stm32Inverter *inv, const Stm32InverterPort *port,
     inv->port = *port;
     inv->cfg = *cfg;
     inv->phase_turns = 0.0f;
+    inv->iu_a = 0.0f;
+    inv->iv_a = 0.0f;
     hal_gate_shutdown(inv);
 
     if (!is_valid_config(cfg) ||
@@ -343,6 +344,24 @@ void stm32_inverter_on_pwm_update(Stm32Inverter *inv)
     if (inv->phase_turns >= 1.0f) {
         inv->phase_turns -= 1.0f;
     }
+}
+
+void stm32_inverter_measure(const Stm32Inverter *inv, Stm32Measure *measure)
+{
+    const TIM_TypeDef *tim = inv->port.tim;
+    const float period = (float)tim->ARR;
+
+    measure->gate_on = (tim->BDTR & TIM_BDTR_MOE) != 0U;
+    measure->current_a[0] = inv->iu_a;
+    measure->current_a[1] = inv->iv_a;
+    measure->current_a[2] = -inv->iu_a - inv->iv_a;
+    measure->duty[0] = (float)tim->CCR1 / period;
+    measure->duty[1] = (float)tim->CCR2 / period;
+    measure->duty[2] = (float)tim->CCR3 / period;
+    /* 遮断中は、デューティ比が残っていても電圧は出ない */
+    stm32_pwm_calc_phase_voltage(measure->duty, measure->gate_on ? inv->cfg.vdc_v : 0.0f,
+                                 measure->voltage_v);
+    measure->phase_rad = inv->phase_turns * LIB_TWO_PI;
 }
 
 HalInverter stm32_inverter_as_hal(Stm32Inverter *inv)
