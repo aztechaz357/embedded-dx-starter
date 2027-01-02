@@ -46,7 +46,7 @@ flowchart TB
 | コンポーネントテスト | `UT-` | 146 | UT-APP 25、UT-AVEC 10、UT-DRV 4、UT-IO 4、UT-LIB 5、UT-MON 3、UT-MW 23、UT-OPT 10、UT-PBT 6、UT-PMSM 8、UT-SCMD 9、UT-SDBG 1、UT-STM 13、UT-TASK 7、UT-VEC 18 |
 | コンポーネント統合テスト | `IT-` | 34 | IT-CTRL 5、IT-HSIM 7、IT-SCMD 3、IT-SDBG 5、IT-STM 3、IT-SWCH 5、IT-TUNE 6 |
 | システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 45 | ST 11、ST-RT 9、TN 9、VB 16 |
-| システム統合テスト | `SIT-` | 15 | SIT-TOOL 15 |
+| システム統合テスト | `SIT-` | 16 | SIT-TOOL 16 |
 | 受け入れテスト | `AT-` | 6 | AT 6 |
 | 静的な検査（テストレベルではない） | `SA-` | 8 | SA 5、SA-ARCH 3 |
 
@@ -721,6 +721,7 @@ C 言語版と同じテストで、内容は [C 言語版のテスト設計書](
 | SIT-TOOL-13 | `test_runs_scenarios_with_firmware_on_board`<br>例のシナリオを、仮想評価ボードで実行する | 前提: 仮想評価ボードが実時間で動いている（どのファームウェアでもよい）<br>1. 外乱の例（disturbance.mmd）を実行する<br>2. 過負荷の例（overload.mmd）の、負荷 20 N·m を 6 N·m に書き換えて実行する<br>3. 停止したら、過負荷の例をそのまま実行する | ・手順 1: 合格。ノイズ・センサのずれ・電圧の低下が 1 回ずつ起き、元に戻る<br>・手順 2: 止まらないので不合格<br>・手順 3: 合格。負荷を変えた時刻と段階に入った時刻の差は 0.1 s 以内<br>・どれも、終わった後の条件は起動したときの値に戻る | SPEC-TOOL-030<br>SPEC-TOOL-031 |
 | SIT-TOOL-14 | `test_injects_faults_with_firmware_on_board`<br>故障の例のシナリオを、仮想評価ボードで実行する | 前提: 仮想評価ボードが実時間で動いている（どのファームウェアでもよい）<br>1. 短絡の例（short_circuit.mmd）を実行する<br>2. 停止したら、電流を測れない故障の例（sensor_failure.mmd）を実行する<br>3. 異常リセットし、遮断信号の配線を外す | ・手順 1・2: 合格。故障は 1 回ずつ起き、0 に戻る<br>・手順 3: FAULT になる。配線を戻して異常リセットすると STOP になる | SPEC-TOOL-030<br>SPEC-TOOL-035 |
 | SIT-TOOL-15 | `test_watches_all_signals_of_built_sim_inv`<br>ビルド済みの sim_inv の、すべての信号を 1 ms ごとに同時に受け取る | 1. --control vector で取得を始め、一覧が届くまで待つ<br>2. 間隔を 1 ms にしてすべての信号を選び、run 20 で 20 Hz になるまで待つ | ・手順 2: 値の行は 1 ms ごとに抜けなく届く<br>・三相の電流の和と電圧の和は 0（誤差 0.001 以内）。三相の電流から求めた大きさは、電流ベクトルの大きさと同じ（誤差 0.001 A 以内）<br>・ゲート・運転指令は 1、異常停止は 0。機械角は 0〜2π の中で変わる | SPEC-TOOL-018<br>SPEC-TOOL-019 |
+| SIT-TOOL-16 | `test_diagram_signals_exist_in_built_sim_inv`<br>制御ブロック図の信号が、ビルド済みの sim_inv の一覧と一致する | 1. それぞれの制御方式で起動し、一覧が届くまで待って、図を選ぶ | ・制御方式に合う図が選ばれ、図の信号はすべて一覧にある | SPEC-TOOL-041 |
 
 この表はテストコードのコメント（目的・前提・手順・期待値・検証する仕様）から自動生成している。
 <!-- usdm:test-cases:tool:SIT:end -->

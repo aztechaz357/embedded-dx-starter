@@ -182,7 +182,7 @@ class ScenarioRunner:
         try:
             self._prepare()
             started = True
-            self._enter(self.scenario.start, self._acq.buffer.snapshot(1)[0].time_s)
+            self._enter(self.scenario.start, self._latest().time_s)
             while True:
                 self._advance()
         except _Stop as stop:
@@ -217,13 +217,19 @@ class ScenarioRunner:
                 problems.append(f"{action.line} 行目: {action.name}: {e}")
             self._before[action.name] = param.value
         problems += self._select_variables()
-        state = self._acq.buffer.snapshot(1)[0].state
+        state = self._latest().state
         if state != "STOP":
             how = "異常リセット" if state == "FAULT" else "停止"
             problems.append(f"{how}して、STOP になってから始めてください（今は {state}）")
         if problems:
             raise _Stop(Outcome.ERROR, "\n".join(problems))
         self._seen = self._acq.buffer.total
+
+    def _latest(self) -> Sample:
+        """最後に届いたサンプル（波形が届いた後に呼ぶ）."""
+        latest = self._acq.latest
+        assert latest is not None
+        return latest
 
     def _select_variables(self) -> list[str]:
         """条件に使う変数を接続先に選ばせる（今の選択は残す）. 使えなければ理由を返す."""

@@ -13,7 +13,7 @@ from waveform_viewer import commands
 from waveform_viewer.buffer import SampleBuffer
 from waveform_viewer.captures import CaptureStore
 from waveform_viewer.parameters import ParameterStore
-from waveform_viewer.samples import CSV_HEADER, VECTOR_CSV_HEADER, parse_line
+from waveform_viewer.samples import CSV_HEADER, VECTOR_CSV_HEADER, Sample, parse_line
 from waveform_viewer.sources import Source
 from waveform_viewer.variables import VariableStore
 
@@ -22,7 +22,9 @@ from waveform_viewer.variables import VariableStore
 class AcquisitionStats:
     """取得の件数（画面の状態表示用）."""
 
-    received: int  #: 受信した行の数（ヘッダ行と、設定値・変数・1 ms ごとの記録の返事を除く）
+    received: (
+        int  #: 観測中に受信した行の数（ヘッダ行と、設定値・変数・1 ms ごとの記録の返事を除く）
+    )
     accepted: int  #: サンプルに変換できた数
     rejected: int  #: 形式の違う行・途中で切れた行として捨てた数
     dropped: int  #: バッファが一杯で捨てた古いサンプルの数
@@ -50,6 +52,10 @@ class Acquisition:
         self.variables = VariableStore()  #: 接続先の変数と、選んだ変数の波形
         self.captures = CaptureStore()  #: 接続先がためた、1 ms ごとの記録
         self.error: BaseException | None = None  #: 取得中に起きた例外（なければ None）
+        self.observing = (
+            True  #: 波形を取り込むか. False でも接続は保ち、指令は送れる（SPEC-TOOL-036）
+        )
+        self._latest: Sample | None = None
         self._received = 0
         self._accepted = 0
         self._rejected = 0
@@ -60,6 +66,17 @@ class Acquisition:
     def running(self) -> bool:
         """取得スレッドが動いているか."""
         return self._thread.is_alive()
+
+    # @trace SPEC-TOOL-036
+    @property
+    def latest(self) -> Sample | None:
+        """最後に届いたサンプル（観測を止めている間に届いたものも含む。なければ None）."""
+        with self._lock:
+            latest = self._latest
+        if latest is not None:
+            return latest
+        kept = self.buffer.snapshot(1)
+        return kept[0] if kept else None
 
     def stats(self) -> AcquisitionStats:
         """今の件数を返す.
@@ -106,7 +123,7 @@ class Acquisition:
         source = self.source
         if not (self.running and source.can_send):
             return False
-        return source.simulation or (source.queryable and self.stats().accepted > 0)
+        return source.simulation or (source.queryable and self._latest is not None)
 
     # @trace SPEC-TOOL-015
     def request_parameters(self) -> None:
@@ -122,6 +139,8 @@ class Acquisition:
 
     def _feed_reply(self, line: str) -> bool:
         """設定値・変数・1 ms ごとの記録の返事なら読む（波形の行なら False）."""
+        if line.startswith("@") and not self.observing:
+            return True  # 観測を止めている間の、選んだ変数の値
         return line[:1] in ("#", "@", "^") and (
             self.parameters.feed(line) or self.variables.feed(line) or self.captures.feed(line)
         )
@@ -156,12 +175,13 @@ class Acquisition:
                     continue
                 sample = parse_line(line)
                 with self._lock:
-                    self._received += 1
-                    if sample is None:
-                        self._rejected += 1
-                    else:
-                        self._accepted += 1
-                if sample is not None:
+                    if sample is not None:
+                        self._latest = sample
+                    if self.observing:
+                        self._received += 1
+                        self._accepted += sample is not None
+                        self._rejected += sample is None
+                if sample is not None and self.observing:
                     self.buffer.append(sample)
         except Exception as exc:  # noqa: BLE001  取得元の異常は画面に出すために残す
             if not self.source.stopping:

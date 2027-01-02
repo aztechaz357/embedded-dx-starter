@@ -1,4 +1,4 @@
-"""波形表示の画面（pyqtgraph + Qt）: 周波数・電圧・電流の 3 段グラフと状態の帯（SPEC-TOOL-001〜005）、操作パネル（SPEC-TOOL-009〜010）、記録と再生（SPEC-TOOL-011〜012）、設定値の表（SPEC-TOOL-015〜017）、変数の選択（SPEC-TOOL-018〜021）、1 ms ごとの記録（SPEC-TOOL-023〜024）、テストシナリオ（SPEC-TOOL-033〜034）.
+"""波形表示の画面（pyqtgraph + Qt）: 周波数・電圧・電流の 3 段グラフと状態の帯（SPEC-TOOL-001〜005）、操作パネル（SPEC-TOOL-009〜010）、記録と再生（SPEC-TOOL-011〜012）、設定値の表（SPEC-TOOL-015〜017）、変数の選択（SPEC-TOOL-018〜021）、1 ms ごとの記録（SPEC-TOOL-023〜024）、テストシナリオ（SPEC-TOOL-033〜034）、オシロスコープの操作（SPEC-TOOL-036〜040）、制御ブロック図（SPEC-TOOL-041）.
 
 表示の判断はすべて :class:`waveform_viewer.display.DisplayController` が行い、この画面はその結果を描くだけにする。
 """
@@ -6,19 +6,29 @@
 from __future__ import annotations
 
 import time
+from enum import Enum
 from pathlib import Path
 
+import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
 
-from waveform_viewer import commands
+from waveform_viewer import commands, measure
 from waveform_viewer.acquisition import Acquisition
+from waveform_viewer.block_view import BlockView, ChipState
+from waveform_viewer.blocks import diagram_for
 from waveform_viewer.buffer import SampleBuffer
 from waveform_viewer.captures import Capture, save_capture
+from waveform_viewer.cursor_view import Channel, CursorPanel
 from waveform_viewer.display import (
+    DIVISIONS,
+    MAX_TRIGGER_SPAN_S,
     MAX_WINDOW_S,
+    MIN_TRIGGER_SPAN_S,
     MIN_WINDOW_S,
     REDRAW_PERIOD_S,
+    SAMPLE_PERIOD_S,
+    TIME_PER_DIV_S,
     DisplayController,
     Frame,
     Mode,
@@ -28,7 +38,9 @@ from waveform_viewer.parameters import Change, Parameter
 from waveform_viewer.recording import DEFAULT_REPLAY_SPEED, FileSource, save_csv
 from waveform_viewer.scenario_run import Step
 from waveform_viewer.scenario_view import ScenarioPanel
+from waveform_viewer.trigger import Slope, TriggerCondition, TriggerSource
 from waveform_viewer.variables import Kind, Traces, Variable, save_traces
+from waveform_viewer.wave_plots import WaveGraphics
 
 #: 状態の帯の色（RGBA）
 STATE_COLORS = {
@@ -57,8 +69,20 @@ CHANGE_TEXT_COLOR = (150, 210, 255)
 #: テストシナリオの段階が変わった時刻の縦線と、文字の色
 STAGE_COLOR = (200, 160, 40)
 STAGE_TEXT_COLOR = (255, 225, 120)
-#: 縦軸の幅 [画素]（すべての段でそろえ、同じ時刻が縦に並ぶようにする）
-AXIS_WIDTH = 64
+#: トリガの信号の選択肢: (表示, 信号)
+TRIGGER_SOURCES = (
+    ("FAULT", TriggerSource.FAULT),
+    ("出力周波数", TriggerSource.FREQ),
+    ("出力電圧", TriggerSource.VOLTAGE),
+    ("出力電流", TriggerSource.CURRENT),
+)
+#: トリガの値の範囲
+MAX_TRIGGER_LEVEL = 1000.0
+#: ブロック図の高さの初期値 [画素]（図の元の高さに対する割合と、上限）
+DIAGRAM_SCALE = 0.85
+MAX_DIAGRAM_HEIGHT = 340
+#: ウィンドウの大きさの初期値 [画素]（画面に入らなければ小さくする）
+WINDOW_SIZE = (1360, 940)
 #: 選んだ変数の線の色（選んだ順に使う。3 段のグラフの線と重ならない色にする）
 TRACE_COLORS = (
     (44, 200, 120),
@@ -102,6 +126,25 @@ CAPTURE_ROW = 20
 #: ファイルの選択画面で使う絞り込み
 CSV_FILTER = "CSV (*.csv);;すべてのファイル (*)"
 PNG_FILTER = "PNG (*.png)"
+
+
+class Optimize(Enum):
+    """表示の最適化の種類（値は、画面に出す名前）."""
+
+    BOTH = "縦軸と時間軸"
+    VERTICAL = "縦軸だけ"
+    TIME = "時間軸だけ（データ全体）"
+    SYMMETRIC = "縦軸（0 を中心に上下対称）"
+    THRESHOLD = "縦軸（過電流しきい値も入れる）"
+
+
+#: 縦軸の合わせ方（時間軸だけの最適化では変えない）
+VERTICAL_FITS = {
+    Optimize.BOTH: measure.VerticalFit.DATA,
+    Optimize.VERTICAL: measure.VerticalFit.DATA,
+    Optimize.SYMMETRIC: measure.VerticalFit.SYMMETRIC,
+    Optimize.THRESHOLD: measure.VerticalFit.THRESHOLD,
+}
 
 
 class StateBands:
@@ -173,7 +216,9 @@ class ControlPanel(QtWidgets.QWidget):
         self.run_button = QtWidgets.QPushButton("運転")
         self.run_button.clicked.connect(lambda: self._send(commands.run(self.freq_spin.value())))
         row.addWidget(self.run_button)
-        self.stop_button = QtWidgets.QPushButton("停止")
+        self.stop_button = QtWidgets.QPushButton("運転停止")
+        self.stop_button.setToolTip("停止の指令を送り、モータを減速して止める（観測は続ける）")
+        self.stop_button.setStyleSheet("QPushButton:enabled { color: #e53935; font-weight: bold }")
         self.stop_button.clicked.connect(lambda: self._send(commands.stop()))
         row.addWidget(self.stop_button)
         self.reset_button = QtWidgets.QPushButton("異常リセット")
@@ -531,7 +576,7 @@ class CapturePanel(QtWidgets.QWidget):
 class CaptureCurves:
     """1 ms ごとの記録の線. 電流は電流のグラフに重ね、過電流の判定が続いた回数は下にグラフを足す."""
 
-    def __init__(self, graphics: pg.GraphicsLayoutWidget, plots: list[pg.PlotItem]) -> None:
+    def __init__(self, graphics: WaveGraphics, plots: list[pg.PlotItem]) -> None:
         """描く先を決める.
 
         Args:
@@ -566,10 +611,8 @@ class CaptureCurves:
             self.count_plot = self.count_curve = None
             return True
         if self.count_plot is None:
-            self.count_plot = self._graphics.addPlot(row=CAPTURE_ROW, col=0)
+            self.count_plot = self._graphics.add_wave_plot(CAPTURE_ROW)
             self.count_plot.setLabel("left", "判定の回数")
-            self.count_plot.getAxis("left").setWidth(AXIS_WIDTH)
-            self.count_plot.showGrid(x=True, y=True, alpha=0.3)
             self.count_plot.setXLink(self._first)
             self.count_curve = self.count_plot.plot(**CAPTURE_STYLE)
         self.current_curve.setData(capture.time_s, capture.current_a)
@@ -665,6 +708,22 @@ class VariablePanel(QtWidgets.QScrollArea):
             for name in names:
                 self.box.addWidget(self.checks[name])
 
+    # @trace SPEC-TOOL-041
+    def toggle(self, name: str) -> None:
+        """変数を 1 つ選ぶか外す（ブロック図から使う）. 選べる数を超えるときは、理由を出す.
+
+        Args:
+            name: 変数の名前
+
+        """
+        check = self.checks.get(name)
+        if check is None:
+            return
+        if check.isEnabled():
+            check.click()
+        elif self.acquisition is not None and self.acquisition.source.can_send:
+            self.message.setText(f"選べるのは {self.acquisition.variables.limit} 個までです")
+
     def _check_all(self, checked: bool) -> None:
         """すべての変数を、選べる数まで選ぶか、すべて外して、接続先に伝える."""
         assert self.acquisition is not None
@@ -747,7 +806,7 @@ class TraceCurves:
     ディジタル信号は、0 と 1 の線が重なって読めなくならないように、1 つのグラフの中で段を分ける。
     """
 
-    def __init__(self, graphics: pg.GraphicsLayoutWidget, plots: list[pg.PlotItem]) -> None:
+    def __init__(self, graphics: WaveGraphics, plots: list[pg.PlotItem]) -> None:
         """描く先を決める.
 
         Args:
@@ -816,7 +875,7 @@ class TraceCurves:
         plot = self._add_plot(DIGITAL_PLOT)
         plot.setLabel("left", "0 / 1")
         plot.showGrid(x=True, y=False, alpha=0.3)
-        plot.setYRange(0, len(digital), padding=0.02)
+        self.fit_digital()
         ticks = []
         for v in digital:
             lane = self._lanes[v.name]
@@ -831,12 +890,16 @@ class TraceCurves:
             plot.addItem(line)
         plot.getAxis("left").setTicks([ticks])
 
+    def fit_digital(self) -> None:
+        """ディジタル信号のグラフがあれば、縦軸をすべての段が入る範囲にする."""
+        plot = self.extra.get(DIGITAL_PLOT)
+        if plot is not None:
+            plot.setYRange(0, len(self._lanes), padding=0.02)
+
     def _add_plot(self, unit: str) -> pg.PlotItem:
         """単位のグラフを、一番下に足す."""
-        plot = self._graphics.addPlot(row=len(self._base) + len(self.extra), col=0)
+        plot = self._graphics.add_wave_plot(len(self._base) + len(self.extra))
         plot.setLabel("left", f"[{unit}]" if unit else "値")
-        plot.getAxis("left").setWidth(AXIS_WIDTH)
-        plot.showGrid(x=True, y=True, alpha=0.3)
         plot.setClipToView(True)
         plot.setDownsampling(auto=True, mode="peak")
         plot.setXLink(self._first)
@@ -850,12 +913,15 @@ class TraceCurves:
             traces: 選んだ変数の波形
 
         """
+        if not self.curves:
+            return
+        time_s, rows = measure.break_gaps(traces.time_s, traces.values, SAMPLE_PERIOD_S)
         for name, curve in self.curves.items():
             if name in traces.names:
-                values = traces.column(name)
+                values = rows[:, traces.names.index(name)]
                 if name in self._lanes:
                     values = self._lanes[name] + DIGITAL_HEIGHT * values
-                curve.setData(traces.time_s, values, connect="finite")
+                curve.setData(time_s, values, connect="finite")
 
 
 # @trace SPEC-TOOL-016
@@ -959,15 +1025,21 @@ class WaveformWindow(QtWidgets.QMainWindow):
         self.controller = controller
         self.acquisition = acquisition
         self.last_frame: Frame | None = None  #: 最後に描いた内容（CSV の保存に使う）
-        self.resize(1100, 760)
+        room = self.screen().availableGeometry()
+        self.resize(min(WINDOW_SIZE[0], room.width()), min(WINDOW_SIZE[1], room.height()))
+        #: 最適化で選んだ縦軸の合わせ方（None なら自動. しきい値の線なども入る）
+        self.vertical_fit: measure.VerticalFit | None = None
+        self._ticks: tuple[object, ...] = ()  # 時間軸の目盛りを最後に決めたときの条件
         self._update_title()
 
         central = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(central)
         layout.addLayout(self._build_toolbar())
+        layout.addLayout(self._build_trigger_bar())
         self.control_panel = ControlPanel(acquisition)
         layout.addWidget(self.control_panel)
-        self.graphics = pg.GraphicsLayoutWidget()
+        self.graphics = WaveGraphics()
+        self.graphics.box_started.connect(self._on_box_started)
         self.parameter_panel = ParameterPanel(acquisition)
         split = QtWidgets.QSplitter()
         self.variable_panel = VariablePanel(acquisition)
@@ -983,18 +1055,23 @@ class WaveformWindow(QtWidgets.QMainWindow):
         split.addWidget(self.side)
         split.setStretchFactor(1, 1)
         layout.addWidget(split, stretch=1)
+        self.cursor_panel = CursorPanel()
+        layout.addWidget(self.cursor_panel)
         self.status = QtWidgets.QLabel()
+        self.status.setToolTip(
+            "バッファ溢れ: 保持できる長さ（600 s）を超えたので、古い順に捨てたサンプルの数"
+        )
         layout.addWidget(self.status)
         self.setCentralWidget(central)
+
+        self._build_diagram()
 
         self.plots: list[pg.PlotItem] = []
         self.curves: dict[str, pg.PlotDataItem] = {}
         self.bands: list[StateBands] = []
         for row, (attr, label, unit, color) in enumerate(PLOTS):
-            plot = self.graphics.addPlot(row=row, col=0)
+            plot = self.graphics.add_wave_plot(row)
             plot.setLabel("left", label, units=unit)
-            plot.getAxis("left").setWidth(AXIS_WIDTH)
-            plot.showGrid(x=True, y=True, alpha=0.3)
             plot.setClipToView(True)
             plot.setDownsampling(auto=True, mode="peak")
             if self.plots:
@@ -1018,6 +1095,14 @@ class WaveformWindow(QtWidgets.QMainWindow):
             line.setVisible(False)
             plot.addItem(line, ignoreBounds=True)
             self.trigger_lines.append(line)
+
+        self.level_line = pg.InfiniteLine(
+            angle=0, movable=True, pen=pg.mkPen((255, 160, 0), width=1), label="トリガの値"
+        )  #: トリガの値の横線（信号の値でかけるときだけ、そのグラフに出す）
+        self.level_line.sigPositionChanged.connect(
+            lambda line: self.level_spin.setValue(line.value())
+        )
+        self._level_plot: pg.PlotItem | None = None
 
         self.timer = QtCore.QTimer(self)
         self.timer.setInterval(int(REDRAW_PERIOD_S * 1000))
@@ -1046,8 +1131,8 @@ class WaveformWindow(QtWidgets.QMainWindow):
         """設定値の表・変更の縦線・過電流しきい値の破線を、最新の一覧に合わせる."""
         if self.acquisition is None:
             return
-        latest = self.controller.buffer.snapshot(1)
-        self.parameter_panel.update_rows(latest[0].state if latest else "STOP")
+        latest = self.acquisition.latest  # 観測を止めている間も、今の状態に合わせる
+        self.parameter_panel.update_rows("STOP" if latest is None else latest.state)
         store = self.acquisition.parameters
         motor = self.acquisition.motor
         changes = store.changes if motor is None else (*store.changes, *motor.parameters.changes)
@@ -1074,7 +1159,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
         captured = self.capture_curves.show(self.acquisition.captures.latest)
         if arranged or captured:
             for marks in (self.change_marks, self.stage_marks):
-                marks.set_plots([*self.plots, *self._extra_plots()])
+                marks.set_plots(self._all_plots())
         self.trace_curves.show(traces)
 
     def _extra_plots(self) -> list[pg.PlotItem]:
@@ -1090,28 +1175,119 @@ class WaveformWindow(QtWidgets.QMainWindow):
         self.setWindowTitle(title)
 
     def _build_toolbar(self) -> QtWidgets.QHBoxLayout:
-        """操作部（表示幅・一時停止・トリガ）を作る."""
+        """操作部（観測・表示幅・拡大・最適化・カーソル）を作る."""
         bar = QtWidgets.QHBoxLayout()
+        self.observe_button = QtWidgets.QPushButton("観測停止")
+        self.observe_button.clicked.connect(self.toggle_observation)
+        bar.addWidget(self.observe_button)
+        self.pause_button = QtWidgets.QPushButton("一時停止")
+        self.pause_button.setToolTip("表示だけを止める（観測は続ける）")
+        self.pause_button.clicked.connect(self.toggle_pause)
+        bar.addWidget(self.pause_button)
         bar.addWidget(QtWidgets.QLabel("表示幅 [s]"))
         self.window_spin = QtWidgets.QDoubleSpinBox()
         self.window_spin.setRange(MIN_WINDOW_S, MAX_WINDOW_S)
         self.window_spin.setDecimals(1)
         self.window_spin.setSingleStep(1.0)
         self.window_spin.setValue(self.controller.window_s)
-        self.window_spin.valueChanged.connect(self._on_window_changed)
         bar.addWidget(self.window_spin)
-        self.pause_button = QtWidgets.QPushButton("一時停止")
-        self.pause_button.clicked.connect(self.toggle_pause)
-        bar.addWidget(self.pause_button)
-        self.trigger_check = QtWidgets.QCheckBox("FAULT でトリガ")
-        self.trigger_check.setChecked(self.controller.trigger_enabled)
-        self.trigger_check.toggled.connect(self._on_trigger_toggled)
-        bar.addWidget(self.trigger_check)
+        self.div_combo = QtWidgets.QComboBox()  #: 1 目盛りの時間
+        self.div_combo.setToolTip(f"1 目盛りの時間（画面の幅は {DIVISIONS} 目盛り）")
+        self.div_combo.setPlaceholderText("s / 目盛り")
+        for seconds in TIME_PER_DIV_S:
+            self.div_combo.addItem(f"{seconds:g} s / 目盛り", seconds)
+        self.div_combo.activated.connect(
+            lambda: self.window_spin.setValue(self.div_combo.currentData() * DIVISIONS)
+        )
+        bar.addWidget(self.div_combo)
+        self.window_spin.valueChanged.connect(self._on_window_changed)
+        self._on_window_changed(self.window_spin.value())
         self.all_button = QtWidgets.QPushButton("全体")
         self.all_button.setToolTip("受信・読み込みしたデータ全体を止めて表示する")
         self.all_button.clicked.connect(self.show_all)
         bar.addWidget(self.all_button)
+        self.optimize_button = QtWidgets.QToolButton()
+        self.optimize_button.setText("表示の最適化")
+        self.optimize_button.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        menu = QtWidgets.QMenu(self.optimize_button)
+        for kind in Optimize:
+            menu.addAction(kind.value).triggered.connect(lambda _=False, k=kind: self.optimize(k))
+        self.optimize_button.setMenu(menu)
+        self._last_optimize = Optimize.BOTH
+        self.optimize_button.setToolTip("波形が収まる範囲に合わせる（▼ で種類を選ぶ）")
+        self.optimize_button.clicked.connect(lambda: self.optimize(self._last_optimize))
+        bar.addWidget(self.optimize_button)
+        self.undo_button = QtWidgets.QPushButton("拡大を戻す")
+        self.undo_button.setToolTip("拡大・縮小を 1 回分戻す")
+        self.undo_button.clicked.connect(self.undo_zoom)
+        bar.addWidget(self.undo_button)
+        self.drag_combo = QtWidgets.QComboBox()
+        self.drag_combo.addItems(["ドラッグ: 四角で拡大縮小", "ドラッグ: 移動"])
+        self.drag_combo.setToolTip("四角は、右へ囲むと拡大、左へ囲むと縮小する")
+        self.drag_combo.currentIndexChanged.connect(self._on_drag_changed)
+        bar.addWidget(self.drag_combo)
+        self.cursor_check = QtWidgets.QCheckBox("カーソル")
+        self.cursor_check.setToolTip("2 本の線をドラッグして、時刻の差と値を測る")
+        self.cursor_check.toggled.connect(self._on_cursor_toggled)
+        bar.addWidget(self.cursor_check)
+        self.diagram_button = QtWidgets.QPushButton("ブロック図")
+        self.diagram_button.setCheckable(True)
+        self.diagram_button.setChecked(True)
+        self.diagram_button.setToolTip("制御ブロック図を出す・隠す")
+        self.diagram_button.toggled.connect(self._show_diagram)
+        bar.addWidget(self.diagram_button)
+        bar.addStretch(1)
+        return bar
+
+    # @trace SPEC-TOOL-005 SPEC-TOOL-037
+    def _build_trigger_bar(self) -> QtWidgets.QHBoxLayout:
+        """トリガの条件と、記録と再生のボタンを並べる."""
+        bar = QtWidgets.QHBoxLayout()
+        self.trigger_check = QtWidgets.QCheckBox("トリガ")
+        self.trigger_check.setChecked(self.controller.trigger_enabled)
+        self.trigger_check.toggled.connect(self._on_trigger_toggled)
+        bar.addWidget(self.trigger_check)
+        self.source_combo = QtWidgets.QComboBox()
+        for label, source in TRIGGER_SOURCES:
+            self.source_combo.addItem(label, source)
+        self.source_combo.setToolTip("波形を止めるきっかけにする信号")
+        bar.addWidget(self.source_combo)
+        self.slope_combo = QtWidgets.QComboBox()
+        self.slope_combo.addItem("↑ 上がるとき", Slope.RISING)
+        self.slope_combo.addItem("↓ 下がるとき", Slope.FALLING)
+        bar.addWidget(self.slope_combo)
+        self.level_spin = QtWidgets.QDoubleSpinBox()
+        self.level_spin.setRange(-MAX_TRIGGER_LEVEL, MAX_TRIGGER_LEVEL)
+        self.level_spin.setToolTip("この値を横切ったら止める（グラフの横線をドラッグしても変わる）")
+        bar.addWidget(self.level_spin)
+        self.repeat_combo = QtWidgets.QComboBox()
+        self.repeat_combo.addItem("単発", False)
+        self.repeat_combo.addItem("繰り返し", True)
+        self.repeat_combo.setToolTip(
+            "単発: 1 回止めたら「再開」まで待つ / 繰り返し: トリガのたびに表示を新しくする"
+        )
+        bar.addWidget(self.repeat_combo)
+        self.pre_spin, self.post_spin = QtWidgets.QDoubleSpinBox(), QtWidgets.QDoubleSpinBox()
+        for spin, prefix, value in (
+            (self.pre_spin, "前 ", self.controller.pre_trigger_s),
+            (self.post_spin, "後 ", self.controller.post_trigger_s),
+        ):
+            spin.setRange(MIN_TRIGGER_SPAN_S, MAX_TRIGGER_SPAN_S)
+            spin.setDecimals(1)
+            spin.setSingleStep(0.1)
+            spin.setPrefix(prefix)
+            spin.setSuffix(" s")
+            spin.setValue(value)
+            spin.setToolTip("トリガの前後に表示する時間")
+            spin.valueChanged.connect(self._on_trigger_changed)
+            bar.addWidget(spin)
+        for combo in (self.source_combo, self.slope_combo, self.repeat_combo):
+            combo.currentIndexChanged.connect(self._on_trigger_changed)
+        self.level_spin.valueChanged.connect(self._on_trigger_changed)
+        for widget in (self.slope_combo, self.level_spin):
+            widget.setEnabled(False)  # FAULT では使わない
         self.mode_label = QtWidgets.QLabel()
+        self.mode_label.setMinimumWidth(1)  # 文字が長くなっても、グラフの配置を動かさない
         bar.addWidget(self.mode_label)
         bar.addStretch(1)
 
@@ -1149,6 +1325,190 @@ class WaveformWindow(QtWidgets.QMainWindow):
             self.controller.resume()
         self.refresh()
 
+    # @trace SPEC-TOOL-036
+    def toggle_observation(self) -> None:
+        """観測を止めるか、始める. 止めても接続は保つので、運転の指令は送れる."""
+        if self.acquisition is None:
+            return
+        self.acquisition.observing = not self.acquisition.observing
+        if self.acquisition.observing:
+            self.controller.restart()
+        else:
+            self.controller.hold()
+        self.refresh()
+
+    def _on_box_started(self) -> None:
+        """流れる表示で四角を描き始めたら、表示を止める."""
+        if self.controller.mode is Mode.LIVE:
+            self.controller.hold()
+            self.refresh()
+
+    def undo_zoom(self) -> None:
+        """拡大・縮小を 1 回分戻す."""
+        self.graphics.undo()
+        self.refresh()
+
+    def _on_drag_changed(self, index: int) -> None:
+        """左ドラッグの働き（四角か移動か）を変える."""
+        self.graphics.box_zoom = index == 0
+
+    # @trace SPEC-TOOL-039
+    def optimize(self, kind: Optimize) -> None:
+        """波形が収まるように、表示範囲を合わせる. 縦軸の合わせ方は、流れる表示でも保つ.
+
+        Args:
+            kind: 種類（ボタンを押すと、最後に選んだ種類を繰り返す）
+
+        """
+        self._last_optimize = kind
+        self.optimize_button.setText(f"表示の最適化: {kind.value}")
+        time_too = kind in (Optimize.BOTH, Optimize.TIME)
+        self.vertical_fit = VERTICAL_FITS.get(kind, self.vertical_fit)
+        mode = self.controller.mode
+        if mode is Mode.LIVE:
+            if time_too:
+                self._fit_live_window()
+            self.refresh()
+            return
+        self.graphics.remember()
+        if time_too:
+            keep = kind is Optimize.TIME
+            if mode is Mode.PAUSED:
+                self._widen_to_all(keep_vertical=keep)
+            elif self.last_frame is not None and len(self.last_frame.series):
+                t = self.last_frame.series.time_s
+                self.plots[0].setXRange(float(t[0]), float(t[-1]), padding=0)
+        if kind in VERTICAL_FITS:
+            self._fit_vertical()
+        self.refresh()
+
+    def _fit_live_window(self) -> None:
+        """流れる表示の表示幅を、ためてあるデータの長さに合わせる（上限は 60 s）."""
+        samples = self.controller.buffer.snapshot()
+        if samples:
+            self.window_spin.setValue(samples[-1].time_s - samples[0].time_s)
+
+    def _widen_to_all(self, keep_vertical: bool) -> None:
+        """止めてある表示を、ためてあるデータ全体に広げる（拡大の記録は残す）."""
+        with self.graphics.keeping_history() as views:
+            self.controller.show_all()
+            self.refresh()
+        if keep_vertical:
+            for view in views:
+                if not view.auto_y:
+                    view.plot.setYRange(*view.y, padding=0)
+
+    def _fit_vertical(self) -> None:
+        """すべてのグラフの縦軸を、見えている波形に合わせる."""
+        live = self.controller.mode is Mode.LIVE
+        x = tuple(self.plots[0].viewRange()[0])
+        threshold = abs(self.oc_lines[0].value())
+        for plot in self._all_plots():
+            if plot is self.trace_curves.extra.get(DIGITAL_PLOT):
+                continue
+            if self.vertical_fit is None:
+                plot.setAutoVisible(y=not live)
+                plot.enableAutoRange(axis="y")
+                continue
+            curves = [
+                (np.asarray(c.xData), np.asarray(c.yData))
+                for c in plot.listDataItems()
+                if c.xData is not None
+            ]
+            limit = threshold if plot is self.plots[-1] else None
+            y = measure.fit_range(curves, x, self.vertical_fit, limit)
+            if y is not None:
+                plot.setYRange(*y, padding=0)
+        self.trace_curves.fit_digital()
+
+    # @trace SPEC-TOOL-040
+    def _on_cursor_toggled(self, checked: bool) -> None:
+        """カーソルを出すか、隠す."""
+        if checked:
+            self.cursor_panel.show_on(tuple(self.plots[0].viewRange()[0]))
+        else:
+            self.cursor_panel.setVisible(False)
+        self._show_cursors()
+
+    def _show_cursors(self) -> None:
+        """カーソルの線と、測った値の表を最新にする."""
+        panel = self.cursor_panel
+        panel.arrange(self._all_plots())
+        if panel.isHidden() or self.last_frame is None:
+            return
+        view = tuple(self.plots[0].viewRange()[0])
+        if self.controller.mode is Mode.LIVE:
+            panel.follow(view)
+            panel.arrange(self._all_plots())
+        else:
+            panel.set_view(view)
+        series = self.last_frame.series
+        channels = [
+            Channel(f"{label} [{unit}]", series.time_s, getattr(series, attr))
+            for attr, label, unit, _ in PLOTS
+        ]
+        if self.acquisition is not None and self.trace_curves.curves:
+            traces = self._visible_traces()
+            for v in self.acquisition.variables.variables:
+                if v.name in self.trace_curves.curves and v.name in traces.names:
+                    unit = f" [{v.unit}]" if v.unit else ""
+                    channels.append(Channel(v.label + unit, traces.time_s, traces.column(v.name)))
+        panel.measure(channels)
+
+    # @trace SPEC-TOOL-041
+    def _build_diagram(self) -> None:
+        """制御ブロック図を、グラフの上に置く（切り離して別の画面にもできる）."""
+        self.block_view = BlockView()
+        self.block_view.clicked.connect(self.variable_panel.toggle)
+        self.diagram_dock = QtWidgets.QDockWidget("制御ブロック図", self)
+        self.diagram_dock.setFeatures(
+            QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetMovable
+            | QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetFloatable
+        )
+        self.diagram_dock.setWidget(self.block_view)
+        self.addDockWidget(QtCore.Qt.DockWidgetArea.TopDockWidgetArea, self.diagram_dock)
+        self.diagram_dock.setVisible(False)
+
+    def _show_diagram(self) -> None:
+        """ブロック図を、接続先の信号と、波形に出している信号に合わせる."""
+        acq = self.acquisition
+        variables = () if acq is None else acq.variables.variables
+        diagram = diagram_for(frozenset(v.name for v in variables))
+        self.diagram_button.setEnabled(diagram is not None)
+        visible = diagram is not None and self.diagram_button.isChecked()
+        changed = diagram is not self.block_view.diagram
+        if acq is not None and visible:
+            self.block_view.show_diagram(diagram, self._chip_states(acq))
+        if visible == self.diagram_dock.isHidden():
+            self.diagram_dock.setVisible(visible)
+            changed = visible
+        if diagram is not None and visible and changed:
+            self.diagram_dock.setWindowTitle(
+                f"制御ブロック図 — {diagram.title}（信号を押すと、波形に出る・消える）"
+            )
+            height = min(int(diagram.height * DIAGRAM_SCALE), MAX_DIAGRAM_HEIGHT)
+            self.resizeDocks([self.diagram_dock], [height], QtCore.Qt.Orientation.Vertical)
+
+    def _chip_states(self, acq: Acquisition) -> dict[str, ChipState]:
+        """ブロック図の札の様子（線の色と、表示中の最後の値）を作る."""
+        always = {attr: color for attr, _, _, color in PLOTS}
+        samples = self.last_frame.samples if self.last_frame is not None else ()
+        traces = self._visible_traces()
+        states = {}
+        for v in acq.variables.variables:
+            if v.name in always:
+                value = getattr(samples[-1], v.name) if samples else None
+                states[v.name] = ChipState(always[v.name], value, v.unit, fixed=True)
+                continue
+            curve = self.trace_curves.curves.get(v.name)
+            color, value = None, None
+            if curve is not None:
+                color = curve.opts["pen"].color().getRgb()[:3]
+                if v.name in traces.names and len(traces.time_s):
+                    value = float(traces.column(v.name)[-1])
+            states[v.name] = ChipState(color, value, v.unit, fixed=not acq.source.can_send)
+        return states
+
     def _on_scenario_started(self) -> None:
         """シナリオを始めたら、止めてある波形を流れる表示に戻す."""
         if self.controller.mode is not Mode.LIVE:
@@ -1173,7 +1533,8 @@ class WaveformWindow(QtWidgets.QMainWindow):
 
         """
         samples = self.last_frame.samples if self.last_frame is not None else ()
-        count = save_csv(samples, path)
+        lo, hi = self._shown_range()
+        count = save_csv([s for s in samples if lo <= s.time_s <= hi], path)
         self.record_message.setText(f"保存: {Path(path).name}（{count} 件）")
         return count
 
@@ -1188,7 +1549,10 @@ class WaveformWindow(QtWidgets.QMainWindow):
             保存した行の数
 
         """
-        count = save_traces(self._visible_traces(), path)
+        assert self.acquisition is not None
+        frame, shown = self._frame_range(), self._shown_range()
+        lo, hi = max(frame[0], shown[0]), min(frame[1], shown[1])
+        count = save_traces(self.acquisition.variables.traces(lo, hi), path)
         self.record_message.setText(f"保存: {Path(path).name}（{count} 件）")
         return count
 
@@ -1213,9 +1577,19 @@ class WaveformWindow(QtWidgets.QMainWindow):
     def _visible_traces(self) -> Traces:
         """表示中の波形と同じ時刻の範囲の、選んだ変数の波形."""
         assert self.acquisition is not None
+        return self.acquisition.variables.traces(*self._frame_range())
+
+    def _frame_range(self) -> tuple[float, float]:
+        """描いた波形の時刻の範囲（波形がなければ、何も入らない範囲）."""
         t = self.last_frame.series.time_s if self.last_frame is not None else ()
-        lo, hi = (float(t[0]), float(t[-1])) if len(t) else (0.0, -1.0)
-        return self.acquisition.variables.traces(lo, hi)
+        return (float(t[0]), float(t[-1])) if len(t) else (0.0, -1.0)
+
+    def _shown_range(self) -> tuple[float, float]:
+        """画面に見えている時刻の範囲（拡大していれば、その範囲. 流れる表示では限らない）."""
+        if self.controller.mode is Mode.LIVE:
+            return -np.inf, np.inf
+        lo, hi = self.plots[0].viewRange()[0]
+        return lo - 1e-9, hi + 1e-9
 
     # @trace SPEC-TOOL-012
     def save_png(self, path: str | Path) -> bool:
@@ -1310,10 +1684,46 @@ class WaveformWindow(QtWidgets.QMainWindow):
     def _on_window_changed(self, value: float) -> None:
         """表示幅の変更を反映する."""
         self.controller.window_s = value
+        # 表示幅が選択肢と合わなければ、選んでいない状態にする
+        index = next(
+            (i for i, s in enumerate(TIME_PER_DIV_S) if abs(s * DIVISIONS - value) < 1e-6), -1
+        )
+        self.div_combo.setCurrentIndex(index)
 
     def _on_trigger_toggled(self, checked: bool) -> None:
         """トリガの有効・無効を反映する."""
         self.controller.trigger_enabled = checked
+        self._show_level_line()
+
+    # @trace SPEC-TOOL-037
+    def _on_trigger_changed(self) -> None:
+        """トリガの条件・動作・前後の時間を反映する."""
+        source = self.source_combo.currentData()
+        by_value = source is not TriggerSource.FAULT
+        self.slope_combo.setEnabled(by_value)
+        self.level_spin.setEnabled(by_value)
+        self.controller.trigger_condition = TriggerCondition(
+            source, self.slope_combo.currentData(), self.level_spin.value()
+        )
+        self.controller.trigger_repeat = self.repeat_combo.currentData()
+        self.controller.pre_trigger_s = self.pre_spin.value()
+        self.controller.post_trigger_s = self.post_spin.value()
+        self._show_level_line()
+
+    def _show_level_line(self) -> None:
+        """トリガの値の横線を、信号のグラフに出す（FAULT と、トリガが無効のときは消す）."""
+        source = self.controller.trigger_condition.source.value
+        names = [attr for attr, *_ in PLOTS]
+        shown = self.controller.trigger_enabled and source in names
+        plot = self.plots[names.index(source)] if shown else None
+        if plot is not self._level_plot:
+            if self._level_plot is not None:
+                self._level_plot.removeItem(self.level_line)
+            if plot is not None:
+                plot.addItem(self.level_line, ignoreBounds=True)
+            self._level_plot = plot
+        with QtCore.QSignalBlocker(self.level_line):
+            self.level_line.setValue(self.level_spin.value())
 
     # ---- 描画 ----
 
@@ -1328,24 +1738,69 @@ class WaveformWindow(QtWidgets.QMainWindow):
             self.controller.finish()
         frame = self.controller.update()
         self.last_frame = frame
+        broken = len(frame.series) != len(frame.samples)  # 途切れがある
         for attr, curve in self.curves.items():
-            curve.setData(frame.series.time_s, getattr(frame.series, attr))
+            values = getattr(frame.series, attr)
+            curve.setData(frame.series.time_s, values, connect="finite" if broken else "all")
         for bands in self.bands:
             bands.show(frame.segments)
         if frame.x_range is not None:
             self.plots[0].setXRange(*frame.x_range, padding=0)
-            for plot in self.plots:
-                plot.enableAutoRange(axis="y")
+            self.graphics.forget()
         for line in self.trigger_lines:
             line.setVisible(frame.trigger_s is not None)
             if frame.trigger_s is not None:
                 line.setValue(frame.trigger_s)
         self._show_variables()
+        if frame.x_range is not None:
+            self._fit_vertical()
+        self._show_ticks()
+        self._show_cursors()
+        self._show_diagram()
         self._apply_mode(frame.mode)
         self._show_status()
         self.control_panel.update_enabled()
         self._show_parameters()
         return frame
+
+    def _all_plots(self) -> list[pg.PlotItem]:
+        """いつもの 3 段と、下に足したグラフ."""
+        return [*self.plots, *self._extra_plots()]
+
+    # @trace SPEC-TOOL-003
+    def _show_ticks(self) -> None:
+        """流れる表示では、時間軸を DIVISIONS 目盛りに分ける（止めたら、拡大に合わせて自動にする）."""
+        plots = self._all_plots()
+        live = self.controller.mode is Mode.LIVE
+        step = self.controller.window_s / DIVISIONS if live else None
+        if self._ticks == (step, *plots):
+            return
+        self._ticks = (step, *plots)
+        for plot in plots:
+            plot.getAxis("bottom").setTickSpacing(major=step, minor=step)
+
+    def _show_observation(self) -> None:
+        """観測のボタンを、接続先の様子に合わせる."""
+        acq = self.acquisition
+        observing = acq is None or acq.observing
+        running = acq is not None and acq.running
+        replay = acq is not None and isinstance(acq.source, FileSource)
+        scenario = self.scenario_panel.running
+        self.observe_button.setText("観測停止" if observing else "観測開始")
+        self.observe_button.setEnabled(running and not replay and not scenario)
+        color = "#e53935" if observing else "#43a047"
+        self.observe_button.setStyleSheet(
+            f"QPushButton:enabled {{ color: {color}; font-weight: bold }}"
+        )
+        if replay:
+            tip = "記録の再生中は使えません。「一時停止」を使ってください"
+        elif scenario:
+            tip = "テストシナリオは波形を調べながら進むので、終わるまで止められません"
+        else:
+            tip = "波形の取り込みを止める・始める（接続は保ち、運転の指令は送れる）"
+        self.observe_button.setToolTip(tip)
+        self.pause_button.setEnabled(observing or not running)
+        self.undo_button.setEnabled(self.graphics.zoomed)
 
     def _apply_mode(self, mode: Mode) -> None:
         """モードに合わせてボタンの表示とマウス操作（拡大・移動）を切り替える."""
@@ -1354,13 +1809,20 @@ class WaveformWindow(QtWidgets.QMainWindow):
         text = {
             Mode.LIVE: "表示中",
             Mode.PAUSED: "一時停止中（マウスで拡大・移動）",
-            Mode.TRIGGERED: "FAULT で停止（マウスで拡大・移動）",
+            Mode.TRIGGERED: "トリガで停止（マウスで拡大・移動）",
         }
-        if live and self.controller.trigger_pending:
-            self.mode_label.setText("トリガ: FAULT を検出、後ろの波形を待っています")
+        fault = self.controller.trigger_condition.source is TriggerSource.FAULT
+        if fault:
+            text[Mode.TRIGGERED] = "FAULT で停止（マウスで拡大・移動）"
+        self._show_observation()
+        if self.acquisition is not None and not self.acquisition.observing:
+            self.mode_label.setText("観測停止中（マウスで拡大・移動）")
+        elif live and self.controller.trigger_pending:
+            what = "FAULT" if fault else "条件"
+            self.mode_label.setText(f"トリガ: {what} を検出、後ろの波形を待っています")
         else:
             self.mode_label.setText(text[mode])
-        for plot in (*self.plots, *self._extra_plots()):
+        for plot in self._all_plots():
             plot.setMouseEnabled(x=not live, y=not live)
 
     def _show_status(self) -> None:

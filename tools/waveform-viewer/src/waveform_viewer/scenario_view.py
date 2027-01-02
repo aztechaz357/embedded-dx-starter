@@ -324,6 +324,7 @@ class ScenarioPanel(QtWidgets.QWidget):
         if self.scenario is None or self.acquisition is None or self.running:
             return
         self.message.setText("")
+        self.acquisition.observing = True  # 観測を止めたままでは、きっかけを調べられない
         self.runner = ScenarioRunner(self.scenario, self.acquisition)
         self.runner.start()
         self.started.emit()

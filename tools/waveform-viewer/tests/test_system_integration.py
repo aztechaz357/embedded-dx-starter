@@ -1,4 +1,4 @@
-"""システム統合テスト（SIT-TOOL-01〜15）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
+"""システム統合テスト（SIT-TOOL-01〜16）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
 
 テスト対象はツールと相手の間のインタフェース（標準入出力・CSV ファイル・UART）で、相手は本物を動かす。
 
@@ -25,6 +25,7 @@ from test_recording import replay
 
 from waveform_viewer import commands, scenario_run
 from waveform_viewer.acquisition import Acquisition, AcquisitionStats
+from waveform_viewer.blocks import diagram_for
 from waveform_viewer.buffer import SampleBuffer
 from waveform_viewer.parameters import ParameterStore
 from waveform_viewer.recording import save_csv
@@ -33,6 +34,9 @@ from waveform_viewer.scenario import load, parse
 from waveform_viewer.scenario_run import Outcome, ScenarioRunner
 from waveform_viewer.sources import MotorSource, ProcessSource, SerialSource
 from waveform_viewer.variables import Kind
+
+#: 制御方式と、ブロック図の題名
+DIAGRAMS = [("vf", "V/f 制御"), ("vector", "ベクトル制御")]
 
 
 def wait_until(
@@ -278,6 +282,31 @@ def test_watches_all_signals_of_built_sim_inv(sim_inv):
     angle = traces.column("angle_rad")
     assert angle.min() >= 0.0 and 3.0 < angle.max() < 6.2832
     assert acq.stats().rejected <= 1  # 止めた瞬間に切れた行だけ
+
+
+# SIT-TOOL-16 制御ブロック図の信号が、ビルド済みの sim_inv の一覧と一致する
+#
+# - **目的**: 図の中のどの信号を押しても、実物のシミュレータで波形を観測できることを確認する。
+# - **技法**: システム統合テスト（実物の sim_inv の標準入出力）、同値分割（V/f 制御・ベクトル制御）
+# - **手順**:
+#   1. それぞれの制御方式で起動し、一覧が届くまで待って、図を選ぶ
+# - **期待値**:
+#   - 制御方式に合う図が選ばれ、図の信号はすべて一覧にある
+# - **Verifies**: SPEC-TOOL-041
+@pytest.mark.parametrize(("control", "title"), DIAGRAMS, ids=["vf", "vec"])
+def test_diagram_signals_exist_in_built_sim_inv(sim_inv, control, title):
+    args = ["--realtime", "--control", control, "--manual", "--duration", "0"]
+    acq = Acquisition(ProcessSource([str(sim_inv), *args]), SampleBuffer())
+    acq.start()
+    try:
+        acq.request_variables()
+        wait_until(acq, "一覧の受信", lambda _: bool(acq.variables.variables))
+    finally:
+        acq.stop()
+    names = frozenset(v.name for v in acq.variables.variables)
+    diagram = diagram_for(names)
+    assert diagram is not None and diagram.title == title
+    assert {c.name for c in diagram.chips} <= names
 
 
 # SIT-TOOL-03 ビルド済みの sim_inv の出力を読み込み、そのまま保存し直す
