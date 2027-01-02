@@ -4,7 +4,7 @@
 
 | 行 | 意味 |
 |---|---|
-| ``# var <名前> <単位>`` | 変数 1 つ |
+| ``# var <名前> <単位> <種類>`` | 変数 1 つ（種類を返さない接続先では、すべて「変数」とする） |
 | ``# period <ms>`` | 選べる間隔 1 つ（返さない接続先では 10 ms だけ） |
 | ``# max <数>`` | 同時に選べる数（返さない接続先では 8） |
 | ``# end vars`` | 一覧の終わり |
@@ -21,6 +21,7 @@ import math
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
 import numpy as np
@@ -45,11 +46,33 @@ LABELS = {
     "speed_integral_a": "速度制御の積分項",
     "voltage_limited": "電圧を上限に収めたか",
     "load_nm": "負荷トルク",
+    "state": "状態（0 停止・1 運転・2 異常）",
+    "fault": "異常停止",
+    "id_ref_a": "d 軸電流の目標",
+    "iu_a": "U 相電流",
+    "iv_a": "V 相電流",
+    "iw_a": "W 相電流",
+    "vu_v": "U 相電圧",
+    "vv_v": "V 相電圧",
+    "vw_v": "W 相電圧",
+    "angle_rad": "モータ: 機械角",
+    "motor_speed_rad_s": "モータ: 機械角速度",
+    "torque_nm": "モータ: 発生トルク",
 }
-#: 同時に選べる変数の数（シミュレータの上限と同じ。ボードは、もっと少ない上限を返す）
-MAX_SELECTED = 8
+#: 同時に選べる変数の数の、ツールの上限（シミュレータの上限と同じ。ボードは、もっと少ない上限を返す）
+MAX_SELECTED = 32
+#: 接続先が数を返さないときの、同時に選べる変数の数
+DEFAULT_LIMIT = 8
 #: 変数を出す間隔の標準 [ms]
 DEFAULT_PERIOD_MS = 10
+
+
+class Kind(Enum):
+    """変数の種類（値は、接続先が返す語）."""
+
+    DIGITAL = "digital"  #: ディジタル信号（0 か 1）
+    ANALOG = "analog"  #: アナログ信号（連続して変わる物理量）
+    VARIABLE = "variable"  #: ソフトウェアが計算に使う値
 
 
 # @trace SPEC-TOOL-018
@@ -59,6 +82,7 @@ class Variable:
 
     name: str  #: 名前（指令で使う）
     unit: str  #: 単位（なければ空）
+    kind: Kind = Kind.VARIABLE  #: 種類
 
     @property
     def label(self) -> str:
@@ -102,9 +126,9 @@ class VariableStore:
         self._pending_periods: list[int] = []
         self._periods: tuple[int, ...] = ()
         self._period_ms = DEFAULT_PERIOD_MS
-        self._pending_limit = self._limit = MAX_SELECTED
-        # 時刻と値（列 0 が時刻）。1 ms の計測では行が多いので、輪の形に使い回す
-        self._rows = np.full((capacity, MAX_SELECTED + 1), np.nan)
+        self._pending_limit = self._limit = DEFAULT_LIMIT
+        # 時刻と値（列 0 が時刻、残りは選んだ変数）。1 ms の計測では行が多いので、輪の形に使い回す
+        self._rows = np.full((capacity, 1), np.nan)
         self._count = 0  # 今までに書いた行の数（輪の中の位置は、行の最大数で割った余り）
         self._error = ""
 
@@ -163,12 +187,14 @@ class VariableStore:
             match words[1:]:
                 case ["var", name, unit]:
                     self._pending.append(Variable(name, "" if unit == "-" else unit))
+                case ["var", name, unit, kind] if kind in {k.value for k in Kind}:
+                    self._pending.append(Variable(name, "" if unit == "-" else unit, Kind(kind)))
                 case ["period", ms] if ms.isdecimal():
                     self._pending_periods.append(int(ms))
                 case ["max", count] if count.isdecimal():
                     self._pending_limit = min(int(count), MAX_SELECTED)
                 case ["end", "vars"]:
-                    self._limit, self._pending_limit = self._pending_limit, MAX_SELECTED
+                    self._limit, self._pending_limit = self._pending_limit, DEFAULT_LIMIT
                     self._variables = tuple(self._pending)
                     self._periods = tuple(self._pending_periods)
                     self._pending, self._pending_periods = [], []
@@ -188,9 +214,10 @@ class VariableStore:
         self._error = ""
         if names == self._selected:
             return
-        old = self._rows.copy()
+        old = self._rows
         kept = {n: i + 1 for i, n in enumerate(self._selected) if n in names}
-        self._rows[:, 1:] = np.nan
+        self._rows = np.full((len(old), len(names) + 1), np.nan)
+        self._rows[:, 0] = old[:, 0]
         for i, n in enumerate(names):
             if n in kept:
                 self._rows[:, i + 1] = old[:, kept[n]]

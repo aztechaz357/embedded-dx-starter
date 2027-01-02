@@ -58,6 +58,7 @@ protected:
         inverter_io_init(&sim_io_, &sim_hal_);
         app_init(&sim_app_, &sim_io_, &cfg);
         target_ = {SIM_CONTROL_VF, &sim_app_, &sim_motor_, nullptr, nullptr, nullptr};
+        sim_watch_init(&sim_watch_, &target_);
     }
 
     /** @brief 両方に 50 Hz の運転指令を出し、制御周期の処理を 1 回行う */
@@ -116,7 +117,7 @@ protected:
     std::string Simulate(const std::string &line)
     {
         return Capture([&](FILE *fp) {
-            if (!sim_watch_execute(line.c_str(), &target_, &sim_watch_, fp)) {
+            if (!sim_watch_execute(line.c_str(), &sim_watch_, fp)) {
                 sim_debug_execute(line.c_str(), &target_, 1.23, fp);
             }
         });
@@ -158,8 +159,8 @@ TEST_F(InverterTuneTest, ListsParametersAndVariables)
               "# param oc_trip_count 3 1 3 回 stop\n"
               "# end params\n");
     EXPECT_EQ(Execute("vars"),
-              "# var freq_hz Hz\n# var voltage_v V\n# var current_a A\n"
-              "# var target_hz Hz\n# var run_cmd -\n# var oc_count 回\n"
+              "# var freq_hz Hz analog\n# var voltage_v V analog\n# var current_a A analog\n"
+              "# var target_hz Hz variable\n# var run_cmd - digital\n# var oc_count 回 variable\n"
               "# max 4\n# end vars\n");
 }
 
@@ -266,7 +267,7 @@ TEST_F(InverterTuneTest, SelectsUpToFourVariables)
     char row[INVERTER_LINE_SIZE];
     inverter_tune_row(&watch_, kTick, &s, row, sizeof row);
     EXPECT_EQ(std::string(row),
-              Capture([&](FILE *fp) { sim_watch_print(&sim_watch_, &target_, 1.23, fp); }));
+              Capture([&](FILE *fp) { sim_watch_print(&sim_watch_, 1.23, fp); }));
     EXPECT_EQ(std::string(row), "@1.23,0.0000,0.5000,50.0000,2.0000\n");
 
     EXPECT_EQ(Execute("watch freq_hz,voltage_v,current_a,target_hz,run_cmd"),

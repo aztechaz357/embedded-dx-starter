@@ -211,7 +211,7 @@ cargo run -q --bin sim_inv -- --commands ../embedded-inverter-blueprint-c/scenar
 cargo run -q --bin sim_inv -- --control vector --commands ../embedded-inverter-blueprint-c/scenarios/watch-vector.txt --duration 0.5
 ```
 
-C 言語版と返事や変数の行も一致することを `just parity` で確かめます（SPEC-PARAM-012）。実装は [crates/app_main/src/debug.rs](crates/app_main/src/debug.rs)（設定値）と [crates/app_main/src/watch.rs](crates/app_main/src/watch.rs)（変数）、値の範囲の検査は [crates/02_middleware/src/param.rs](crates/02_middleware/src/param.rs) です。
+C 言語版と返事や変数の行も一致することを `just parity` で確かめます（SPEC-PARAM-012）。実装は [crates/app_main/src/debug.rs](crates/app_main/src/debug.rs)（設定値）と [crates/app_main/src/watch.rs](crates/app_main/src/watch.rs)（変数）・[crates/app_main/src/monitor.rs](crates/app_main/src/monitor.rs)（信号の一覧と選択を持つ Monitor オブジェクト）、値の範囲の検査は [crates/02_middleware/src/param.rs](crates/02_middleware/src/param.rs) です。
 
 VS Code では [Coverage Gutters](https://marketplace.visualstudio.com/items?itemName=ryanluker.vscode-coverage-gutters) が `just cov` の結果をエディタのガターに表示します。
 

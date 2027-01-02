@@ -1,4 +1,4 @@
-"""システム統合テスト（SIT-TOOL-01〜14）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
+"""システム統合テスト（SIT-TOOL-01〜15）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
 
 テスト対象はツールと相手の間のインタフェース（標準入出力・CSV ファイル・UART）で、相手は本物を動かす。
 
@@ -32,6 +32,7 @@ from waveform_viewer.samples import Sample
 from waveform_viewer.scenario import load, parse
 from waveform_viewer.scenario_run import Outcome, ScenarioRunner
 from waveform_viewer.sources import MotorSource, ProcessSource, SerialSource
+from waveform_viewer.variables import Kind
 
 
 def wait_until(
@@ -158,9 +159,9 @@ def test_changes_parameters_of_built_sim_inv(sim_inv):
 # - **技法**: システム統合テスト（実物の sim_inv の標準入出力、標準シナリオなし）
 # - **手順**:
 #   1. 取得を始めて vars を送り、一覧が届くまで待つ
-#   2. 一覧の 8 つすべてを選び、run 50 で 20 Hz を超えるまで待つ
+#   2. 一覧の 10 すべてを選び、run 50 で 20 Hz を超えるまで待つ
 # - **期待値**:
-#   - 手順 1: 8 つの変数が届く
+#   - 手順 1: 10 の信号が、種類と一緒に届く
 #   - 手順 2: 同じ時刻の出力周波数・電圧・電流は、波形の行の値と一致する。目標周波数は 50 Hz になる。捨てた行はない
 # - **Verifies**: SPEC-TOOL-018 SPEC-TOOL-019
 def test_watches_variables_of_built_sim_inv(sim_inv):
@@ -173,7 +174,8 @@ def test_watches_variables_of_built_sim_inv(sim_inv):
         acq.request_variables()
         wait_until(acq, "一覧の受信", lambda _: bool(store.variables))
         names = [v.name for v in store.variables]
-        assert len(names) == 8
+        assert len(names) == 10
+        assert {v.kind for v in store.variables} == set(Kind)
         acq.send(commands.watch(names))
         wait_until(acq, "選択の返事", lambda _: store.selected == tuple(names))
         acq.send(commands.run(50))
@@ -201,7 +203,7 @@ def test_watches_variables_of_built_sim_inv(sim_inv):
 #   2. 間隔を 1 ms にして iq_a・iq_ref_a・load_nm を選び、run 20 で 20 Hz になるまで待つ
 #   3. 負荷トルクを 2 N·m に変え、0.3 s 待つ
 # - **期待値**:
-#   - 手順 1: 18 の変数、15 の設定値、間隔 10 ms と 1 ms
+#   - 手順 1: 30 の信号、15 の設定値、間隔 10 ms と 1 ms
 #   - 手順 2: 値の行は 1 ms ごとに抜けなく届く
 #   - 手順 3: q 軸電流が、2 N·m に必要な 3.3 A（2 ÷ (1.5 × 極対数 2 × 0.2 Wb)）以上に増える。捨てた行はない
 # - **Verifies**: SPEC-TOOL-018 SPEC-TOOL-021
@@ -214,7 +216,7 @@ def test_tunes_vector_control_of_built_sim_inv(sim_inv):
         acq.request_variables()
         acq.request_parameters()
         wait_until(acq, "一覧の受信", lambda _: bool(store.variables and acq.parameters.parameters))
-        assert len(store.variables) == 18 and store.periods == (10, 1)
+        assert len(store.variables) == 30 and store.periods == (10, 1)
         assert len(acq.parameters.parameters) == 15
         acq.send(commands.period(1))
         acq.send(commands.watch(["iq_a", "iq_ref_a", "load_nm"]))
@@ -232,6 +234,49 @@ def test_tunes_vector_control_of_built_sim_inv(sim_inv):
     assert len(steps) > 600 and set(steps) == {1}
     assert traces.column("load_nm")[-1] == 2.0
     assert before < 3.0 < 3.3 < traces.column("iq_a")[-1]
+    assert acq.stats().rejected <= 1  # 止めた瞬間に切れた行だけ
+
+
+# SIT-TOOL-15 ビルド済みの sim_inv の、すべての信号を 1 ms ごとに同時に受け取る
+#
+# - **目的**: ディジタル・アナログ・変数のすべてを一度に観測でき、値が互いに矛盾しないことを確認する。
+# - **技法**: システム統合テスト（実物の sim_inv の標準入出力、標準シナリオなし）、境界値分析（一覧のすべて）
+# - **手順**:
+#   1. --control vector で取得を始め、一覧が届くまで待つ
+#   2. 間隔を 1 ms にしてすべての信号を選び、run 20 で 20 Hz になるまで待つ
+# - **期待値**:
+#   - 手順 2: 値の行は 1 ms ごとに抜けなく届く
+#   - 三相の電流の和と電圧の和は 0（誤差 0.001 以内）。三相の電流から求めた大きさは、電流ベクトルの大きさと同じ（誤差 0.001 A 以内）
+#   - ゲート・運転指令は 1、異常停止は 0。機械角は 0〜2π の中で変わる
+# - **Verifies**: SPEC-TOOL-018 SPEC-TOOL-019
+def test_watches_all_signals_of_built_sim_inv(sim_inv):
+    args = ["--realtime", "--control", "vector", "--manual", "--duration", "0"]
+    acq = Acquisition(ProcessSource([str(sim_inv), *args]), SampleBuffer())
+    store = acq.variables
+    acq.start()
+    try:
+        acq.request_variables()
+        wait_until(acq, "一覧の受信", lambda _: bool(store.variables))
+        names = tuple(v.name for v in store.variables)
+        acq.send(commands.period(1))
+        acq.send(commands.watch(names))
+        wait_until(acq, "選択の返事", lambda _: store.selected == names)
+        acq.send(commands.run(20))
+        wait_until(acq, "20 Hz", lambda s: s.freq_hz == 20.0)
+    finally:
+        acq.stop()
+    traces = store.traces(0.0, 60.0)
+    steps = [round((b - a) * 1000) for a, b in itertools.pairwise(traces.time_s)]
+    assert len(steps) > 300 and set(steps) == {1}
+    current = [traces.column(n) for n in ("iu_a", "iv_a", "iw_a")]
+    voltage = [traces.column(n) for n in ("vu_v", "vv_v", "vw_v")]
+    assert abs(sum(current)).max() < 0.001 and abs(sum(voltage)).max() < 0.001
+    size = (sum(i**2 for i in current) * 2 / 3) ** 0.5
+    assert abs(size - traces.column("current_a")).max() < 0.001
+    last = {n: traces.column(n)[-1] for n in names}
+    assert (last["gate_on"], last["run_cmd"], last["fault"], last["state"]) == (1, 1, 0, 1)
+    angle = traces.column("angle_rad")
+    assert angle.min() >= 0.0 and 3.0 < angle.max() < 6.2832
     assert acq.stats().rejected <= 1  # 止めた瞬間に切れた行だけ
 
 

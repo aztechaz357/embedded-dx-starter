@@ -25,6 +25,7 @@
 
 mod command;
 mod debug;
+mod monitor;
 mod options;
 mod target;
 mod watch;

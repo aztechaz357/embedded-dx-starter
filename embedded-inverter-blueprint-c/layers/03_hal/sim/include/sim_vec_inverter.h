@@ -87,6 +87,27 @@ void sim_vec_inverter_step(SimVecInverter *inv, float dt_s);
  */
 HalVectorInverter sim_vec_inverter_as_hal(SimVecInverter *inv);
 
+/** @brief 仮想 PMSM の、今の物理量（波形で観測するため。制御には使わない） */
+typedef struct SimVecMeasure {
+    float iu_a;        /**< U 相の電流 [A] */
+    float iv_a;        /**< V 相の電流 [A] */
+    float iw_a;        /**< W 相の電流 [A] */
+    float vu_v;        /**< U 相の電圧 [V]（ゲート遮断中は 0） */
+    float vv_v;        /**< V 相の電圧 [V]（ゲート遮断中は 0） */
+    float vw_v;        /**< W 相の電圧 [V]（ゲート遮断中は 0） */
+    float angle_rad;   /**< 回転子の機械角 [rad]（0〜2π） */
+    float speed_rad_s; /**< 回転子の機械角速度 [rad/s] */
+    float torque_nm;   /**< 発生トルク [N·m] */
+} SimVecMeasure;
+
+/**
+ * @brief 仮想 PMSM の今の物理量を読む
+ * @param inv 模擬インバータ
+ * @return 今の物理量
+ * @trace SPEC-PARAM-009
+ */
+SimVecMeasure sim_vec_inverter_measure(const SimVecInverter *inv);
+
 #ifdef __cplusplus
 }
 #endif

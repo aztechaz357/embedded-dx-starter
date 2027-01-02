@@ -896,7 +896,7 @@ embedded-inverter-blueprint-rs/
 │   ├── firmware/       inv_firmware    src/main.rs（bin: nucleo_g474re）, memory.x
 │   ├── firmware_tune/  inv_firmware_tune  Cargo.toml だけ（bin: nucleo_g474re_tune。ソースは firmware と共用）
 │   ├── tune/           inv_tune        src/lib.rs（設定値と変数の指令。調整用だけ）
-│   └── app_main/       sim_inv         src/main.rs, target.rs（制御ソフトとモータの組み立て）, command.rs, debug.rs（設定値）, watch.rs（変数）, tests/static_architecture.rs（依存の検査）ほか
+│   └── app_main/       sim_inv         src/main.rs, target.rs（制御ソフトとモータの組み立て）, command.rs, debug.rs（設定値）, watch.rs（変数）, monitor.rs（信号の一覧と選択）, tests/static_architecture.rs（依存の検査）ほか
 ├── docs/mermaid-header.html    # cargo doc に Mermaid を埋め込むためのヘッダ
 └── justfile
 ```

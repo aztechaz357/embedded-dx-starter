@@ -1,0 +1,6 @@
+# すべての信号を 1 ms ごとに出す例（ベクトル制御）: 三相の電流と電圧・角度・トルク・内部の変数を一度に見る
+# sim_inv --control vector --commands scenarios/watch-all.txt --duration 0.5
+0.05 period 1
+0.05 watch freq_hz,voltage_v,current_a,target_hz,speed_hz,id_a,iq_a,iq_ref_a,vd_v,vq_v,id_integral_v,iq_integral_v,speed_integral_a,voltage_limited,run_cmd,oc_count,gate_on,load_nm,state,fault,id_ref_a,iu_a,iv_a,iw_a,vu_v,vv_v,vw_v,angle_rad,motor_speed_rad_s,torque_nm
+0.10 run 30
+0.30 torque 1

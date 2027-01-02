@@ -287,13 +287,15 @@ TEST(SimCommandTest, ParsesTorqueWithinRange)
  * 指令ファイルと標準入力のどちらからでも、設定値の指令を同じように渡せることを確認する。
  * @verifies SPEC-PARAM-001 SPEC-PARAM-006
  * @par 技法
- * 同値分割（params・set・vars・watch・ほかの指令）
+ * 同値分割（params・set・vars・watch・ほかの指令）、境界値分析（行の長さ 127 / 128 byte、watch は 511 / 512 byte）
  * @par 手順
  * -# "params"、"set v_per_hz 5"、"vars"、"watch freq_hz,run_cmd" を解析する
  * -# "stop" を解析する
+ * -# 128 byte の set、511 byte と 512 byte の watch を解析する
  * @par 期待値
  * - 手順 1: 種類は SIM_CMD_DEBUG で、text は元の行と同じ
  * - 手順 2: text は空の文字列
+ * - 手順 3: 511 byte の watch だけを受け付け、text は元の行と同じ（すべての信号を 1 行で選べる）
  */
 TEST(SimCommandTest, KeepsDebugCommandText)
 {
@@ -305,6 +307,12 @@ TEST(SimCommandTest, KeepsDebugCommandText)
     }
     ASSERT_EQ(Parse("stop", &c), SIM_CMD_PARSE_OK);
     EXPECT_STREQ(c.text, "");
+
+    const std::string watch511 = "watch " + std::string(505, 'x');
+    EXPECT_EQ(Parse(("set " + std::string(124, 'x')).c_str(), &c), SIM_CMD_PARSE_ERROR);
+    ASSERT_EQ(Parse(watch511.c_str(), &c), SIM_CMD_PARSE_OK);
+    EXPECT_EQ(c.text, watch511);
+    EXPECT_EQ(Parse((watch511 + "x").c_str(), &c), SIM_CMD_PARSE_ERROR);
 }
 
 }  // namespace

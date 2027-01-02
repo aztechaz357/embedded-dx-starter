@@ -602,6 +602,87 @@ def test_selected_variables_are_drawn_by_unit(app, tmp_path):
     assert len(win.plots[0].listDataItems()) == 1 and win.plots[0].legend is None
 
 
+# UT-PNL-13 信号を種類ごとに並べ、まとめて選ぶ
+#
+# - **目的**: 信号が多くても、種類から探せて、全部を一度に選べることを確認する。
+# - **技法**: 操作のテスト（送った行を記録する取得元）、境界値分析（全部が選べる数に収まる・超える）
+# - **手順**:
+#   1. ディジタル 1・アナログ 2（1 つはいつも出ている freq_hz）・変数 1 の一覧を、上限 32 で受け取る
+#   2. 「すべて選ぶ」、「すべて外す」の順に押す
+#   3. 上限が 2 の一覧に替えて、「すべて選ぶ」を押す
+# - **期待値**:
+#   - 手順 1: 見出しと変数が、ディジタル信号・アナログ信号・変数の順に並ぶ
+#   - 手順 2: freq_hz のほかの 3 つを選ぶ指令、"watch off" の順に送る。freq_hz のチェックは残る
+#   - 手順 3: 始めの 2 つだけを選ぶ
+# - **Verifies**: SPEC-TOOL-018
+def test_signals_are_grouped_by_kind(app):
+    win, src = window_with_parameters("RUN")
+    panel, store = win.variable_panel, win.acquisition.variables
+    signals = ("freq_hz Hz analog", "vq_v V variable", "iu_a A analog", "gate_on - digital")
+    for line in (*(f"# var {v}" for v in signals), "# max 32", "# end vars"):
+        store.feed(line)
+    win.refresh()
+    texts = [panel.box.itemAt(i).widget().text() for i in range(panel.box.count())]
+    assert texts == [
+        "<b>ディジタル信号</b>",
+        "モータ: ゲート",
+        "<b>アナログ信号</b>",
+        "出力周波数 [Hz]",
+        "U 相電流 [A]",
+        "<b>変数</b>",
+        "q 軸の電圧指令 [V]",
+    ]
+    panel.all_button.click()
+    assert src.sent[-1] == "watch vq_v,iu_a,gate_on"
+    panel.none_button.click()
+    assert src.sent[-1] == "watch off" and panel.checks["freq_hz"].isChecked()
+
+    for line in (*(f"# var {v}" for v in signals), "# max 2", "# end vars"):
+        store.feed(line)
+    panel.all_button.click()
+    assert src.sent[-1] == "watch vq_v,iu_a"
+
+
+# UT-GUI-12 ディジタル信号は、1 つのグラフの中で段を分けて描く
+#
+# - **目的**: 0 と 1 の信号をいくつ選んでも、線が重ならずに見分けられることを確認する。
+# - **技法**: 画面のスモークテスト、同値分割（ディジタル・アナログ・単位のない変数）
+# - **手順**:
+#   1. gate_on・fault（ディジタル）、iu_a（アナログ）、state（単位のない変数）を選び、2 行の値を受け取る
+#   2. 表示中の範囲を CSV で保存する
+#   3. iu_a だけにする
+# - **期待値**:
+#   - 手順 1: ディジタル信号のグラフは 1 つで、線の色はどれも違う。gate_on が上の段（1.0〜1.6）、fault が下の段（0〜0.6）。iu_a は電流のグラフに重なり、state は別のグラフになる
+#   - 手順 2: 段を分ける前の、0 と 1 の値が保存される
+#   - 手順 3: 足したグラフはなくなる。iu_a の線の色は変わらない
+# - **Verifies**: SPEC-TOOL-019 SPEC-TOOL-020
+def test_digital_signals_are_drawn_in_lanes(app, tmp_path):
+    win, _ = window_with_parameters("RUN")
+    fill(win.controller.buffer, [Sample(0.01 * k, "RUN", 50, 200, 10) for k in range(1, 11)])
+    store = win.acquisition.variables
+    signals = ("gate_on - digital", "fault - digital", "iu_a A analog", "state - variable")
+    for line in (*(f"# var {v}" for v in signals), "# max 32", "# end vars"):
+        store.feed(line)
+    store.feed("# ok watch gate_on,fault,iu_a,state")
+    store.feed("@0.05,1,0,2.5,1")
+    store.feed("@0.06,0,1,0,2")
+    win.refresh()
+    curves = win.trace_curves
+    assert list(curves.extra) == ["digital", ""]
+    assert list(curves.curves["gate_on"].getData()[1]) == [1.6, 1.0]
+    assert list(curves.curves["fault"].getData()[1]) == [0.0, 0.6]
+    assert curves.curves["iu_a"] in win.plots[2].items
+    pens = {n: c.opts["pen"] for n, c in curves.curves.items()}
+    assert len({p.color().name() for p in pens.values()}) == 4
+    path = tmp_path / "v.csv"
+    assert win.save_variables(path) == 2
+    assert path.read_text(encoding="utf-8").splitlines()[1] == "0.05,1.0000,0.0000,2.5000,1.0000"
+    store.feed("# ok watch iu_a")
+    win.refresh()
+    assert curves.extra == {}
+    assert curves.curves["iu_a"].opts["pen"] == pens["iu_a"]
+
+
 def window_with_capture(**kw) -> tuple[WaveformWindow, RecordingSource]:
     """1 ms ごとの記録ができる接続先につないだ画面を作る."""
     src = RecordingSource(simulation=False, **kw)

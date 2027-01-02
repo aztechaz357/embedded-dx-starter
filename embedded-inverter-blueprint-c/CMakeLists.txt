@@ -206,8 +206,9 @@ endif()
 # ---- 実行ファイル：DI とシミュレーション実行のみ ----------------------------
 # 起動オプションと指令の解析（テストからも使うのでライブラリにする）
 add_library(sim_options STATIC app_main/sim_options.c app_main/sim_command.c
-            app_main/sim_command_vec.c app_main/sim_debug.c app_main/sim_watch.c)
+            app_main/sim_command_vec.c app_main/sim_debug.c app_main/sim_watch.c app_main/monitor.c)
 target_include_directories(sim_options PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app_main)
+target_compile_definitions(sim_options PUBLIC SIM_CMD_WATCH_LINE=512)  # すべての信号を 1 行で選べる長さ
 target_link_libraries(sim_options PUBLIC layer_app layer_hal_sim)  # 指令を App と HAL（模擬インバータ）に反映する
 target_compile_options(sim_options PRIVATE ${LAYER_WARNINGS})
 if(NOT WIN32)
@@ -275,6 +276,7 @@ if(BUILD_TESTING)
     add_level_test(component test_control_task LIBS layer_app layer_hal)
     add_level_test(component test_sim_options LIBS sim_options)
     add_level_test(component test_sim_command LIBS sim_options)
+    add_level_test(component test_monitor LIBS sim_options)
     # 実機の HAL。レジスタはメモリ上の構造体に差し替える
     add_level_test(component test_stm32_inverter LIBS layer_hal_stm32)
 

@@ -1,9 +1,9 @@
-//! HAL 層の模擬インバータと Hardware 層の模擬モータのコンポーネント統合テスト（IT-HSIM-01〜06。C 版の `test_hal_sim.cpp` と同じケース）
+//! HAL 層の模擬インバータと Hardware 層の模擬モータのコンポーネント統合テスト（IT-HSIM-01〜07。C 版の `test_hal_sim.cpp` と同じケース）
 //!
 //! モータの式そのものは、Hardware 層のテスト（UT-DRV・UT-PMSM）で確かめる。
 
 use inv_hal::{HalInverter, HalVectorInverter};
-use inv_hal_sim::{SimInverter, SimVecInverter, SimVecInverterConfig};
+use inv_hal_sim::{SimInverter, SimVecInverter, SimVecInverterConfig, SimVecMeasure};
 
 /// 製品と同じ仮想 PMSM のパラメータ
 const PMSM: SimVecInverterConfig = SimVecInverterConfig {
@@ -186,4 +186,53 @@ fn pmsm_constants_load_and_gate() {
     assert!(inv.gate_on());
     inv.gate_shutdown();
     assert!(!inv.gate_on());
+}
+
+/// IT-HSIM-07 仮想 PMSM の物理量をまとめて読める
+///
+/// - **目的**: 波形で観測する三相の電流と電圧・機械角・速度・トルクが、仮想 PMSM の今の値であることを確認する。
+/// - **技法**: 計算式との一致、HAL から読んだ値との一致、状態の変化（通電 → 遮断）
+/// - **手順**:
+///   1. 始めの値を読む
+///   2. U・V・W 相に 0・5√3・−5√3 V（電気角 0 では q 軸に 10 V）を指令し、100 µs を 2 回進めて読む
+///   3. 遮断して、1 回進めて読む
+/// - **期待値**:
+///   - 手順 1: すべて 0
+///   - 手順 2: 電圧は指令した値。電流と角度は HAL から読んだ値と同じ。
+///     速度は、1 回目に流れた 0.2 A（10 V × 100 µs ÷ 5 mH）によるトルク 0.12 N·m が 100 µs 働いた 0.0024 rad/s（誤差 1e-5 以内）、
+///     トルクは 1.5 × 極対数 2 × 0.2 Wb × q 軸電流（三相の電流から求めた大きさ。誤差 1e-4 N·m 以内）
+///   - 手順 3: 電流・電圧・トルクは 0、速度は 0 より大きい
+/// - **Verifies**: SPEC-PARAM-009
+#[test]
+#[allow(clippy::float_cmp)]
+fn measures_physical_quantities() {
+    let mut inv = SimVecInverter::new(PMSM);
+    let zero = SimVecMeasure {
+        currents_a: [0.0; 3],
+        voltages_v: [0.0; 3],
+        angle_rad: 0.0,
+        speed_rad_s: 0.0,
+        torque_nm: 0.0,
+    };
+    assert_eq!(inv.measure(), zero);
+
+    let v = 5.0 * 3.0_f32.sqrt();
+    inv.set_phase_voltages(0.0, v, -v);
+    inv.step(1e-4);
+    inv.step(1e-4);
+    let m = inv.measure();
+    assert_eq!(m.currents_a, inv.read_phase_currents());
+    assert_eq!(m.voltages_v, [0.0, v, -v]);
+    assert_eq!(m.angle_rad, inv.read_rotor_angle_rad());
+    assert!((m.speed_rad_s - 0.0024).abs() < 1e-5);
+    let square: f32 = m.currents_a.iter().map(|i| i * i).sum();
+    assert!((m.torque_nm - (0.6 * (square * 2.0 / 3.0).sqrt())).abs() < 1e-4);
+
+    inv.gate_shutdown();
+    inv.step(1e-4);
+    let m = inv.measure();
+    assert_eq!(m.currents_a, [0.0; 3]);
+    assert_eq!(m.voltages_v, [0.0; 3]);
+    assert_eq!(m.torque_nm, 0.0);
+    assert!(m.speed_rad_s > 0.0);
 }

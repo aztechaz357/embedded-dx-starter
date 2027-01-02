@@ -104,6 +104,21 @@ impl HalInverter for SimInverter {
     }
 }
 
+/// 仮想 PMSM の、今の物理量
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SimVecMeasure {
+    /// 三相の電流 \[A\]（U・V・W）
+    pub currents_a: [f32; 3],
+    /// 三相の電圧 \[V\]（U・V・W。ゲート遮断中は 0）
+    pub voltages_v: [f32; 3],
+    /// 回転子の機械角 \[rad\]（0〜2π）
+    pub angle_rad: f32,
+    /// 回転子の機械角速度 \[rad/s\]
+    pub speed_rad_s: f32,
+    /// 発生トルク \[N·m\]
+    pub torque_nm: f32,
+}
+
 /// 仮想 PMSM をつないだ模擬インバータ
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimVecInverter {
@@ -152,6 +167,19 @@ impl SimVecInverter {
     /// Trace: SPEC-PARAM-009
     pub const fn gate_on(&self) -> bool {
         self.pmsm.gate_on()
+    }
+
+    /// 仮想 PMSM の今の物理量（波形で観測するため。制御には使わない）
+    ///
+    /// Trace: SPEC-PARAM-009
+    pub fn measure(&self) -> SimVecMeasure {
+        SimVecMeasure {
+            currents_a: self.pmsm.currents(),
+            voltages_v: self.pmsm.voltages_v(),
+            angle_rad: self.pmsm.angle_rad(),
+            speed_rad_s: self.pmsm.speed_rad_s(),
+            torque_nm: self.pmsm.torque_nm(),
+        }
     }
 
     /// 仮想 PMSM の時間を 1 ステップ進める

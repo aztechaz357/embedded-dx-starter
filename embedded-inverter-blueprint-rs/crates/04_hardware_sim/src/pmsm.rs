@@ -128,6 +128,11 @@ impl SimPmsm {
         self.speed_rad_s
     }
 
+    /// 三相の電圧 \[V\]（U・V・W。ゲート遮断中は 0）
+    pub const fn voltages_v(&self) -> [f32; 3] {
+        self.voltages_v
+    }
+
     /// ゲートが有効か
     pub const fn gate_on(&self) -> bool {
         self.gate_on

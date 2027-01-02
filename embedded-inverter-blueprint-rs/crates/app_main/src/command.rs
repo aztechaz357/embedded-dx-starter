@@ -22,6 +22,9 @@ pub const PARAM_TOLERANCE: f64 = 1.000_01;
 /// 設定値の指令と変数の指令の、始めの語
 const DEBUG_WORDS: [&str; 5] = ["set", "params", "watch", "vars", "period"];
 
+/// 信号を選ぶ指令（watch）の 1 行の最大の長さ \[byte\]（すべての信号を 1 行で選べる長さ。C 言語版の `SIM_CMD_WATCH_LINE` と同じ）
+const MAX_WATCH_LINE: usize = 512;
+
 /// `sim_inv` が受け付ける 1 行
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
@@ -39,14 +42,19 @@ pub enum Input {
 /// Trace: SPEC-SIM-007, SPEC-PARAM-001, SPEC-PARAM-006
 pub fn parse_line(line: &str) -> Result<Option<Input>, CommandError<'_>> {
     let word = line.split_whitespace().next().unwrap_or_default();
-    if line.len() < MAX_LINE && DEBUG_WORDS.contains(&word) {
+    let limit = if word == "watch" {
+        MAX_WATCH_LINE
+    } else {
+        MAX_LINE
+    };
+    if line.len() < limit && DEBUG_WORDS.contains(&word) {
         return Ok(Some(Input::Debug(line.to_owned())));
     }
     Ok(parse_command(line)?.map(Input::Command))
 }
 
 /// 指令ファイルの 1 行の最大の長さ \[byte\]（改行を含まない。C 言語版の読み込みバッファに合わせる）
-const MAX_SCRIPT_LINE: usize = 158;
+const MAX_SCRIPT_LINE: usize = MAX_WATCH_LINE + 30;
 
 /// 指令を V/f 制御のソフトとシミュレーションに反映する（`Quit` と `Torque` は何もしない。`Quit` は呼び出し側で終える）
 ///
@@ -270,15 +278,17 @@ mod tests {
     /// UT-SCMD-11 設定値と変数の指令は、行をそのまま取り出す
     ///
     /// - **目的**: 指令ファイルと標準入力のどちらからでも、設定値と変数の指令を同じように渡せることを確認する。
-    /// - **技法**: 同値分割（params・set・vars・watch・period・ほかの指令・長すぎる行）
+    /// - **技法**: 同値分割（params・set・vars・watch・period・ほかの指令）、境界値分析（行の長さ 127 / 128 byte、watch は 511 / 512 byte）
     /// - **手順**:
     ///   1. "params"、"set v_per_hz 5"、"vars"、"watch freq_hz,run_cmd"、"period 1" を読む
     ///   2. "stop"、空の行、128 文字の "set …" を読む
     ///   3. 指令ファイル "0.2 set v_per_hz 5" を読む
+    ///   4. 511 byte と 512 byte の watch を読む
     /// - **期待値**:
     ///   - 手順 1: `Debug` で、中身は元の行と同じ
     ///   - 手順 2: stop は `Command`、空の行はなし、長い行はエラー
     ///   - 手順 3: 周期 20 に、`Debug` として取り出せる
+    ///   - 手順 4: 511 byte は受け付け、512 byte はエラー（すべての信号を 1 行で選べる）
     /// - **Verifies**: SPEC-PARAM-001, SPEC-PARAM-006
     #[test]
     fn keeps_debug_command_text() {
@@ -301,6 +311,10 @@ mod tests {
             Some(Input::Debug(text)) => assert_eq!(text.trim(), "set v_per_hz 5"),
             other => panic!("{other:?}"),
         }
+
+        let watch = format!("watch {}", "x".repeat(505));
+        assert_eq!(parse_line(&watch), Ok(Some(Input::Debug(watch.clone()))));
+        assert_eq!(parse_line(&format!("{watch}x")), Err(CommandError::TooLong));
     }
 }
 
