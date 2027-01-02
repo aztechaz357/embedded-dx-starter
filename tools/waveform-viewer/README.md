@@ -3,7 +3,7 @@
 インバータ制御ソフトの出力周波数・出力電圧・出力電流・状態を、オシロスコープのように実時間で表示するツールです（親 Issue [#44](https://github.com/aztechaz357/embedded-dx-starter/issues/44)）。
 接続先は、シミュレータ（C 版・Rust 版の `sim_inv`）の標準出力・実機の UART・UDP から選べます。保存した記録（CSV）も同じ画面で再生できます。
 
-要求・仕様は [spec/usdm/60_tool.yaml](../../spec/usdm/60_tool.yaml)（REQ-TOOL-01〜11）にあります。
+要求・仕様は [spec/usdm/60_tool.yaml](../../spec/usdm/60_tool.yaml)（REQ-TOOL-01〜11、20）にあります。
 
 ## 進み具合
 
@@ -54,7 +54,7 @@ uv run waveform-viewer --file waveform.csv --speed 0
 | `--speed 倍率` | 記録の再生の速さ（実時間の倍率、既定 1。0 は待たずに一度に読み込む）。`--file` と画面の「CSV 読込」で使う |
 | `--manual` | シミュレータを標準シナリオなしで起動し、操作パネルの指令だけで動かす（`--sim` のとき） |
 | `--control vf\|vector` | シミュレータの制御方式（既定 vf。`--sim` のとき） |
-| `--scenario ファイル` | テストシナリオを開く（`--virtual-board` のとき）。`--headless` と一緒なら、1 回実行して合否を返す |
+| `--scenario 名前` | テンプレートの名前か、テストシナリオのファイルを開く（`--sim`・`--virtual-board` のとき。シミュレータは `--manual` で起動する）。`--headless` と一緒なら、1 回実行して合否を返す |
 | `--headless` | 画面を開かず、受信した件数と最新のサンプルを 1 秒ごとに表示する（Ctrl+C で終了） |
 
 ### 画面の操作
@@ -167,9 +167,51 @@ uv run waveform-viewer --file result.csv --speed 0
 - 窓口につながらないときは、表の場所に理由が出ます。波形はそのまま見られます。
 - 実機（`--serial`）につないだときは、出ません。
 
+### テンプレートで動かす
+
+よくある動かし方を、選ぶだけで実行できます。シミュレータなら、評価ボードの準備は要りません。
+
+1. `--manual` を付けてシミュレータにつなぐ（ステップ応答は `--control vector`）
+2. 右下の「テンプレートを選ぶ」から選ぶ。説明と状態遷移図が出る
+3. 「実行」を押す。見るための信号が自動で波形に加わり、終わると合否が出る
+
+```sh
+uv run waveform-viewer --sim ../../embedded-inverter-blueprint-c/build/bin/sim_inv --manual --control vector
+uv run waveform-viewer --sim ../../embedded-inverter-blueprint-c/build/bin/sim_inv --scenario load_ramp_trip             # 始めから開いておく
+uv run waveform-viewer --sim ../../embedded-inverter-blueprint-c/build/bin/sim_inv --headless --scenario load_ramp_trip  # 画面なしで 1 回実行する
+```
+
+![ステップ応答のテンプレートを実行した画面](docs/screenshot-template-step.png)
+
+*「単位ステップ応答（揺れながら収まる）」を実行した画面。回転速度（緑）が目標の 1 Hz を行き過ぎ、倒立振子のように揺れながら収まる。*
+
+![負荷を段階的に上げるテンプレートを実行した画面](docs/screenshot-template-trip.png)
+
+*「負荷を段階的に上げてトリップ」を実行した画面。負荷を 1 秒ごとに重くし、電流が 15 A を超えたところで FAULT になって止まった。「全体」を押して、始めから表示している。*
+
+| 名前 | 内容 | V/f 制御 | ベクトル制御 | 仮想評価ボード |
+|---|---|---|---|---|
+| `start_stop` | 起動 → 一定の速度 → 停止 | ✅ | ✅ | ✅ |
+| `load_ramp_trip` | 負荷を段階的に上げてトリップ | ✅ | | |
+| `trip_recovery` | トリップ → 異常リセット → 再運転 | ✅ | | |
+| `step_response` | 単位ステップ応答（標準のゲイン） | | ✅ | |
+| `step_response_oscillating` | 単位ステップ応答（揺れながら収まる） | | ✅ | |
+| `load_step` | 負荷トルクの急変と速度の回復 | | ✅ | |
+| `board_load_ramp_trip` | 負荷トルクを段階的に上げてトリップ | | | ✅ |
+| `overload` | 急な過負荷でトリップ | | | ✅ |
+| `disturbance` | 短い外乱に耐える | | | ✅ |
+| `short_circuit` | 端子の短絡と復帰 | | | ✅ |
+| `sensor_failure` | 電流を測れない故障 | | | ✅ |
+
+- **自分のテストケースを作る**: 「複製して編集」で別のファイルに写し、エディタで数値や段階を直します。保存すると、画面が自動で読み直します。書き方は次の節にあります。
+- **一覧に足す**: [scenarios/](scenarios/) にファイルを置いて起動し直すと、`接続先` に書いた接続先の一覧に出ます。
+- 終わると停止し、変えた設定値は始める前の値に戻ります。
+- トリップで終わった後は、「異常リセット」を押してから次を実行します。
+- 「FAULT でトリガ」が有効だと、トリップの 1 秒後に波形が止まります。`trip_recovery` の続きを見るときは、チェックを外しておきます。
+
 ### テストシナリオを実行する
 
-負荷の変動や外乱の順序と、正しい動きを、UML の状態遷移図（Mermaid の文字）で描き、仮想評価ボードで実行します。次の文字が、GitHub でも波形表示ツールでも図で見えます（[scenarios/overload.mmd](scenarios/overload.mmd)）。
+負荷の変動や外乱の順序と、正しい動きを、UML の状態遷移図（Mermaid の文字）で描き、仮想評価ボードかシミュレータで実行します。次の文字が、GitHub でも波形表示ツールでも図で見えます（[scenarios/overload.mmd](scenarios/overload.mmd)）。
 
 ```mermaid
 stateDiagram-v2
@@ -195,7 +237,7 @@ uv run waveform-viewer --virtual-board --headless --scenario scenarios/overload.
 
 *過負荷の例を実行した画面。右下の図で、緑が今の段階、青が通った段階。波形の黄色の縦線が、段階に入った時刻。*
 
-- `--virtual-board` でつなぐと、設定値の表の下に「シナリオを開く」「実行」「中止」「結果を保存」が出ます。
+- `--virtual-board` か `--sim` でつなぐと、設定値の表の下に「シナリオを開く」「実行」「中止」「結果を保存」が出ます。
 - 赤い「✕ 不合格」は、その段階から不合格に移るきっかけです。不合格になると、その段階の箱が赤くなります。
 - エディタでファイルを書き直すと、画面が自動で読み直します（実行中を除く）。書き方の誤りは、行の番号と理由が出ます。
 - 「結果を保存」は、段階に入った時刻ときっかけを CSV に保存します。波形は、今までの「CSV 保存」で保存します。
@@ -209,13 +251,17 @@ uv run waveform-viewer --virtual-board --headless --scenario scenarios/overload.
 | `when state == FAULT` | 状態が STOP・RUN・FAULT になったとき |
 | `run 50`・`stop`・`reset` | 運転・停止・異常リセット |
 | `load_nm = 5` | 仮想モータの条件を変える（`load_nm`・`noise_a`・`offset_a`・`dc_v`）。故障（`locked`・`shorted`・`trip_wire_off`・`adc_stuck`）は、1 で起こし、0 で直す |
-| `noise_a = 3 for 0.2 s` | 0.2 秒だけ変えて、元に戻す |
+| `speed_kp = 0.1` | シミュレータの設定値を変える（設定値の表の名前。「STOP のときだけ」の値は変えられない） |
+| `noise_a = 3 for 0.2 s` | 0.2 秒だけ変えて、元に戻す（仮想評価ボードだけ） |
 | `run 50, load_nm = 2` | することを並べる |
 | `合格 --> [*]`・`不合格 --> [*]` | 終わりの段階。着いたほうが結果になる |
+| `%% 題名: 応答を見る` | テンプレートの一覧に出す名前 |
+| `%% 接続先: vf, vector, board` | 実行できる接続先（V/f 制御・ベクトル制御・仮想評価ボード）。書かなければ、どこでも試せる |
+| `%% 表示: speed_hz, iq_ref_a` | 実行するときに波形に出す変数 |
 
 - STOP のときだけ始められます。書き方・名前・範囲を先に調べ、誤りがあれば、何も変えずに理由を出します。
 - 終わったとき・中止したとき（Ctrl+C）は、停止指令を送り、条件を始める前の値に戻します。接続が切れたときは戻せないので、そのことを表示します。
-- 例は 4 つあります: [overload.mmd](scenarios/overload.mmd)（過負荷）、[disturbance.mmd](scenarios/disturbance.mmd)（短い外乱）、[short_circuit.mmd](scenarios/short_circuit.mmd)（短絡と復帰）、[sensor_failure.mmd](scenarios/sensor_failure.mmd)（電流を測れない故障）。
+- 例は、前の節のテンプレートです（[scenarios/](scenarios/)）。
 - 終了コードは、合格が 0、不合格・中止・異常が 1、書き方の誤りが 2 です。自動テストに使えます。
 - 波形を見てから指令を送るので、起こる時刻は数十 ms 遅れ、実行のたびに少し変わります。`for` の長さは変わりません。
 - 実機（`--serial`）では実行できません。
@@ -267,9 +313,10 @@ flowchart LR
 | `variables.py` | 変数の一覧と、選んだ変数の波形（`@` で始まる行）。CSV の保存 | SPEC-TOOL-018〜020、022 |
 | `captures.py` | 1 ms ごとの記録（`^` で始まる行）。CSV の保存 | SPEC-TOOL-023、024 |
 | `commands.py` | 指令（run / stop / reset / load / params / set / vars / watch / capture / quit）の文字列を作り、範囲の外の値を送る前に止める | SPEC-TOOL-009、010 |
-| `scenario.py` | テストシナリオ（Mermaid の状態遷移図）を読み、検査する | SPEC-TOOL-029 |
-| `scenario_run.py` | シナリオを専用のスレッドで実行し、終わったら条件を元に戻す。結果の保存 | SPEC-TOOL-030〜032、034 |
-| `scenario_view.py` | シナリオの操作 `ScenarioPanel` と、状態遷移図 `DiagramView` | SPEC-TOOL-033、034 |
+| `scenario.py` | テストシナリオ（Mermaid の状態遷移図）を読み、検査する | SPEC-TOOL-029、051 |
+| `templates.py` | `scenarios/` のテンプレートを並べ、名前で探す | SPEC-TOOL-051 |
+| `scenario_run.py` | シナリオを専用のスレッドで実行し、終わったら条件を元に戻す。結果の保存 | SPEC-TOOL-030〜032、034、050 |
+| `scenario_view.py` | テンプレートの一覧とシナリオの操作 `ScenarioPanel`、状態遷移図 `DiagramView` | SPEC-TOOL-033、034、052 |
 | `recording.py` | CSV の保存（`save_csv`）と、記録を時刻に合わせて再生する取得元 `FileSource` | SPEC-TOOL-011 |
 | `display.py` | 表示の判断（GUI に依存しない）: 表示範囲・状態の区間・一時停止・FAULT トリガ・全体表示。画面なしでテストできる | SPEC-TOOL-001、003〜005、011 |
 | `gui.py` | pyqtgraph（Qt）の画面。`display.py` が決めた内容を 50 ms ごとに描くだけ。操作パネル `ControlPanel`、記録の保存・読み込み | SPEC-TOOL-001〜005、009〜012 |
@@ -297,10 +344,10 @@ uv run ruff format .       # 整形（CI は --check で検査）
 <!-- usdm:test-levels:tool:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 104 | UT-ACQ 4、UT-BUF 5、UT-CLI 2、UT-CPT 3、UT-DSP 11、UT-GUI 11、UT-PNL 13、UT-PRM 6、UT-REC 5、UT-SCN 10、UT-SCV 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 7 |
+| コンポーネントテスト | `UT-` | 108 | UT-ACQ 4、UT-BUF 5、UT-CLI 2、UT-CPT 3、UT-DSP 11、UT-GUI 11、UT-PNL 13、UT-PRM 6、UT-REC 5、UT-SCN 13、UT-SCV 6、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-VAR 7 |
 | コンポーネント統合テスト | `IT-` | 4 | IT-ACQ 2、IT-GUI 2 |
 | システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 3 | ST-CLI 3 |
-| システム統合テスト | `SIT-` | 15 | SIT-TOOL 15 |
+| システム統合テスト | `SIT-` | 16 | SIT-TOOL 16 |
 | 受け入れテスト | `AT-` | 1 | AT-TOOL 1 |
 | 静的な検査（テストレベルではない） | `SA-` | 0 | — |
 

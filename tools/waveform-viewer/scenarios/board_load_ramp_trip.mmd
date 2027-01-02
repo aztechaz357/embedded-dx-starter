@@ -1,0 +1,19 @@
+stateDiagram-v2
+    %% 題名: 負荷トルクを段階的に上げてトリップ
+    %% 接続先: board
+    %% 起動した後、負荷トルクを 1 秒ごとに 5 N·m ずつ上げ、過電流の保護で異常停止することを確かめる
+    [*] --> 加速 : load_nm = 0, run 50
+    加速 --> 負荷5Nm : when freq_hz >= 50 / load_nm = 5
+    加速 --> 不合格 : after 3 s
+    負荷5Nm --> 不合格 : when state == FAULT
+    負荷5Nm --> 負荷10Nm : after 1.0 s / load_nm = 10
+    負荷10Nm --> 異常停止 : when state == FAULT
+    負荷10Nm --> 負荷15Nm : after 1.0 s / load_nm = 15
+    負荷15Nm --> 異常停止 : when state == FAULT
+    負荷15Nm --> 負荷20Nm : after 1.0 s / load_nm = 20
+    負荷20Nm --> 異常停止 : when state == FAULT
+    負荷20Nm --> 不合格 : after 1.0 s
+    異常停止 --> 不合格 : when state != FAULT
+    異常停止 --> 合格 : after 1.0 s
+    合格 --> [*]
+    不合格 --> [*]
