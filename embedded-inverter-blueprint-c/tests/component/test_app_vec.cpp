@@ -555,4 +555,41 @@ TEST_F(VecAppTest, ProtectionParamsOnlyWhileStopped)
     EXPECT_EQ(vec_app_set_ramp_param(&app_, VF_PARAM_OC_THRESHOLD, 15.0f), PARAM_NOT_STOPPED);
 }
 
+/**
+ * @test UT-AVEC-11 電気角を、0〜2π に戻して返す
+ * @par 目的
+ * 波形で観測する電気角が、極対数 × 機械角を 1 回転の中に戻した値であることと、計算できない角度でも NaN を返さないことを確認する。
+ * @verifies SPEC-PARAM-009
+ * @par 技法
+ * 同値分割（1 回転目の前半・後半・2 回転目・逆転）、異常系（範囲外・NaN）
+ * @par 前提
+ * 初期化した直後。極対数 2
+ * @par 手順
+ * -# 何もせずに電気角を読む
+ * -# 機械角 0.3・3.0・4.0・−0.5 rad で、それぞれ 1 周期進めて読む
+ * -# 機械角 513 rad（電気角 1026 rad。上限 1024 rad を超える）と NaN で、それぞれ 1 周期進めて読む
+ * @par 期待値
+ * - 手順 1: 0 rad
+ * - 手順 2: 0.6、6.0、8 − 2π ≒ 1.7168、2π − 1 ≒ 5.2832 rad（誤差 1e-5 rad 以内）
+ * - 手順 3: どちらも 0 rad
+ */
+TEST_F(VecAppTest, ElectricalAngleIsWrapped)
+{
+    EXPECT_EQ(vec_app_get_elec_angle_rad(&app_), 0.0f);
+    const struct {
+        float mech;
+        double elec;
+    } cases[] = {{0.3f, 0.6}, {3.0f, 6.0}, {4.0f, 8.0 - (2.0 * kPi)}, {-0.5f, (2.0 * kPi) - 1.0}};
+    for (const auto &c : cases) {
+        fake_.angle_rad = c.mech;
+        Tick(1);
+        EXPECT_NEAR(vec_app_get_elec_angle_rad(&app_), c.elec, 1e-5) << c.mech;
+    }
+    for (const float mech : {513.0f, std::nanf("")}) {
+        fake_.angle_rad = mech;
+        Tick(1);
+        EXPECT_EQ(vec_app_get_elec_angle_rad(&app_), 0.0f) << mech;
+    }
+}
+
 }  // namespace

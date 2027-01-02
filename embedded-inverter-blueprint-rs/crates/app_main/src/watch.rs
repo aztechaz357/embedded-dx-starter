@@ -104,6 +104,7 @@ impl Monitored for VecTarget {
             f64::from(motor(t).speed_rad_s)
         }),
         Signal::analog("torque_nm", "N·m", |t| f64::from(motor(t).torque_nm)),
+        Signal::variable("elec_angle_rad", "rad", |t| f64::from(t.elec_angle_rad())),
     ];
 }
 
@@ -399,15 +400,15 @@ mod integration_tests {
 
     /// IT-SWCH-04 ベクトル制御の変数の一覧と値
     ///
-    /// - **目的**: 30 の信号が、どれもベクトル制御のソフトと仮想 PMSM の今の値になることを確認する。
+    /// - **目的**: 31 の信号が、どれもベクトル制御のソフトと仮想 PMSM の今の値になることを確認する。
     /// - **技法**: 期待する文字列との一致、制御ソフトから読んだ値との比較
     /// - **手順**:
     ///   1. ベクトル制御で vars を実行する
     ///   2. 電圧の上限を 10 V、負荷トルクを 1 N·m にし、30 Hz の運転を始めて 0.2 s 進める
-    ///   3. 30 の信号を 1 つずつ選んで出す
-    ///   4. 30 の信号を 1 行で全部選んで出す
+    ///   3. 31 の信号を 1 つずつ選んで出す
+    ///   4. 31 の信号を 1 行で全部選んで出す
     /// - **期待値**:
-    ///   - 手順 1: 30 の信号と、"# max 32"、選べる間隔 10 ms・1 ms、最後に "# end vars"
+    ///   - 手順 1: 31 の信号と、"# max 32"、選べる間隔 10 ms・1 ms、最後に "# end vars"
     ///   - 手順 3: どの値も、制御ソフトと仮想 PMSM から読んだ値と同じ（誤差 1e-4 以内）。電圧は上限に収めている。三相の電圧から求めた大きさは、制御ソフトの電圧ベクトルの大きさと同じ（誤差 1e-3 V 以内）
     ///   - 手順 4: 手順 3 の値が、選んだ順に 1 行に並ぶ
     /// - **Verifies**: SPEC-PARAM-009, SPEC-PARAM-011
@@ -447,6 +448,7 @@ mod integration_tests {
              # var angle_rad rad analog\n\
              # var motor_speed_rad_s rad/s analog\n\
              # var torque_nm N·m analog\n\
+             # var elec_angle_rad rad variable\n\
              # max 32\n\
              # period 10\n\
              # period 1\n\
@@ -456,7 +458,10 @@ mod integration_tests {
         assert_eq!(t.set_vec_param(VecParam::MaxVoltage, 10.0), Ok(()));
         t.io_mut().hal_mut().set_load_torque(1.0);
         t.start(30.0);
+        let mut elec_angle = 0.0;
         for _ in 0..2000 {
+            // 制御ソフトが計測するのは、仮想 PMSM を進める前の角度（極対数 2）
+            elec_angle = (2.0 * t.io().hal().measure().angle_rad) % (2.0 * core::f32::consts::PI);
             t.tick(1e-4);
             t.io_mut().hal_mut().step(1e-4);
         }
@@ -496,6 +501,7 @@ mod integration_tests {
             ("angle_rad", now.angle_rad),
             ("motor_speed_rad_s", now.speed_rad_s),
             ("torque_nm", now.torque_nm),
+            ("elec_angle_rad", elec_angle),
         ] {
             run::<VecTarget>(&mut w, &format!("watch {name}"));
             let line = print(&w, &t);

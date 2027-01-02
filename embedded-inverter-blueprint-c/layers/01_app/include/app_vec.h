@@ -60,11 +60,12 @@ typedef struct VecAppContext {
     InverterCore core; /**< 制御方式に共通の本体（ramp は速度の目標。v_per_hz は使わない） */
     VecController vec; /**< 電流制御・速度制御 */
     float speed_hz;    /**< 直近に計測した回転速度（電気角の周波数）[Hz] */
-    VecDq current_dq;  /**< 直近に計測した dq 軸の電流 [A] */
-    VecDq ref_dq;      /**< 直近の dq 軸の電流の目標 [A]（RUN 以外は 0） */
-    VecDq voltage_dq;  /**< 直近の dq 軸の電圧指令 [V]（RUN 以外は 0） */
-    float current_a;   /**< 直近に計測した電流ベクトルの大きさ [A] */
-    float voltage_v;   /**< 直近に出力した電圧ベクトルの大きさ [V] */
+    float elec_angle_rad; /**< 直近に計測した電気角（極対数 × 機械角。0〜2π に戻す前）[rad] */
+    VecDq current_dq; /**< 直近に計測した dq 軸の電流 [A] */
+    VecDq ref_dq;     /**< 直近の dq 軸の電流の目標 [A]（RUN 以外は 0） */
+    VecDq voltage_dq; /**< 直近の dq 軸の電圧指令 [V]（RUN 以外は 0） */
+    float current_a;  /**< 直近に計測した電流ベクトルの大きさ [A] */
+    float voltage_v;  /**< 直近に出力した電圧ベクトルの大きさ [V] */
 } VecAppContext;
 
 /**
@@ -162,6 +163,14 @@ VecDq vec_app_get_current_ref_dq(const VecAppContext *app);
  * @trace SPEC-PARAM-009
  */
 VecDq vec_app_get_voltage_dq(const VecAppContext *app);
+
+/**
+ * @brief 直近に計測した電気角を取得する（座標変換と速度の計算に使った角度）
+ * @param app コンテキスト
+ * @return 電気角 [rad]（0〜2π に戻した値。計算できる範囲を超えるときと NaN のときは 0）
+ * @trace SPEC-PARAM-009
+ */
+float vec_app_get_elec_angle_rad(const VecAppContext *app);
 
 /**
  * @brief 運転指令があるかを取得する @param app コンテキスト @return true: 運転指令がある

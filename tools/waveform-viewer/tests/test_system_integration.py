@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 import os
 import socket
 import subprocess
@@ -252,7 +253,7 @@ def test_watches_variables_of_built_sim_inv(sim_inv):
 #   2. 間隔を 1 ms にして iq_a・iq_ref_a・load_nm を選び、run 20 で 20 Hz になるまで待つ
 #   3. 負荷トルクを 2 N·m に変え、0.3 s 待つ
 # - **期待値**:
-#   - 手順 1: 30 の信号、16 の設定値、間隔 10 ms と 1 ms
+#   - 手順 1: 31 の信号、16 の設定値、間隔 10 ms と 1 ms
 #   - 手順 2: 値の行は 1 ms ごとに抜けなく届く
 #   - 手順 3: q 軸電流が、2 N·m に必要な 3.3 A（2 ÷ (1.5 × 極対数 2 × 0.2 Wb)）以上に増える。捨てた行はない
 # - **Verifies**: SPEC-TOOL-018 SPEC-TOOL-021
@@ -265,7 +266,7 @@ def test_tunes_vector_control_of_built_sim_inv(sim_inv):
         acq.request_variables()
         acq.request_parameters()
         wait_until(acq, "一覧の受信", lambda _: bool(store.variables and acq.parameters.parameters))
-        assert len(store.variables) == 30 and store.periods == (10, 1)
+        assert len(store.variables) == 31 and store.periods == (10, 1)
         assert len(acq.parameters.parameters) == 16
         acq.send(commands.period(1))
         acq.send(commands.watch(["iq_a", "iq_ref_a", "load_nm"]))
@@ -297,6 +298,7 @@ def test_tunes_vector_control_of_built_sim_inv(sim_inv):
 #   - 手順 2: 値の行は 1 ms ごとに抜けなく届く
 #   - 三相の電流の和と電圧の和は 0（誤差 0.001 以内）。三相の電流から求めた大きさは、電流ベクトルの大きさと同じ（誤差 0.001 A 以内）
 #   - ゲート・運転指令は 1、異常停止は 0。機械角は 0〜2π の中で変わる
+#   - 電気角は 0〜2π の中で変わり、機械角の 2 倍（極対数）より、制御周期 1 回分（20 Hz で 0.013 rad）だけ遅れる（誤差 0.005 rad 以内）
 # - **Verifies**: SPEC-TOOL-018 SPEC-TOOL-019
 def test_watches_all_signals_of_built_sim_inv(sim_inv):
     args = ["--realtime", "--control", "vector", "--manual", "--duration", "0"]
@@ -326,6 +328,10 @@ def test_watches_all_signals_of_built_sim_inv(sim_inv):
     assert (last["gate_on"], last["run_cmd"], last["fault"], last["state"]) == (1, 1, 0, 1)
     angle = traces.column("angle_rad")
     assert angle.min() >= 0.0 and 3.0 < angle.max() < 6.2832
+    elec = traces.column("elec_angle_rad")
+    assert elec.min() >= 0.0 and 6.0 < elec.max() < 6.2833
+    lag = (2 * angle - elec + math.pi) % (2 * math.pi) - math.pi
+    assert lag.min() > -0.001 and lag.max() < 20 * 2 * math.pi * 1e-4 + 0.005
     assert acq.stats().rejected <= 1  # 止めた瞬間に切れた行だけ
 
 

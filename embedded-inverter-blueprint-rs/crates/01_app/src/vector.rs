@@ -32,7 +32,7 @@
 //!     end
 //! ```
 
-use inv_library::TWO_PI;
+use inv_library::{abs, wrap_pi, ANGLE_LIMIT_RAD, TWO_PI};
 use inv_middleware::inverter_io::VecInverterPort;
 use inv_middleware::is_overcurrent;
 use inv_middleware::vector::{
@@ -111,6 +111,8 @@ pub struct VectorApp<P: VecInverterPort> {
     vec: VectorController,
     /// 直近に計測した回転速度（電気角の周波数）\[Hz\]
     speed_hz: f32,
+    /// 直近に計測した電気角（極対数 × 機械角。0〜2π に戻す前）\[rad\]
+    elec_angle_rad: f32,
     /// 直近に計測した dq 軸の電流 \[A\]
     current_dq: Dq,
     /// 直近の dq 軸の電流の目標 \[A\]（`Run` 以外は 0）
@@ -141,6 +143,7 @@ impl<P: VecInverterPort> VectorApp<P> {
             base: cfg,
             vec: VectorController::new(vec_cfg),
             speed_hz: 0.0,
+            elec_angle_rad: 0.0,
             current_dq: Dq { d: 0.0, q: 0.0 },
             ref_dq: Dq { d: 0.0, q: 0.0 },
             voltage_dq: Dq { d: 0.0, q: 0.0 },
@@ -186,7 +189,8 @@ impl<P: VecInverterPort> VectorApp<P> {
         let abc = input.current_a;
 
         self.speed_hz = self.vec.update_speed(input.mech_angle_rad, dt_s);
-        let sc = SinCos::new(self.vec.config().pole_pairs * input.mech_angle_rad);
+        self.elec_angle_rad = self.vec.config().pole_pairs * input.mech_angle_rad;
+        let sc = SinCos::new(self.elec_angle_rad);
         self.current_dq = park(&clarke(&abc), &sc);
         self.current_a = magnitude(&self.current_dq);
 
@@ -293,6 +297,24 @@ impl<P: VecInverterPort> VectorApp<P> {
     /// Trace: SPEC-PARAM-009
     pub const fn voltage_dq(&self) -> Dq {
         self.voltage_dq
+    }
+
+    /// 直近に計測した電気角 \[rad\]（座標変換と速度の計算に使った角度）
+    ///
+    /// 0〜2π に戻した値。計算できる範囲を超えるときと NaN のときは 0。
+    ///
+    /// Trace: SPEC-PARAM-009
+    pub fn elec_angle_rad(&self) -> f32 {
+        if abs(self.elec_angle_rad) <= ANGLE_LIMIT_RAD {
+            let angle = wrap_pi(self.elec_angle_rad);
+            if angle < 0.0 {
+                angle + TWO_PI
+            } else {
+                angle
+            }
+        } else {
+            0.0
+        }
     }
 
     /// 目標周波数 \[Hz\]
@@ -867,5 +889,40 @@ mod tests {
         tick(&mut a, 1);
         assert_eq!(a.state(), InverterState::Fault);
         assert_eq!(a.set_param(VfParam::OcThreshold, 15.0), locked);
+    }
+
+    /// UT-AVEC-11 電気角を、0〜2π に戻して返す
+    ///
+    /// - **目的**: 波形で観測する電気角が、極対数 × 機械角を 1 回転の中に戻した値であることと、計算できない角度でも NaN を返さないことを確認する。
+    /// - **技法**: 同値分割（1 回転目の前半・後半・2 回転目・逆転）、異常系（範囲外・NaN）
+    /// - **前提**: 初期化した直後。極対数 2
+    /// - **手順**:
+    ///   1. 何もせずに電気角を読む
+    ///   2. 機械角 0.3・3.0・4.0・−0.5 rad で、それぞれ 1 周期進めて読む
+    ///   3. 機械角 513 rad（電気角 1026 rad。上限 1024 rad を超える）と NaN で、それぞれ 1 周期進めて読む
+    /// - **期待値**:
+    ///   - 手順 1: 0 rad
+    ///   - 手順 2: 0.6、6.0、8 − 2π ≒ 1.7168、2π − 1 ≒ 5.2832 rad（誤差 1e-5 rad 以内）
+    ///   - 手順 3: どちらも 0 rad
+    /// - **Verifies**: SPEC-PARAM-009
+    #[test]
+    fn electrical_angle_is_wrapped() {
+        let mut app = new_app();
+        assert_eq!(app.elec_angle_rad(), 0.0);
+        for (mech, elec) in [
+            (0.3, 0.6),
+            (3.0, 6.0),
+            (4.0, 8.0 - 2.0 * PI64),
+            (-0.5, 2.0 * PI64 - 1.0),
+        ] {
+            app.io_mut().hal_mut().angle_rad = mech;
+            tick(&mut app, 1);
+            assert_near(app.elec_angle_rad(), elec, 1e-5);
+        }
+        for mech in [513.0, f32::NAN] {
+            app.io_mut().hal_mut().angle_rad = mech;
+            tick(&mut app, 1);
+            assert_eq!(app.elec_angle_rad(), 0.0);
+        }
     }
 }

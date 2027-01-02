@@ -235,17 +235,17 @@ TEST_F(SimWatchTest, RejectsWithReasonAndKeepsSelection)
 /**
  * @test IT-SWCH-04 ベクトル制御の変数の一覧と値
  * @par 目的
- * 30 の信号が、どれもベクトル制御のソフトと仮想 PMSM の今の値になることを確認する。
+ * 31 の信号が、どれもベクトル制御のソフトと仮想 PMSM の今の値になることを確認する。
  * @verifies SPEC-PARAM-009 SPEC-PARAM-011
  * @par 技法
  * 期待する文字列との一致、制御ソフトから読んだ値との比較
  * @par 手順
  * -# 制御方式をベクトル制御にして、vars を実行する
  * -# 電圧の上限を 10 V、負荷トルクを 1 N·m にし、30 Hz の運転を始めて 0.2 s 進める
- * -# 30 の信号を 1 つずつ選んで出す
- * -# 30 の信号を 1 行で全部選んで出す
+ * -# 31 の信号を 1 つずつ選んで出す
+ * -# 31 の信号を 1 行で全部選んで出す
  * @par 期待値
- * - 手順 1: 30 の信号と、"# max 32"、選べる間隔 10 ms・1 ms、最後に "# end vars"
+ * - 手順 1: 31 の信号と、"# max 32"、選べる間隔 10 ms・1 ms、最後に "# end vars"
  * - 手順 3: どの値も、制御ソフトと仮想 PMSM から読んだ値と同じ（誤差 1e-4 以内）。電圧は上限に収めている
  * - 手順 3: 三相の電圧から求めた大きさは、制御ソフトの電圧ベクトルの大きさと同じ（誤差 1e-3 V 以内）
  * - 手順 4: 手順 3 の値が、選んだ順に 1 行に並ぶ
@@ -285,6 +285,7 @@ TEST_F(SimWatchTest, VectorControlVariables)
               "# var angle_rad rad analog\n"
               "# var motor_speed_rad_s rad/s analog\n"
               "# var torque_nm N·m analog\n"
+              "# var elec_angle_rad rad variable\n"
               "# max 32\n"
               "# period 10\n"
               "# period 1\n"
@@ -293,7 +294,10 @@ TEST_F(SimWatchTest, VectorControlVariables)
     ASSERT_EQ(vec_app_set_param(&vapp_, VEC_PARAM_MAX_VOLTAGE, 10.0f), PARAM_OK);
     sim_vec_inverter_set_load_torque(&pmsm_, 1.0f);
     vec_app_start(&vapp_, 30.0f);
+    float elec_angle = 0.0f;
     for (int i = 0; i < 2000; ++i) {
+        /* 制御ソフトが計測するのは、仮想 PMSM を進める前の角度（極対数 2） */
+        elec_angle = std::fmod(2.0f * sim_vec_inverter_measure(&pmsm_).angle_rad, 6.2831853f);
         vec_app_tick(&vapp_, 1e-4f);
         sim_vec_inverter_step(&pmsm_, 1e-4f);
     }
@@ -336,6 +340,7 @@ TEST_F(SimWatchTest, VectorControlVariables)
         {"angle_rad", now.angle_rad},
         {"motor_speed_rad_s", now.speed_rad_s},
         {"torque_nm", now.torque_nm},
+        {"elec_angle_rad", elec_angle},
     };
     std::string names;
     std::string values;
