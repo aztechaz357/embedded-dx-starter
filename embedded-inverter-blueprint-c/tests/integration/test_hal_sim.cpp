@@ -1,6 +1,6 @@
 /**
  * @file test_hal_sim.cpp
- * @brief HAL 層の模擬インバータ（sim_inverter・sim_vec_inverter）のコンポーネント統合テスト（IT-HSIM-01〜06）
+ * @brief HAL 層の模擬インバータ（sim_inverter・sim_vec_inverter）のコンポーネント統合テスト（IT-HSIM-01〜07）
  *
  * @par テスト対象
  * Hardware 層の模擬モータ・仮想 PMSM を、HalInverter・HalVectorInverter として使えるようにする実装。
@@ -224,6 +224,62 @@ TEST(SimVecInverterTest, MotorConstantsLoadAndGate)
     EXPECT_TRUE(sim_vec_inverter_is_gate_on(&inv));
     hal.gate_shutdown(hal.ctx);
     EXPECT_FALSE(sim_vec_inverter_is_gate_on(&inv));
+}
+
+/**
+ * @test IT-HSIM-07 仮想 PMSM の物理量をまとめて読める
+ * @par 目的
+ * 波形で観測する三相の電流と電圧・機械角・速度・トルクが、仮想 PMSM の今の値であることを確認する。
+ * @verifies SPEC-PARAM-009
+ * @par 技法
+ * 計算式との一致、HAL から読んだ値との一致、状態の変化（通電 → 遮断）
+ * @par 手順
+ * -# 始めの値を読む
+ * -# U・V・W 相に 0・5√3・−5√3 V（電気角 0 では q 軸に 10 V）を指令し、100 µs を 2 回進めて読む
+ * -# 遮断して、1 回進めて読む
+ * @par 期待値
+ * - 手順 1: すべて 0
+ * - 手順 2: 電圧は指令した値。電流と角度は HAL から読んだ値と同じ。
+ *   速度は、1 回目に流れた 0.2 A（10 V × 100 µs ÷ 5 mH）によるトルク 0.12 N·m が 100 µs 働いた 0.0024 rad/s（誤差 1e-5 以内）、
+ *   トルクは 1.5 × 極対数 2 × 0.2 Wb × q 軸電流（三相の電流から求めた大きさ。誤差 1e-4 N·m 以内）
+ * - 手順 3: 電流・電圧・トルクは 0、速度は 0 より大きい
+ */
+TEST(SimVecInverterTest, MeasuresPhysicalQuantities)
+{
+    SimVecInverter inv;
+    sim_vec_inverter_init(&inv, &kPmsm);
+    const HalVectorInverter hal = sim_vec_inverter_as_hal(&inv);
+    SimVecMeasure m = sim_vec_inverter_measure(&inv);
+    for (const float v : {m.iu_a, m.iv_a, m.iw_a, m.vu_v, m.vv_v, m.vw_v, m.angle_rad, m.speed_rad_s, m.torque_nm}) {
+        EXPECT_EQ(v, 0.0f);
+    }
+
+    const float v5 = 5.0f * std::sqrt(3.0f);
+    hal.set_phase_voltages(hal.ctx, 0.0f, v5, -v5);
+    sim_vec_inverter_step(&inv, 1e-4f);
+    sim_vec_inverter_step(&inv, 1e-4f);
+    m = sim_vec_inverter_measure(&inv);
+    float iu;
+    float iv;
+    float iw;
+    hal.read_phase_currents(hal.ctx, &iu, &iv, &iw);
+    EXPECT_EQ(m.iu_a, iu);
+    EXPECT_EQ(m.iv_a, iv);
+    EXPECT_EQ(m.iw_a, iw);
+    EXPECT_EQ(m.vu_v, 0.0f);
+    EXPECT_EQ(m.vv_v, v5);
+    EXPECT_EQ(m.vw_v, -v5);
+    EXPECT_EQ(m.angle_rad, hal.read_rotor_angle_rad(hal.ctx));
+    EXPECT_NEAR(m.speed_rad_s, 0.6f * 0.2f * 1e-4f / 0.005f, 1e-5);
+    EXPECT_NEAR(m.torque_nm, 0.6 * std::sqrt(2.0 / 3.0 * (iu * iu + iv * iv + iw * iw)), 1e-4);
+
+    hal.gate_shutdown(hal.ctx);
+    sim_vec_inverter_step(&inv, 1e-4f);
+    m = sim_vec_inverter_measure(&inv);
+    for (const float v : {m.iu_a, m.iv_a, m.iw_a, m.vu_v, m.vv_v, m.vw_v, m.torque_nm}) {
+        EXPECT_EQ(v, 0.0f);
+    }
+    EXPECT_GT(m.speed_rad_s, 0.0f);
 }
 
 }  // namespace

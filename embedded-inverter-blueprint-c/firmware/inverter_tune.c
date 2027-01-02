@@ -30,6 +30,7 @@ typedef struct ParamEntry {
 typedef struct VarEntry {
     const char *name;                             /**< 名前（指令で使う） */
     const char *unit;                             /**< 単位（なければ "-"） */
+    const char *kind;                             /**< 種類（digital・analog・variable） */
     double (*value)(const ControlStatus *status); /**< 値を取り出す関数 */
 } VarEntry;
 
@@ -80,9 +81,9 @@ static double value_oc_count(const ControlStatus *s)
 
 /** @brief 選べる変数（順番と単位は sim_watch.c と同じ） */
 static const VarEntry g_vars[] = {
-    {"freq_hz", "Hz", value_freq_hz},    {"voltage_v", "V", value_voltage_v},
-    {"current_a", "A", value_current_a}, {"target_hz", "Hz", value_target_hz},
-    {"run_cmd", "-", value_run_cmd},     {"oc_count", "回", value_oc_count},
+    {"freq_hz", "Hz", "analog", value_freq_hz},    {"voltage_v", "V", "analog", value_voltage_v},
+    {"current_a", "A", "analog", value_current_a}, {"target_hz", "Hz", "variable", value_target_hz},
+    {"run_cmd", "-", "digital", value_run_cmd},    {"oc_count", "回", "variable", value_oc_count},
 };
 
 #define PARAM_COUNT (sizeof(g_params) / sizeof(g_params[0])) /**< 設定値の数 */
@@ -379,7 +380,8 @@ static bool param_line(const ControlTask *task, size_t index, char *line, size_t
 static bool var_line(size_t index, char *line, size_t size)
 {
     if (index < VAR_COUNT) {
-        (void)snprintf(line, size, "# var %s %s\n", g_vars[index].name, g_vars[index].unit);
+        (void)snprintf(line, size, "# var %s %s %s\n", g_vars[index].name, g_vars[index].unit,
+                       g_vars[index].kind);
     } else if (index == VAR_COUNT) {
         (void)snprintf(line, size, "# max %u\n", INVERTER_WATCH_MAX);
     } else if (index == (VAR_COUNT + 1U)) {

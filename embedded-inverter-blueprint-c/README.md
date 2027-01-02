@@ -215,8 +215,8 @@ Rust 版も同じ指令ファイルから同じ CSV を出します（`just pari
 |---|---|
 | `params` | `# param <名前> <今の値> <最小> <最大> <単位> <any か stop>` を設定値の数だけ、最後に `# end params`。`stop` は STOP のときだけ変えられる値 |
 | `set <名前> <値>` | `# ok set <名前> <新しい値> <時刻 s>`、断ったときは `# error set <名前> <理由>` |
-| `vars` | `# var <名前> <単位>` を変数の数だけ、最後に `# end vars` |
-| `watch <名前>,<名前>,…` | `# ok watch …`。以後、CSV の行の次に `@<時刻 s>,<値>,<値>,…` を出す（8 個まで）。断ったときは `# error watch <理由>` |
+| `vars` | `# var <名前> <単位> <種類>` を信号の数だけ、次に `# max <同時に選べる数>`、最後に `# end vars`。種類は `digital`（ディジタル信号）・`analog`（アナログ信号）・`variable`（変数） |
+| `watch <名前>,<名前>,…` | `# ok watch …`。以後、CSV の行の次に `@<時刻 s>,<値>,<値>,…` を出す（32 個まで。一覧のすべてを選べる）。断ったときは `# error watch <理由>` |
 | `period <ms>` | `# ok period <ms>`。`@` の行を出す間隔を 10 ms（既定）か 1 ms にする。1 ms はベクトル制御だけで、`@` の行は CSV の行の間にも出る |
 | `watch off` | `# ok watch off`。`@` の行を止める |
 
@@ -226,10 +226,11 @@ Rust 版も同じ指令ファイルから同じ CSV を出します（`just pari
 ./build/bin/sim_inv --commands scenarios/tune-accel.txt --duration 1   # 加速の途中で加減速レートを変える
 ./build/bin/sim_inv --commands scenarios/watch-vars.txt --duration 1   # 目標周波数などを CSV と一緒に出す
 ./build/bin/sim_inv --control vector --commands scenarios/watch-vector.txt --duration 0.5   # q 軸電流などを 1 ms ごとに出す
+./build/bin/sim_inv --control vector --commands scenarios/watch-all.txt --duration 0.5   # すべての信号を 1 ms ごとに出す
 ./build/bin/sim_inv --commands scenarios/debug-replies.txt --duration 1   # 一覧と、断られる指令の返事を一通り出す
 ```
 
-要求・仕様は SPEC-PARAM-001〜012、実装は `app_main/sim_debug.c`・`app_main/sim_watch.c` と `layers/02_middleware/src/control_param.c`、テストは `tests/integration/test_sim_debug.cpp`・`test_sim_watch.cpp` などです。設計は [docs/design/debug-tool.md](docs/design/debug-tool.md) にあります。
+要求・仕様は SPEC-PARAM-001〜012、実装は `app_main/sim_debug.c`・`app_main/sim_watch.c`・`app_main/monitor.c`（信号の一覧と選択を持つ Monitor オブジェクト）と `layers/02_middleware/src/control_param.c`、テストは `tests/integration/test_sim_debug.cpp`・`test_sim_watch.cpp` などです。設計は [docs/design/debug-tool.md](docs/design/debug-tool.md) にあります。
 
 ## シミュレーション波形（過電流トリップ検証）
 

@@ -116,8 +116,8 @@ fn lists_parameters_and_variables() {
     );
     assert_eq!(
         bench.run("vars"),
-        "# var freq_hz Hz\n# var voltage_v V\n# var current_a A\n\
-         # var target_hz Hz\n# var run_cmd -\n# var oc_count 回\n\
+        "# var freq_hz Hz analog\n# var voltage_v V analog\n# var current_a A analog\n\
+         # var target_hz Hz variable\n# var run_cmd - digital\n# var oc_count 回 variable\n\
          # max 4\n# end vars\n"
     );
     let mut out = String::new();

@@ -28,7 +28,7 @@ from waveform_viewer.parameters import Change, Parameter
 from waveform_viewer.recording import DEFAULT_REPLAY_SPEED, FileSource, save_csv
 from waveform_viewer.scenario_run import Step
 from waveform_viewer.scenario_view import ScenarioPanel
-from waveform_viewer.variables import Traces, Variable, save_traces
+from waveform_viewer.variables import Kind, Traces, Variable, save_traces
 
 #: 状態の帯の色（RGBA）
 STATE_COLORS = {
@@ -59,7 +59,7 @@ STAGE_COLOR = (200, 160, 40)
 STAGE_TEXT_COLOR = (255, 225, 120)
 #: 縦軸の幅 [画素]（すべての段でそろえ、同じ時刻が縦に並ぶようにする）
 AXIS_WIDTH = 64
-#: 選んだ変数の線の色（一覧の順に使う。3 段のグラフの線と重ならない色にする）
+#: 選んだ変数の線の色（選んだ順に使う。3 段のグラフの線と重ならない色にする）
 TRACE_COLORS = (
     (44, 200, 120),
     (200, 120, 255),
@@ -70,6 +70,23 @@ TRACE_COLORS = (
     (170, 220, 90),
     (255, 170, 120),
 )
+#: 変数の線の書き方（色を使い切ったら、次の書き方にする）
+TRACE_STYLES = (
+    QtCore.Qt.PenStyle.SolidLine,
+    QtCore.Qt.PenStyle.DashLine,
+    QtCore.Qt.PenStyle.DotLine,
+    QtCore.Qt.PenStyle.DashDotLine,
+)
+#: 変数の一覧の見出し（この順に並べる）
+KIND_TITLES = {
+    Kind.DIGITAL: "ディジタル信号",
+    Kind.ANALOG: "アナログ信号",
+    Kind.VARIABLE: "変数",
+}
+#: ディジタル信号のグラフを表す名前（ほかのグラフは単位で表す）
+DIGITAL_PLOT = "digital"
+#: ディジタル信号の 1 段の高さを 1 としたときの、波形の高さ（上に名前を書く余白を残す）
+DIGITAL_HEIGHT = 0.6
 #: 1 ms ごとの記録の線の色
 CAPTURE_COLOR = (255, 255, 255)
 #: 1 ms ごとの記録の線の書き方（拡大すると 1 ms ごとの点が見えるように、印を付ける）
@@ -587,6 +604,15 @@ class VariablePanel(QtWidgets.QScrollArea):
         outer.addWidget(self.title)
         self.box = QtWidgets.QVBoxLayout()
         outer.addLayout(self.box)
+        buttons = QtWidgets.QHBoxLayout()
+        self.all_button = QtWidgets.QPushButton("すべて選ぶ")
+        self.all_button.setToolTip("選べる数まで、上から順に選ぶ")
+        self.all_button.clicked.connect(lambda: self._check_all(True))
+        self.none_button = QtWidgets.QPushButton("すべて外す")
+        self.none_button.clicked.connect(lambda: self._check_all(False))
+        buttons.addWidget(self.all_button)
+        buttons.addWidget(self.none_button)
+        outer.addLayout(buttons)
         self.period_combo = QtWidgets.QComboBox()  #: 変数を出す間隔
         self.period_combo.setToolTip("選んだ変数を出す間隔。3 段のグラフの値は、いつも 10 ms ごと")
         self.period_combo.activated.connect(self._send_period)
@@ -617,7 +643,7 @@ class VariablePanel(QtWidgets.QScrollArea):
         self._build(())
 
     def _build(self, variables: tuple[Variable, ...]) -> None:
-        """欄を作り直す."""
+        """欄を、種類ごとに見出しを付けて作り直す."""
         while (item := self.box.takeAt(0)) is not None:
             item.widget().deleteLater()
         self.checks = {}
@@ -632,7 +658,21 @@ class VariablePanel(QtWidgets.QScrollArea):
             else:
                 check.clicked.connect(self._send)
             self.checks[v.name] = check
-            self.box.addWidget(check)
+        for kind, title in KIND_TITLES.items():
+            names = [v.name for v in variables if v.kind is kind]
+            if names:
+                self.box.addWidget(QtWidgets.QLabel(f"<b>{title}</b>"))
+            for name in names:
+                self.box.addWidget(self.checks[name])
+
+    def _check_all(self, checked: bool) -> None:
+        """すべての変数を、選べる数まで選ぶか、すべて外して、接続先に伝える."""
+        assert self.acquisition is not None
+        always = {attr for attr, *_ in PLOTS}
+        free = [c for n, c in self.checks.items() if n not in always]
+        for i, check in enumerate(free):
+            check.setChecked(checked and i < self.acquisition.variables.limit)
+        self._send()
 
     def _send_period(self) -> None:
         """選んだ間隔を接続先に伝える."""
@@ -684,7 +724,7 @@ class VariablePanel(QtWidgets.QScrollArea):
             if variables and not source.simulation:
                 self._send()  # ボードに、前につないだときの選択が残っていることがある
         self.setVisible(bool(variables))
-        self.title.setText(f"<b>変数</b>（{store.limit} 個まで選べます）")
+        self.title.setText(f"<b>観測する信号</b>（{store.limit} 個まで選べます）")
         self._show_periods()
         if store.error:
             self.message.setText(store.error)
@@ -694,13 +734,18 @@ class VariablePanel(QtWidgets.QScrollArea):
             if name not in always:
                 full = len(chosen) >= store.limit and not check.isChecked()
                 check.setEnabled(source.can_send and not full)
+        self.all_button.setEnabled(source.can_send)
+        self.none_button.setEnabled(source.can_send)
         self.save_button.setEnabled(bool(store.selected))
         self.capture.update_state()
 
 
 # @trace SPEC-TOOL-019
 class TraceCurves:
-    """選んだ変数の線. 単位が同じグラフがあれば重ね、なければ下にグラフを足す."""
+    """選んだ変数の線. 単位が同じグラフがあれば重ね、なければ下にグラフを足す.
+
+    ディジタル信号は、0 と 1 の線が重なって読めなくならないように、1 つのグラフの中で段を分ける。
+    """
 
     def __init__(self, graphics: pg.GraphicsLayoutWidget, plots: list[pg.PlotItem]) -> None:
         """描く先を決める.
@@ -714,15 +759,16 @@ class TraceCurves:
         self._first = plots[0]
         self._base = {unit: plot for (_, _, unit, _), plot in zip(PLOTS, plots, strict=True)}
         self._layout: tuple[Variable, ...] = ()
-        self.extra: dict[str, pg.PlotItem] = {}  #: 足したグラフ（単位ごと）
+        self.extra: dict[str, pg.PlotItem] = {}  #: 足したグラフ（単位ごと。ディジタル信号は 1 つ）
+        self._slots: dict[str, int] = {}  # 線の色と書き方の番号（選んでいる間は変えない）
+        self._lanes: dict[str, int] = {}  # ディジタル信号の段（下から 0、1、…）
         self.curves: dict[str, pg.PlotDataItem] = {}  #: 変数の線（名前ごと）
 
-    def arrange(self, shown: tuple[Variable, ...], order: tuple[str, ...]) -> bool:
+    def arrange(self, shown: tuple[Variable, ...]) -> bool:
         """選んだ変数に合わせて、グラフと線を作り直す（変わっていなければ何もしない）.
 
         Args:
             shown: 選んだ変数
-            order: 一覧にある変数の名前（色を決める。選び直しても色が変わらないようにする）
 
         Returns:
             作り直したか
@@ -741,18 +787,54 @@ class TraceCurves:
         for plot in self.extra.values():
             self._graphics.removeItem(plot)
         self.extra, self.curves = {}, {}
+        names = [v.name for v in shown]
+        self._slots = {n: i for n, i in self._slots.items() if n in names}
+        free = (i for i in range(len(names)) if i not in self._slots.values())
+        for name in [n for n in names if n not in self._slots]:
+            self._slots[name] = next(free)
+        digital = [v for v in shown if v.kind is Kind.DIGITAL]
+        self._lanes = {v.name: len(digital) - 1 - i for i, v in enumerate(digital)}
+        if digital:
+            self._add_digital_plot(digital)
         for v in shown:
+            index = self._slots[v.name]
+            style = TRACE_STYLES[index // len(TRACE_COLORS) % len(TRACE_STYLES)]
+            pen = pg.mkPen(TRACE_COLORS[index % len(TRACE_COLORS)], width=2, style=style)
+            if v.name in self._lanes:
+                self.curves[v.name] = self.extra[DIGITAL_PLOT].plot(pen=pen, name=v.label)
+                continue
             plot = self._base.get(v.unit) or self.extra.get(v.unit) or self._add_plot(v.unit)
             if plot.legend is None:
                 plot.addLegend(offset=(-10, 10))
-            color = TRACE_COLORS[order.index(v.name) % len(TRACE_COLORS)]
-            self.curves[v.name] = plot.plot(pen=pg.mkPen(color, width=2), name=v.label)
+            self.curves[v.name] = plot.plot(pen=pen, name=v.label)
+            # 線が多いときに、凡例がグラフからはみ出さないようにする
+            plot.legend.setColumnCount((len(plot.legend.items) + 2) // 3)
         return True
+
+    def _add_digital_plot(self, digital: list[Variable]) -> None:
+        """ディジタル信号のグラフを足し、段ごとに名前と 0・1 の目盛りを付ける."""
+        plot = self._add_plot(DIGITAL_PLOT)
+        plot.setLabel("left", "0 / 1")
+        plot.showGrid(x=True, y=False, alpha=0.3)
+        plot.setYRange(0, len(digital), padding=0.02)
+        ticks = []
+        for v in digital:
+            lane = self._lanes[v.name]
+            ticks += [(lane, "0"), (lane + DIGITAL_HEIGHT, "1")]
+            line = pg.InfiniteLine(
+                pos=lane,
+                angle=0,
+                pen=pg.mkPen((110, 110, 110), width=1),
+                label=v.label,
+                labelOpts={"position": 0.0, "anchors": [(0, 1), (0, 1)], "color": (220, 220, 220)},
+            )
+            plot.addItem(line)
+        plot.getAxis("left").setTicks([ticks])
 
     def _add_plot(self, unit: str) -> pg.PlotItem:
         """単位のグラフを、一番下に足す."""
         plot = self._graphics.addPlot(row=len(self._base) + len(self.extra), col=0)
-        plot.setLabel("left", f"[{unit}]" if unit else "0 / 1")
+        plot.setLabel("left", f"[{unit}]" if unit else "値")
         plot.getAxis("left").setWidth(AXIS_WIDTH)
         plot.showGrid(x=True, y=True, alpha=0.3)
         plot.setClipToView(True)
@@ -770,7 +852,10 @@ class TraceCurves:
         """
         for name, curve in self.curves.items():
             if name in traces.names:
-                curve.setData(traces.time_s, traces.column(name), connect="finite")
+                values = traces.column(name)
+                if name in self._lanes:
+                    values = self._lanes[name] + DIGITAL_HEIGHT * values
+                curve.setData(traces.time_s, values, connect="finite")
 
 
 # @trace SPEC-TOOL-016
@@ -985,7 +1070,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
         known = {v.name: v for v in store.variables}
         traces = self._visible_traces()
         shown = tuple(known[n] for n in traces.names if n in known)
-        arranged = self.trace_curves.arrange(shown, tuple(known))
+        arranged = self.trace_curves.arrange(shown)
         captured = self.capture_curves.show(self.acquisition.captures.latest)
         if arranged or captured:
             for marks in (self.change_marks, self.stage_marks):

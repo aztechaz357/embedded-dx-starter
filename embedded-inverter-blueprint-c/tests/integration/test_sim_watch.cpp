@@ -12,6 +12,7 @@
  */
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -41,6 +42,7 @@ protected:
         vec_inverter_io_init(&vio_, &vhal_);
         vec_app_init(&vapp_, &vio_, &cfg, &kVec);
         target_ = {SIM_CONTROL_VF, &app_, &motor_, &vapp_, &pmsm_, &kPmsm};
+        sim_watch_init(&watch_, &target_);
     }
 
     /**
@@ -55,7 +57,7 @@ protected:
             ADD_FAILURE() << "tmpfile";
             return "";
         }
-        if (!sim_watch_execute(line.c_str(), &target_, &watch_, fp)) {
+        if (!sim_watch_execute(line.c_str(), &watch_, fp)) {
             std::fputs("(no)", fp);
         }
         return ReadAndClose(fp);
@@ -72,7 +74,7 @@ protected:
             ADD_FAILURE() << "tmpfile";
             return "";
         }
-        sim_watch_print(&watch_, &target_, 1.23, fp);
+        sim_watch_print(&watch_, 1.23, fp);
         return ReadAndClose(fp);
     }
 
@@ -107,7 +109,7 @@ protected:
 /**
  * @test IT-SWCH-01 vars で変数の一覧を返す
  * @par 目的
- * 波形表示ツールが、選べる変数の名前と単位を受け取れることを確認する。
+ * 波形表示ツールが、選べる信号の名前・単位・種類と、同時に選べる数を受け取れることを確認する。
  * @verifies SPEC-PARAM-006
  * @par 技法
  * 期待する文字列との一致、同値分割（余分な語・ほかの指令）
@@ -115,20 +117,23 @@ protected:
  * -# V/f 制御で vars を実行する
  * -# vars all、params、空の行を実行する
  * @par 期待値
- * - 手順 1: 8 つの変数が 1 行ずつ出て、最後に "# end vars"
+ * - 手順 1: 10 の信号が 1 行ずつ出て、"# max 32"、最後に "# end vars"
  * - 手順 2: vars all は "# error vars"、params は変数の指令ではないので何もしない
  */
 TEST_F(SimWatchTest, ListsVariables)
 {
     EXPECT_EQ(Execute("vars"),
-              "# var freq_hz Hz\n"
-              "# var voltage_v V\n"
-              "# var current_a A\n"
-              "# var target_hz Hz\n"
-              "# var run_cmd -\n"
-              "# var oc_count 回\n"
-              "# var gate_on -\n"
-              "# var motor_r_ohm Ω\n"
+              "# var freq_hz Hz analog\n"
+              "# var voltage_v V analog\n"
+              "# var current_a A analog\n"
+              "# var target_hz Hz variable\n"
+              "# var run_cmd - digital\n"
+              "# var oc_count 回 variable\n"
+              "# var gate_on - digital\n"
+              "# var motor_r_ohm Ω analog\n"
+              "# var state - variable\n"
+              "# var fault - digital\n"
+              "# max 32\n"
               "# end vars\n");
     EXPECT_EQ(Execute("vars all"), "# error vars この指令に値はいりません\n");
     EXPECT_EQ(Execute("params"), "(no)");
@@ -138,33 +143,35 @@ TEST_F(SimWatchTest, ListsVariables)
 /**
  * @test IT-SWCH-02 選んだ変数の今の値を、選んだ順に出す
  * @par 目的
- * 8 つの変数が、どれも制御ソフトと模擬モータの今の値になることを確認する。
+ * 10 の信号が、どれも制御ソフトと模擬モータの今の値になることを確認する。
  * @verifies SPEC-PARAM-006 SPEC-PARAM-007
  * @par 技法
- * 同値分割（運転前・運転中・過電流の判定中）、境界値分析（上限の 8 個）
+ * 同値分割（運転前・運転中・過電流の判定中）
  * @par 手順
  * -# 何も選ばずに出す
- * -# 8 つすべてを選んで出す
+ * -# 10 すべてを選んで出す
  * -# 50 Hz で運転し、1 周期進めてから出す
  * -# しきい値を 1 A に下げて運転し直し、電流が 1 A を超えた周期で出す
  * -# watch off の後に出す
+ * -# 負荷抵抗を 0.5 Ω に下げ、FAULT になってから状態・異常・ゲートを出す
  * @par 期待値
  * - 手順 1・5: 何も出ない
  * - 手順 2: 抵抗だけ 20、ほかは 0
- * - 手順 3: 周波数 0.5、電圧 2、電流 0、目標 50、運転指令 1、判定 0 回、ゲート 1、抵抗 20
+ * - 手順 3: 周波数 0.5、電圧 2、電流 0、目標 50、運転指令 1、判定 0 回、ゲート 1、抵抗 20、状態 1（RUN）、異常 0
  * - 手順 4: 判定が続いた回数は 1
+ * - 手順 6: 状態 2（FAULT）、異常 1、ゲート 0
  */
 TEST_F(SimWatchTest, PrintsSelectedValuesInOrder)
 {
     EXPECT_EQ(Print(), "");
     const std::string all =
-        "freq_hz,voltage_v,current_a,target_hz,run_cmd,oc_count,gate_on,motor_r_ohm";
+        "freq_hz,voltage_v,current_a,target_hz,run_cmd,oc_count,gate_on,motor_r_ohm,state,fault";
     EXPECT_EQ(Execute("watch " + all), "# ok watch " + all + "\n");
-    EXPECT_EQ(Print(), "@1.23,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,20.0000\n");
+    EXPECT_EQ(Print(), "@1.23,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,20.0000,0.0000,0.0000\n");
 
     app_start(&app_, 50.0f);
     app_tick(&app_, 0.01f);
-    EXPECT_EQ(Print(), "@1.23,0.5000,2.0000,0.0000,50.0000,1.0000,0.0000,1.0000,20.0000\n");
+    EXPECT_EQ(Print(), "@1.23,0.5000,2.0000,0.0000,50.0000,1.0000,0.0000,1.0000,20.0000,1.0000,0.0000\n");
 
     app_stop(&app_);
     app_tick(&app_, 0.01f);
@@ -179,6 +186,14 @@ TEST_F(SimWatchTest, PrintsSelectedValuesInOrder)
     EXPECT_EQ(Print(), "@1.23,1.0000,1.0000\n");
     EXPECT_EQ(Execute("watch off"), "# ok watch off\n");
     EXPECT_EQ(Print(), "");
+
+    sim_inverter_set_load_ohm(&motor_, 0.5f);
+    for (int i = 0; (i < 1000) && (app_get_state(&app_) != INV_STATE_FAULT); ++i) {
+        sim_inverter_step(&motor_, 0.01f);
+        app_tick(&app_, 0.01f);
+    }
+    EXPECT_EQ(Execute("watch state,fault,gate_on"), "# ok watch state,fault,gate_on\n");
+    EXPECT_EQ(Print(), "@1.23,2.0000,1.0000,0.0000\n");
 }
 
 /**
@@ -220,40 +235,57 @@ TEST_F(SimWatchTest, RejectsWithReasonAndKeepsSelection)
 /**
  * @test IT-SWCH-04 ベクトル制御の変数の一覧と値
  * @par 目的
- * 18 の変数が、どれもベクトル制御のソフトと仮想 PMSM の今の値になることを確認する。
+ * 30 の信号が、どれもベクトル制御のソフトと仮想 PMSM の今の値になることを確認する。
  * @verifies SPEC-PARAM-009 SPEC-PARAM-011
  * @par 技法
  * 期待する文字列との一致、制御ソフトから読んだ値との比較
  * @par 手順
  * -# 制御方式をベクトル制御にして、vars を実行する
  * -# 電圧の上限を 10 V、負荷トルクを 1 N·m にし、30 Hz の運転を始めて 0.2 s 進める
- * -# 8 個ずつに分けて、18 の変数をすべて選んで出す
+ * -# 30 の信号を 1 つずつ選んで出す
+ * -# 30 の信号を 1 行で全部選んで出す
  * @par 期待値
- * - 手順 1: 18 の変数と、選べる間隔 10 ms・1 ms、最後に "# end vars"
+ * - 手順 1: 30 の信号と、"# max 32"、選べる間隔 10 ms・1 ms、最後に "# end vars"
  * - 手順 3: どの値も、制御ソフトと仮想 PMSM から読んだ値と同じ（誤差 1e-4 以内）。電圧は上限に収めている
+ * - 手順 3: 三相の電圧から求めた大きさは、制御ソフトの電圧ベクトルの大きさと同じ（誤差 1e-3 V 以内）
+ * - 手順 4: 手順 3 の値が、選んだ順に 1 行に並ぶ
  */
 TEST_F(SimWatchTest, VectorControlVariables)
 {
     target_.control = SIM_CONTROL_VECTOR;
+    sim_watch_init(&watch_, &target_);
     EXPECT_EQ(Execute("vars"),
-              "# var freq_hz Hz\n"
-              "# var voltage_v V\n"
-              "# var current_a A\n"
-              "# var target_hz Hz\n"
-              "# var speed_hz Hz\n"
-              "# var id_a A\n"
-              "# var iq_a A\n"
-              "# var iq_ref_a A\n"
-              "# var vd_v V\n"
-              "# var vq_v V\n"
-              "# var id_integral_v V\n"
-              "# var iq_integral_v V\n"
-              "# var speed_integral_a A\n"
-              "# var voltage_limited -\n"
-              "# var run_cmd -\n"
-              "# var oc_count 回\n"
-              "# var gate_on -\n"
-              "# var load_nm N·m\n"
+              "# var freq_hz Hz variable\n"
+              "# var voltage_v V analog\n"
+              "# var current_a A analog\n"
+              "# var target_hz Hz variable\n"
+              "# var speed_hz Hz analog\n"
+              "# var id_a A variable\n"
+              "# var iq_a A variable\n"
+              "# var iq_ref_a A variable\n"
+              "# var vd_v V variable\n"
+              "# var vq_v V variable\n"
+              "# var id_integral_v V variable\n"
+              "# var iq_integral_v V variable\n"
+              "# var speed_integral_a A variable\n"
+              "# var voltage_limited - digital\n"
+              "# var run_cmd - digital\n"
+              "# var oc_count 回 variable\n"
+              "# var gate_on - digital\n"
+              "# var load_nm N·m analog\n"
+              "# var state - variable\n"
+              "# var fault - digital\n"
+              "# var id_ref_a A variable\n"
+              "# var iu_a A analog\n"
+              "# var iv_a A analog\n"
+              "# var iw_a A analog\n"
+              "# var vu_v V analog\n"
+              "# var vv_v V analog\n"
+              "# var vw_v V analog\n"
+              "# var angle_rad rad analog\n"
+              "# var motor_speed_rad_s rad/s analog\n"
+              "# var torque_nm N·m analog\n"
+              "# max 32\n"
               "# period 10\n"
               "# period 1\n"
               "# end vars\n");
@@ -269,6 +301,7 @@ TEST_F(SimWatchTest, VectorControlVariables)
     const VecDq i = vec_app_get_current_dq(&vapp_);
     const VecDq v = vec_app_get_voltage_dq(&vapp_);
     ASSERT_TRUE(vec->voltage_limited);
+    const SimVecMeasure now = sim_vec_inverter_measure(&pmsm_);
     const struct {
         const char *name;
         float value;
@@ -291,13 +324,34 @@ TEST_F(SimWatchTest, VectorControlVariables)
         {"oc_count", 0.0f},
         {"gate_on", 1.0f},
         {"load_nm", 1.0f},
+        {"state", 1.0f},
+        {"fault", 0.0f},
+        {"id_ref_a", 0.0f},
+        {"iu_a", now.iu_a},
+        {"iv_a", now.iv_a},
+        {"iw_a", now.iw_a},
+        {"vu_v", now.vu_v},
+        {"vv_v", now.vv_v},
+        {"vw_v", now.vw_v},
+        {"angle_rad", now.angle_rad},
+        {"motor_speed_rad_s", now.speed_rad_s},
+        {"torque_nm", now.torque_nm},
     };
+    std::string names;
+    std::string values;
     for (const auto &c : cases) {
         EXPECT_EQ(Execute(std::string("watch ") + c.name), std::string("# ok watch ") + c.name + "\n");
         const std::string line = Print();
         ASSERT_EQ(line.rfind("@1.23,", 0), 0U) << line;
         EXPECT_NEAR(std::stod(line.substr(6)), c.value, 1e-4) << c.name;
+        names += (names.empty() ? "" : ",") + std::string(c.name);
+        values += "," + line.substr(6, line.size() - 7);
     }
+    EXPECT_EQ(Execute("watch " + names), "# ok watch " + names + "\n");
+    EXPECT_EQ(Print(), "@1.23" + values + "\n");
+    /* 最後に指令した電圧ベクトルの大きさは、三相の瞬時値から求めた大きさと同じ（振幅を保つ変換） */
+    EXPECT_NEAR(std::sqrt(2.0 / 3.0 * (now.vu_v * now.vu_v + now.vv_v * now.vv_v + now.vw_v * now.vw_v)),
+                vec_app_get_voltage_v(&vapp_), 1e-3);
 }
 
 /**
@@ -322,6 +376,7 @@ TEST_F(SimWatchTest, SelectsPeriod)
     EXPECT_EQ(Print(), "@1.23,0.0000\n");
 
     target_.control = SIM_CONTROL_VECTOR;
+    sim_watch_init(&watch_, &target_);
     EXPECT_EQ(Execute("watch run_cmd"), "# ok watch run_cmd\n");
     EXPECT_EQ(Execute("period 1"), "# ok period 1\n");
     EXPECT_EQ(Print(), "@1.230,0.0000\n");

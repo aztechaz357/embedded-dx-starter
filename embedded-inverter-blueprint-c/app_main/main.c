@@ -66,7 +66,7 @@ static SimTimedCommand g_vec_scenario[] = {
 static void apply_one(const SimCommand *cmd, long step, const SimTarget *target, SimWatch *watch)
 {
     if (cmd->kind == SIM_CMD_DEBUG) {
-        if (!sim_watch_execute(cmd->text, target, watch, stdout)) {
+        if (!sim_watch_execute(cmd->text, watch, stdout)) {
             sim_debug_execute(cmd->text, target, (double)step * SIM_DT_S, stdout);
         }
     } else if (target->control == SIM_CONTROL_VECTOR) {
@@ -194,7 +194,7 @@ static void run_vector_row(float t, const SimTarget *target, const SimWatch *wat
                    vec_app_get_speed_hz(vapp), i.d, i.q);
         }
         if ((j == 0) || (watch->fast && ((j % SIM_WATCH_FAST_SUBSTEPS) == 0))) {
-            sim_watch_print(watch, target, (double)t + ((double)j * SIM_VEC_DT_S), stdout);
+            sim_watch_print(watch, (double)t + ((double)j * SIM_VEC_DT_S), stdout);
         }
         sim_vec_inverter_step(target->pmsm, vdt);
     }
@@ -253,7 +253,7 @@ int main(int argc, char *argv[])
     VecInverterIo vio;
     VecAppContext vapp;
     SimTarget target;
-    SimWatch watch = {0U, {0U}, false};
+    SimWatch watch;
     long last_step;
     long k;
     double t0 = 0.0;
@@ -289,6 +289,7 @@ int main(int argc, char *argv[])
     target.vapp = &vapp;
     target.pmsm = &pmsm;
     target.pmsm_base = &pmsm_cfg;
+    sim_watch_init(&watch, &target);
 
     if (opt.realtime) {
         use_stdin = sim_input_begin();
@@ -316,7 +317,7 @@ int main(int argc, char *argv[])
             app_tick(&app, dt);
             printf("%.2f,%s,%.2f,%.2f,%.3f\n", t, app_state_name(app_get_state(&app)),
                    app_get_freq_hz(&app), app_get_voltage_v(&app), app_get_current_a(&app));
-            sim_watch_print(&watch, &target, (double)t, stdout);
+            sim_watch_print(&watch, (double)t, stdout);
         }
         if (opt.realtime && (fflush(stdout) == EOF || ferror(stdout))) {
             break; /* 出力先が閉じられた */

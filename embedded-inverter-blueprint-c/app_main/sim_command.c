@@ -82,7 +82,7 @@ static int split_tokens(char *buf, char *tokens[SIM_CMD_TOKENS])
 
 SimCmdParseResult sim_command_parse(const char *line, SimCommand *out, char *err, size_t errlen)
 {
-    char buf[SIM_CMD_LINE];
+    char buf[SIM_CMD_WATCH_LINE];
     char *tok[SIM_CMD_TOKENS] = {NULL, NULL, NULL};
     size_t len = strlen(line);
     int n;
@@ -97,6 +97,9 @@ SimCmdParseResult sim_command_parse(const char *line, SimCommand *out, char *err
     n = split_tokens(buf, tok);
     if (n == 0) {
         return SIM_CMD_PARSE_EMPTY;
+    }
+    if ((len >= (size_t)SIM_CMD_LINE) && (strcmp(tok[0], "watch") != 0)) {
+        return fail(err, errlen, "指令が長すぎます", NULL);
     }
 
     out->value = 0.0;
@@ -226,7 +229,7 @@ static SimCmdParseResult parse_timed(const char *line, double dt_s, long *step, 
 
 bool sim_script_load(FILE *fp, double dt_s, SimScript *out, char *err, size_t errlen)
 {
-    char line[SIM_CMD_LINE + 32];
+    char line[SIM_CMD_WATCH_LINE + 32];
     char why[160];
     SimScript s = {NULL, 0U, 0U, true};
     size_t cap = 0U;

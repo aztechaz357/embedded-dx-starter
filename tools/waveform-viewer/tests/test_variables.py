@@ -1,4 +1,4 @@
-"""変数の一覧と波形（variables）のコンポーネントテスト（UT-VAR-01〜05）."""
+"""変数の一覧と波形（variables）のコンポーネントテスト（UT-VAR-01〜07）."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from test_acquisition import ListSource, row
 from waveform_viewer import commands
 from waveform_viewer.acquisition import Acquisition, AcquisitionStats
 from waveform_viewer.buffer import SampleBuffer
-from waveform_viewer.variables import Variable, VariableStore, save_traces
+from waveform_viewer.variables import Kind, Variable, VariableStore, save_traces
 
 
 def selected(names: str, capacity: int = 100) -> VariableStore:
@@ -137,7 +137,7 @@ def test_rows_are_not_counted_as_samples():
 #   1. "# max 4" のある一覧、ない一覧、"# max 99" のある一覧の順に読ませる
 #   2. 一覧の途中で limit を調べる。数でない行も読ませる
 # - **期待値**:
-#   - 手順 1: 4、8、8（ツールが保持できる数）
+#   - 手順 1: 4、8、32（ツールが保持できる数）
 #   - 手順 2: 一覧の最後の行まで、前の値のまま。数でない行は False
 # - **Verifies**: SPEC-TOOL-022
 def test_limit_comes_from_peer():
@@ -152,7 +152,7 @@ def test_limit_comes_from_peer():
     assert store.limit == 8
     store.feed("# max 99")
     store.feed("# end vars")
-    assert store.limit == 8
+    assert store.limit == 32
 
 
 # UT-VAR-05 選べる間隔と、1 ms ごとの行
@@ -187,3 +187,35 @@ def test_periods_and_millisecond_rows(tmp_path):
     assert store.periods == ()
     assert not store.feed("# period fast") and not store.feed("# ok period fast")
     assert commands.period(1) == "period 1"
+
+
+# UT-VAR-07 信号の種類を読み、32 個を同時に受け取る
+#
+# - **目的**: ディジタル・アナログ・変数を見分けられ、シミュレータのすべての信号を一度に観測できることを確認する。
+# - **技法**: 同値分割（3 つの種類・種類なし・知らない種類）、境界値分析（同時に選べる数の上限の 32 個）
+# - **手順**:
+#   1. 3 つの種類、種類なし、知らない種類の変数を 1 つずつ読ませる
+#   2. 32 個を選んだ返事と、32 個の値の行を読ませる
+#   3. そのうち 1 個だけに選び直す
+# - **期待値**:
+#   - 手順 1: 種類が付き、種類なしは「変数」になる。知らない種類の行は False
+#   - 手順 2: どの値も、選んだ順に読める
+#   - 手順 3: 続けて選んだ変数の値は残る
+# - **Verifies**: SPEC-TOOL-018 SPEC-TOOL-019
+def test_reads_kinds_and_many_signals():
+    store = VariableStore()
+    for line in ("gate_on - digital", "iu_a A analog", "vq_v V variable", "old Hz"):
+        assert store.feed(f"# var {line}")
+    assert not store.feed("# var x A unknown")
+    store.feed("# end vars")
+    kinds = [v.kind for v in store.variables]
+    assert kinds == [Kind.DIGITAL, Kind.ANALOG, Kind.VARIABLE, Kind.VARIABLE]
+    assert store.variables[0] == Variable("gate_on", "", Kind.DIGITAL)
+
+    names = [f"s{i}" for i in range(32)]
+    store.feed("# ok watch " + ",".join(names))
+    assert store.feed("@0.00," + ",".join(str(i) for i in range(32)))
+    traces = store.traces(0.0, 1.0)
+    assert [traces.column(n)[0] for n in names] == list(range(32))
+    store.feed("# ok watch s31")
+    assert list(store.traces(0.0, 1.0).column("s31")) == [31]

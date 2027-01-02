@@ -39,7 +39,16 @@
 extern "C" {
 #endif
 
-#define SIM_CMD_LINE          128 /**< 1 行の大きさの上限 [byte]（終端を含む。超えたら形式違い） */
+#define SIM_CMD_LINE 128 /**< 1 行の大きさの上限 [byte]（終端を含む。超えたら形式違い） */
+#ifndef SIM_CMD_WATCH_LINE
+/**
+ * @brief 信号を選ぶ指令（watch）の、1 行の大きさの上限 [byte]（終端を含む）
+ *
+ * PC では、すべての信号を 1 行で選べるように 512 にする（CMakeLists.txt）。ファームウェアではスタックを増やさないように、
+ * ほかの指令と同じ大きさのままにする。
+ */
+#define SIM_CMD_WATCH_LINE SIM_CMD_LINE
+#endif
 #define SIM_CMD_MAX_FREQ_HZ   400.0  /**< run で指定できる最大の周波数 [Hz] */
 #define SIM_CMD_MIN_LOAD_OHM  0.1    /**< load で指定できる最小の抵抗 [Ω] */
 #define SIM_CMD_MAX_LOAD_OHM  1000.0 /**< load で指定できる最大の抵抗 [Ω] */
@@ -60,7 +69,7 @@ typedef enum {
 typedef struct {
     SimCmdKind kind; /**< 種類 */
     double value; /**< 値（run: 周波数 [Hz]、load: 抵抗 [Ω]、torque: トルク [N·m]、ほかは 0） */
-    char text[SIM_CMD_LINE]; /**< 行の全体（SIM_CMD_DEBUG のとき。ほかは空の文字列） */
+    char text[SIM_CMD_WATCH_LINE]; /**< 行の全体（SIM_CMD_DEBUG のとき。ほかは空の文字列） */
 } SimCommand;
 
 /** @brief sim_command_parse の結果 */

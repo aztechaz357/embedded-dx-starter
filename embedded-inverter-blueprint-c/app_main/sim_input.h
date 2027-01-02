@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SIM_INPUT_LINE  128 /**< 1 行の最大の長さ [byte]（終端を含む） */
+#define SIM_INPUT_LINE  512 /**< 1 行の最大の長さ [byte]（終端を含む） */
 #define SIM_INPUT_QUEUE 64  /**< 待ち行列に入る行の数 */
 
 /**

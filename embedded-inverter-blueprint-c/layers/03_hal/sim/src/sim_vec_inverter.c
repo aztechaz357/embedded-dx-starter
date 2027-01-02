@@ -98,6 +98,20 @@ bool sim_vec_inverter_is_gate_on(const SimVecInverter *inv)
     return inv->pmsm.gate_on;
 }
 
+SimVecMeasure sim_vec_inverter_measure(const SimVecInverter *inv)
+{
+    SimVecMeasure out;
+
+    sim_pmsm_get_currents(&inv->pmsm, &out.iu_a, &out.iv_a, &out.iw_a);
+    out.vu_v = inv->pmsm.vu_v;
+    out.vv_v = inv->pmsm.vv_v;
+    out.vw_v = inv->pmsm.vw_v;
+    out.angle_rad = sim_pmsm_get_angle_rad(&inv->pmsm);
+    out.speed_rad_s = inv->pmsm.speed_rad_s;
+    out.torque_nm = sim_pmsm_torque_nm(&inv->pmsm);
+    return out;
+}
+
 void sim_vec_inverter_step(SimVecInverter *inv, float dt_s)
 {
     sim_pmsm_step(&inv->pmsm, dt_s);

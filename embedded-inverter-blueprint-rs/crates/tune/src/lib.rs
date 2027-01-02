@@ -4,7 +4,7 @@
 //! |---|---|
 //! | `params` | `# param <名前> <今の値> <最小> <最大> <単位> <any か stop>` を 5 行、最後に `# end params` |
 //! | `set <名前> <値>` | `# ok set <名前> <新しい値> <時刻 s>` か `# error set <名前> <理由>` |
-//! | `vars` | `# var <名前> <単位>` を 6 行、`# max 4`、最後に `# end vars` |
+//! | `vars` | `# var <名前> <単位> <種類>` を 6 行、`# max 4`、最後に `# end vars` |
 //! | `watch <名前>,…` | `# ok watch …`。以後、CSV の行の次に `@<時刻 s>,<値>,…` を送る |
 //! | `watch off`・`period 10` | 選択をやめる・10 ms ごとに送る（ほかの間隔はない） |
 //!
@@ -101,14 +101,14 @@ const PARAMS: [Param; 5] = [
     },
 ];
 
-/// 選べる変数の名前と単位（順番は [`Values`] の中と同じ）
-const VARS: [(&str, &str); 6] = [
-    ("freq_hz", "Hz"),
-    ("voltage_v", "V"),
-    ("current_a", "A"),
-    ("target_hz", "Hz"),
-    ("run_cmd", "-"),
-    ("oc_count", "回"),
+/// 選べる変数の名前・単位・種類（順番は [`Values`] の中と同じ）
+const VARS: [(&str, &str, &str); 6] = [
+    ("freq_hz", "Hz", "analog"),
+    ("voltage_v", "V", "analog"),
+    ("current_a", "A", "analog"),
+    ("target_hz", "Hz", "variable"),
+    ("run_cmd", "-", "digital"),
+    ("oc_count", "回", "variable"),
 ];
 
 /// 同じ周期にそろえて読んだ、すべての変数の値
@@ -224,7 +224,7 @@ impl Watch {
         for name in names.split(',') {
             let i = VARS
                 .iter()
-                .position(|(n, _)| *n == name)
+                .position(|(n, ..)| *n == name)
                 .ok_or(SelectError::Unknown(name))?;
             if watch.index.iter().take(watch.count).any(|&used| used == i) {
                 return Err(SelectError::Duplicate(name));
@@ -320,7 +320,7 @@ fn write_var(index: usize, out: &mut impl Write) -> Result<bool, fmt::Error> {
     const MAX_LINE: usize = VARS.len();
     const END_LINE: usize = VARS.len() + 1;
     match (VARS.get(index), index) {
-        (Some((name, unit)), _) => writeln!(out, "# var {name} {unit}")?,
+        (Some((name, unit, kind)), _) => writeln!(out, "# var {name} {unit} {kind}")?,
         (None, MAX_LINE) => writeln!(out, "# max {WATCH_MAX}")?,
         (None, END_LINE) => writeln!(out, "# end vars")?,
         _ => return Ok(false),
