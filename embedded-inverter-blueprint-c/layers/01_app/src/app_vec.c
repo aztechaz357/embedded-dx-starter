@@ -64,6 +64,7 @@ void vec_app_init(VecAppContext *app, const VecInverterIo *io, const VfConfig *r
     app->state = INV_STATE_STOP;
     app->run_cmd = false;
     app->speed_hz = 0.0f;
+    app->elec_angle_rad = 0.0f;
     app->current_dq.d = 0.0f;
     app->current_dq.q = 0.0f;
     app->ref_dq = app->current_dq;
@@ -108,7 +109,8 @@ void vec_app_tick(VecAppContext *app, float dt_s)
     bool overcurrent;
 
     app->speed_hz = vec_update_speed(&app->vec, in.mech_angle_rad, dt_s);
-    sc = vec_sincos(app->vec.cfg.pole_pairs * in.mech_angle_rad);
+    app->elec_angle_rad = app->vec.cfg.pole_pairs * in.mech_angle_rad;
+    sc = vec_sincos(app->elec_angle_rad);
     i_ab = vec_clarke(&in.current_a);
     app->current_dq = vec_park(&i_ab, &sc);
     app->current_a = vec_magnitude(&app->current_dq);
@@ -190,6 +192,20 @@ VecDq vec_app_get_current_ref_dq(const VecAppContext *app)
 VecDq vec_app_get_voltage_dq(const VecAppContext *app)
 {
     return app->voltage_dq;
+}
+
+float vec_app_get_elec_angle_rad(const VecAppContext *app)
+{
+    float angle = 0.0f;
+
+    /* 範囲外と NaN は 0（lib_wrap_pi の商を int に収めるため） */
+    if (lib_absf(app->elec_angle_rad) <= LIB_ANGLE_LIMIT_RAD) {
+        angle = lib_wrap_pi(app->elec_angle_rad);
+        if (angle < 0.0f) {
+            angle += LIB_TWO_PI;
+        }
+    }
+    return angle;
 }
 
 bool vec_app_get_run_cmd(const VecAppContext *app)

@@ -58,6 +58,7 @@ LABELS = {
     "angle_rad": "モータ: 機械角",
     "motor_speed_rad_s": "モータ: 機械角速度",
     "torque_nm": "モータ: 発生トルク",
+    "elec_angle_rad": "電気角",
     "duty_u": "U 相のデューティ比",
     "duty_v": "V 相のデューティ比",
     "duty_w": "W 相のデューティ比",
