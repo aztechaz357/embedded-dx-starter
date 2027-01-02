@@ -1,4 +1,4 @@
-"""テストシナリオの画面（scenario_view と gui）のコンポーネントテスト（UT-SCV-01〜05）. 画面を出さない Qt（offscreen）で動かす."""
+"""テストシナリオの画面（scenario_view と gui）のコンポーネントテスト（UT-SCV-01〜06）. 画面を出さない Qt（offscreen）で動かす."""
 
 from __future__ import annotations
 
@@ -11,8 +11,9 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pg = pytest.importorskip("pyqtgraph")
 
-from test_scenario import OVERLOAD, FakeBoard, scenario  # noqa: E402
+from test_scenario import OVERLOAD, FakeBoard, FakeSim, scenario  # noqa: E402
 
+from waveform_viewer import templates  # noqa: E402
 from waveform_viewer.acquisition import Acquisition  # noqa: E402
 from waveform_viewer.buffer import SampleBuffer  # noqa: E402
 from waveform_viewer.display import DisplayController, Mode  # noqa: E402
@@ -239,3 +240,59 @@ def test_reloads_changed_file(window, tmp_path, monkeypatch):
     path.unlink()
     refresh_until(win, lambda: panel.scenario is None)
     assert "読み込めません" in panel.message.text()
+
+
+# UT-SCV-06 テンプレートを選んで実行し、複製して直す
+#
+# - **目的**: 図を書かなくても、よくある動かし方を選ぶだけで試せることを確認する。
+# - **技法**: 状態遷移テスト（選ぶ → 複製する → 実行する）、異常系（写せない場所）
+# - **手順**:
+#   1. シミュレータの代わりにつなぎ、設定値の一覧が届くのを待つ
+#   2. 「起動 → 一定の速度 → 停止」を選ぶ。次に、一覧の始めの行を選ぶ
+#   3. ないフォルダに複製する。次に、正しい場所に複製し、始めの目標を 20 Hz に書き直し、表示に目標周波数を足して実行する
+# - **期待値**:
+#   - 手順 1: V/f 制御で使えるテンプレートだけが並ぶ。複製はまだできない
+#   - 手順 2: 題名と説明と図が出て、実行できる。始めの行を選んでも、開いたものは変わらない
+#   - 手順 3: 写せない理由が出る。写した後は、一覧は始めの行に戻り、書き直した 20 Hz で動いて合格になる。信号の一覧で、目標周波数にチェックが付く。テンプレートは変わらない
+# - **Verifies**: SPEC-TOOL-051 SPEC-TOOL-052
+def test_selects_template(app, tmp_path, monkeypatch):
+    monkeypatch.setattr("waveform_viewer.scenario_view.WATCH_PERIOD_S", 0.0)
+    source, buf = FakeSim(), SampleBuffer()
+    acq = Acquisition(source, buf)
+    win = WaveformWindow(DisplayController(buf), acq)
+    panel, box = win.scenario_panel, win.scenario_panel.template_box
+    acq.start()
+    try:
+        refresh_until(win, lambda: box.count() > 1)
+        names = [box.itemData(i).name for i in range(1, box.count())]
+        assert "load_ramp_trip" in names and "step_response" not in names
+        assert not panel.isHidden() and not panel.copy_button.isEnabled()
+
+        index = names.index("start_stop") + 1
+        box.setCurrentIndex(index)
+        box.activated.emit(index)
+        original = panel.path.read_bytes()
+        assert "起動" in panel.title.text() and "30 Hz" in panel.note.text()
+        assert panel.run_button.isEnabled() and panel.diagram.boxes
+        box.setCurrentIndex(0)
+        box.activated.emit(0)
+        assert box.currentIndex() == index and panel.path.stem == "start_stop"
+
+        panel.copy_to(tmp_path / "none" / "x.mmd")
+        assert "複製できません" in panel.message.text() and panel.path.stem == "start_stop"
+        mine = tmp_path / "mine.mmd"
+        panel.copy_to(mine)
+        assert panel.path == mine and box.currentIndex() == 0
+        text = mine.read_text(encoding="utf-8").replace("run 30", "run 20")
+        text = text.replace(">= 30", ">= 20").replace("%% 接続先", "%% 表示: target_hz\n%% 接続先")
+        mine.write_text(text, encoding="utf-8")
+        refresh_until(win, lambda: panel.scenario.start.label == "run 20")
+        panel.run_button.click()
+        assert not box.isEnabled() and not panel.copy_button.isEnabled()
+        refresh_until(win, lambda: not panel.running)
+        assert panel.progress.outcome is Outcome.PASSED, panel.progress.message
+        assert win.variable_panel.checks["target_hz"].isChecked()
+        assert "run 20" in source.sent and win.stage_marks.count == 12
+        assert (templates.folder() / "start_stop.mmd").read_bytes() == original
+    finally:
+        win.close()

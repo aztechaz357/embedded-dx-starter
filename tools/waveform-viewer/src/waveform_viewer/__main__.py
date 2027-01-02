@@ -35,6 +35,7 @@ from waveform_viewer.sources import (
     Source,
     UdpSource,
 )
+from waveform_viewer.templates import find, templates
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -94,7 +95,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--scenario",
         metavar="FILE",
-        help="テストシナリオ（UML の状態遷移図）を実行する（--virtual-board のとき。--headless なら 1 回実行して合否を返す）",
+        help="テストシナリオ（UML の状態遷移図）のファイルか、テンプレートの名前（"
+        + "・".join(t.name for t in templates())
+        + "）を開く（--virtual-board か --sim のとき。シミュレータは --manual で起動する。--headless なら 1 回実行して合否を返す）",
     )
     p.add_argument(
         "--headless", action="store_true", help="画面を開かず、件数を 1 秒ごとに表示する"
@@ -124,7 +127,7 @@ def _speed(text: str) -> float:
     return value
 
 
-# @trace SPEC-TOOL-006 SPEC-TOOL-011 SPEC-TOOL-021
+# @trace SPEC-TOOL-006 SPEC-TOOL-011 SPEC-TOOL-021 SPEC-TOOL-050
 def make_source(args: argparse.Namespace) -> Source:
     """起動オプションから取得元を作る.
 
@@ -139,9 +142,12 @@ def make_source(args: argparse.Namespace) -> Source:
         command = [args.sim, "--realtime", "--duration", str(args.duration)]
         if args.control != "vf":
             command += ["--control", args.control]
-        if args.manual:
+        manual = args.manual or args.scenario is not None
+        if manual:
             command.append("--manual")
-        return ProcessSource(command)
+        source = ProcessSource(command)
+        source.scripted = not manual
+        return source
     if args.serial:
         return SerialSource(args.serial, args.baud)
     if args.virtual_board:
@@ -197,8 +203,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(f"記録のファイルがありません: {args.file}")
     scenario = None
     if args.scenario:
-        if not args.virtual_board:
-            parser.error("--scenario は、--virtual-board と一緒に使います")
+        if not (args.virtual_board or args.sim):
+            parser.error("--scenario は、--virtual-board か --sim と一緒に使います")
+        args.scenario = str(find(args.scenario))
         try:
             scenario = load(args.scenario)
         except ScenarioError as e:
@@ -220,7 +227,7 @@ def run_scenario(acq: Acquisition, scenario: Scenario) -> int:
     """画面を開かずにシナリオを 1 回実行し、段階と結果を表示する.
 
     Args:
-        acq: 仮想評価ボードにつなぐ取得スレッド（まだ始めていないもの）
+        acq: 仮想評価ボードかシミュレータにつなぐ取得スレッド（まだ始めていないもの）
         scenario: 実行するシナリオ
 
     Returns:

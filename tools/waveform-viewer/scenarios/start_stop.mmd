@@ -1,0 +1,14 @@
+stateDiagram-v2
+    %% 題名: 起動 → 一定の速度 → 停止
+    %% 接続先: vf, vector, board
+    %% 30 Hz まで加速し、一定の速度で回した後、減速して止まることを確かめる
+    [*] --> 加速 : run 30
+    加速 --> 一定速度 : when freq_hz >= 30
+    加速 --> 不合格 : when state == FAULT
+    加速 --> 不合格 : after 3 s
+    一定速度 --> 不合格 : when state == FAULT
+    一定速度 --> 減速 : after 1.0 s / stop
+    減速 --> 合格 : when state == STOP
+    減速 --> 不合格 : after 3 s
+    合格 --> [*]
+    不合格 --> [*]

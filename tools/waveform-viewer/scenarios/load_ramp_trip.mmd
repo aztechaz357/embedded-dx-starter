@@ -1,0 +1,22 @@
+stateDiagram-v2
+    %% 題名: 負荷を段階的に上げてトリップ
+    %% 接続先: vf
+    %% 表示: motor_r_ohm, oc_count
+    %% 起動した後、負荷を 1 秒ごとに重くし（抵抗を下げ）、電流が 15 A を超えたところで異常停止することを確かめる
+    [*] --> 加速 : motor_r_ohm = 50, run 50
+    加速 --> 負荷4A : when freq_hz >= 50
+    加速 --> 不合格 : after 3 s
+    負荷4A --> 不合格 : when state == FAULT
+    負荷4A --> 負荷7A : after 1.0 s / motor_r_ohm = 30
+    負荷7A --> 不合格 : when state == FAULT
+    負荷7A --> 負荷10A : after 1.0 s / motor_r_ohm = 20
+    負荷10A --> 不合格 : when state == FAULT
+    負荷10A --> 負荷13A : after 1.0 s / motor_r_ohm = 15
+    負荷13A --> 不合格 : when state == FAULT
+    負荷13A --> 過負荷 : after 1.0 s / motor_r_ohm = 12
+    過負荷 --> 異常停止 : when state == FAULT
+    過負荷 --> 不合格 : after 1.0 s
+    異常停止 --> 不合格 : when state != FAULT
+    異常停止 --> 合格 : after 1.0 s
+    合格 --> [*]
+    不合格 --> [*]

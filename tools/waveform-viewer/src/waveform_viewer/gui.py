@@ -794,6 +794,17 @@ class VariablePanel(QtWidgets.QScrollArea):
         always = {attr for attr, *_ in PLOTS}
         return [n for n, c in self.checks.items() if c.isChecked() and n not in always]
 
+    # @trace SPEC-TOOL-051
+    def show_selected(self) -> None:
+        """接続先が受け付けた選択に、チェックを合わせる（シナリオが変数を選んだときに使う）."""
+        if self.acquisition is None:
+            return
+        always = {attr for attr, *_ in PLOTS}
+        selected = self.acquisition.variables.selected
+        for name, check in self.checks.items():
+            if name not in always:
+                check.setChecked(name in selected)
+
     def _send(self) -> None:
         """今のチェックを接続先に伝える."""
         self._send_line(commands.watch(self._chosen()))
@@ -1177,6 +1188,8 @@ class WaveformWindow(QtWidgets.QMainWindow):
         changes = store.changes if motor is None else (*store.changes, *motor.parameters.changes)
         self.change_marks.show(changes)
         self.scenario_panel.update_state()
+        if self.scenario_panel.running:
+            self.variable_panel.show_selected()
         self.stage_marks.show(self.scenario_panel.steps)
         self.side.setVisible(
             not (self.parameter_panel.isHidden() and self.scenario_panel.isHidden())
@@ -1800,6 +1813,8 @@ class WaveformWindow(QtWidgets.QMainWindow):
         self._apply_mode(frame.mode)
         self._show_status()
         self.control_panel.update_enabled()
+        if self.scenario_panel.running:  # 途中で STOP になる段階でも、制御方式は変えさせない
+            self.control_panel.mode_combo.setEnabled(False)
         self._show_parameters()
         return frame
 

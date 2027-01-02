@@ -1,4 +1,4 @@
-"""テストシナリオの操作と、状態遷移図の表示（SPEC-TOOL-033〜034）.
+"""テストシナリオの操作と、状態遷移図の表示（SPEC-TOOL-033〜034、052）.
 
 図は、シナリオの流れを上から下へ並べて自分で描く。「不合格」へ移る矢印は、多くの段階から出て見にくくなるので、
 段階の右に赤い文字で書く。
@@ -14,7 +14,15 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from waveform_viewer.acquisition import Acquisition
 from waveform_viewer.scenario import FAILED, PASSED, Scenario, ScenarioError, Transition, load
-from waveform_viewer.scenario_run import Outcome, Progress, ScenarioRunner, Step, save_steps
+from waveform_viewer.scenario_run import (
+    Outcome,
+    Progress,
+    ScenarioRunner,
+    Step,
+    save_steps,
+    target_of,
+)
+from waveform_viewer.templates import Template, templates
 
 #: ファイルが変わったかを調べる間隔 [s]
 WATCH_PERIOD_S = 1.0
@@ -206,9 +214,9 @@ class DiagramView(QtWidgets.QWidget):
         p.drawPolygon(QtGui.QPolygon([QtCore.QPoint(*q) for q in head]))
 
 
-# @trace SPEC-TOOL-033 SPEC-TOOL-034
+# @trace SPEC-TOOL-033 SPEC-TOOL-034 SPEC-TOOL-052
 class ScenarioPanel(QtWidgets.QWidget):
-    """シナリオを開き、実行・中止・結果の保存をする. 仮想評価ボードでなければ隠れる."""
+    """シナリオを開き、実行・中止・結果の保存をする. 実行できない接続先では隠れる."""
 
     #: 実行を始めた（波形を流れる表示に戻すために使う）
     started = QtCore.Signal()
@@ -228,9 +236,22 @@ class ScenarioPanel(QtWidgets.QWidget):
         self._stamp: tuple[int, int] | None = None  # 読んだときの、ファイルの時刻と大きさ
         self._checked_at = 0.0
         self._shown_steps: tuple[Step, ...] = ()
+        self._target: str | None = None  # 一覧に出しているテンプレートの、接続先の種類
 
         column = QtWidgets.QVBoxLayout(self)
         column.setContentsMargins(0, 8, 0, 0)
+        row = QtWidgets.QHBoxLayout()
+        column.addLayout(row)
+        self.template_box = QtWidgets.QComboBox()
+        self.template_box.addItem("テンプレートを選ぶ")
+        self.template_box.activated.connect(self._open_template)
+        row.addWidget(self.template_box, stretch=1)
+        self.copy_button = QtWidgets.QPushButton("複製して編集")
+        self.copy_button.setToolTip(
+            "今のシナリオを別のファイルに写して開く（エディタで直すと、自動で読み直す）"
+        )
+        self.copy_button.clicked.connect(self._ask_copy)
+        row.addWidget(self.copy_button)
         row = QtWidgets.QHBoxLayout()
         column.addLayout(row)
         self.open_button = QtWidgets.QPushButton("シナリオを開く")
@@ -247,6 +268,9 @@ class ScenarioPanel(QtWidgets.QWidget):
             row.addWidget(button)
         self.title = QtWidgets.QLabel()  #: ファイル名と結果
         column.addWidget(self.title)
+        self.note = QtWidgets.QLabel()  #: シナリオの説明
+        self.note.setWordWrap(True)
+        column.addWidget(self.note)
         self.message = QtWidgets.QLabel()  #: 書き方の誤りか、実行できなかった理由
         self.message.setWordWrap(True)
         self.message.setStyleSheet("color: #e53935")
@@ -294,7 +318,56 @@ class ScenarioPanel(QtWidgets.QWidget):
         """
         self.path = Path(path)
         self._read()
+        self._select_template()
         self.update_state()
+
+    def copy_to(self, path: str | Path) -> None:
+        """今のシナリオを別のファイルに写して開く. 写せなければ、理由を出す.
+
+        Args:
+            path: 写す先
+
+        """
+        if self.path is None:
+            return
+        try:
+            Path(path).write_bytes(self.path.read_bytes())
+        except OSError as e:
+            self.message.setText(f"複製できません: {e}")
+            self.update_state()
+            return
+        self.open(path)
+
+    def _list_templates(self) -> None:
+        """今の接続先で実行できるテンプレートを、一覧に並べる."""
+        assert self.acquisition is not None
+        target = target_of(self.acquisition)
+        if target == self._target:
+            return
+        self._target = target
+        while self.template_box.count() > 1:
+            self.template_box.removeItem(1)
+        for t in templates():
+            if target in t.targets:
+                self.template_box.addItem(t.title, t)
+                self.template_box.setItemData(
+                    self.template_box.count() - 1, t.note, QtCore.Qt.ItemDataRole.ToolTipRole
+                )
+        self._select_template()
+
+    def _select_template(self) -> None:
+        """開いているファイルに、一覧の表示を合わせる（テンプレートでなければ、始めの行）."""
+        paths = [self.template_box.itemData(i) for i in range(1, self.template_box.count())]
+        found = [i for i, t in enumerate(paths, start=1) if t.path == self.path]
+        self.template_box.setCurrentIndex(found[0] if found else 0)
+
+    def _open_template(self, index: int) -> None:
+        """一覧で選んだテンプレートを開く."""
+        template: Template | None = self.template_box.itemData(index)
+        if template is None:
+            self._select_template()
+        else:
+            self.open(template.path)
 
     def _read(self) -> None:
         """ファイルを読み直す."""
@@ -355,27 +428,36 @@ class ScenarioPanel(QtWidgets.QWidget):
 
     def update_state(self) -> None:
         """操作できるか・今の段階・結果を最新にする（再描画のたびに呼ぶ）."""
-        usable = self.acquisition is not None and self.acquisition.motor is not None
+        usable = self.acquisition is not None and (
+            self.acquisition.motor is not None or self.acquisition.source.simulation
+        )
         self.setVisible(usable)
         if not usable:
             return
+        self._list_templates()
         running = self.running
         now = time.monotonic()
         if self.path is not None and not running and now - self._checked_at >= WATCH_PERIOD_S:
             self._checked_at = now
             if self._file_stamp() != self._stamp:
                 self._read()
+        self.template_box.setEnabled(not running)
+        self.copy_button.setEnabled(self.path is not None and not running)
         self.open_button.setEnabled(not running)
         self.run_button.setEnabled(self.scenario is not None and not running)
         self.abort_button.setEnabled(running)
         self.save_button.setEnabled(self.runner is not None and not running)
         self.scroll.setVisible(self.scenario is not None)
+        self.note.setText("" if self.scenario is None else self.scenario.note)
+        self.note.setVisible(bool(self.note.text()))
         self._show_progress()
         self.message.setVisible(bool(self.message.text()))
 
     def _show_progress(self) -> None:
         """図の色と、結果の文字を合わせる."""
         name = "テストシナリオ" if self.path is None else self.path.name
+        if self.scenario is not None and self.scenario.title:
+            name = self.scenario.title
         progress = self.progress
         if progress is None:
             self.title.setText(f"<b>{name}</b>")
@@ -403,6 +485,15 @@ class ScenarioPanel(QtWidgets.QWidget):
         )
         if path:
             self.open(path)
+
+    def _ask_copy(self) -> None:
+        """写す先を選ばせて、今のシナリオを複製する."""
+        assert self.path is not None
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "シナリオを複製", f"my_{self.path.name}", "Mermaid (*.mmd)"
+        )
+        if path:
+            self.copy_to(path)
 
     def _ask_save(self) -> None:
         """保存先を選ばせて、結果を保存する."""

@@ -14,7 +14,7 @@
 |---|---:|---:|---:|---:|
 | C 言語版 | 110 | 99 / 99 | 110 / 110 | ✅ 0 |
 | Rust 版 | 107 | 96 / 96 | 107 / 107 | ✅ 0 |
-| 波形表示ツール（Python） | 42 | 40 / 40 | 42 / 42 | ✅ 0 |
+| 波形表示ツール（Python） | 45 | 43 / 43 | 45 / 45 | ✅ 0 |
 
 計画中（未実装）の仕様: 0 件。
 
@@ -145,19 +145,22 @@
 | REQ-TOOL-10 | **SPEC-TOOL-027** 仮想モータで、電流センサのノイズ（大きさ 0〜20 A）・U 相の電流センサのずれ（-20〜20 A）・直流電圧（0〜400 V）を変えられる。 ノイズは、実行のたびに同じ並びにする。評価ボードをリセットすると、負荷トルク・外乱・故障は起動したときの値に戻る | 対象外 | 対象外 | 対象外 | 対象外 | [MotorSource](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | [UT-PNL-12](../../tools/waveform-viewer/tests/test_gui.py)<br>[SIT-TOOL-12](../../tools/waveform-viewer/tests/test_system_integration.py) | ✅ |
 | REQ-TOOL-10 | **SPEC-TOOL-028** 負荷トルク・外乱・故障は、決めた時間（0.001〜60 s）だけ変えることもできる。時間は仮想モータの中で数え、過ぎたら変える前の値に戻す。 戻した時刻にも、SPEC-TOOL-016 の縦線を引く | 対象外 | 対象外 | 対象外 | 対象外 | [set_param](../../tools/waveform-viewer/src/waveform_viewer/commands.py) | [UT-PNL-12](../../tools/waveform-viewer/tests/test_gui.py)<br>[SIT-TOOL-12](../../tools/waveform-viewer/tests/test_system_integration.py) | ✅ |
 | REQ-TOOL-10 | **SPEC-TOOL-035** 仮想評価ボードで、軸の固定・モータの端子の短絡・遮断信号の配線の外れ・電流を測れない故障を起こせる。 0 を正常、1 を故障とし、ほかの値は断る | 対象外 | 対象外 | 対象外 | 対象外 | [Parameter.parse](../../tools/waveform-viewer/src/waveform_viewer/parameters.py) | [UT-PRM-06](../../tools/waveform-viewer/tests/test_parameters.py)<br>[SIT-TOOL-12](../../tools/waveform-viewer/tests/test_system_integration.py)<br>[SIT-TOOL-14](../../tools/waveform-viewer/tests/test_system_integration.py) | ✅ |
-| REQ-TOOL-11 | **SPEC-TOOL-029** UML の状態遷移図（Mermaid の文字）を読む。1 つの状態を 1 段階とし、矢印に「きっかけ / すること」を書く。 きっかけは、段階に入ってからの時間（after）と波形の値の条件（when）、することは、運転の指令と仮想モータの条件の変更とする。 書き方の誤り・たどり着けない段階・終わりに進めない段階は、行の番号か段階の名前と理由を、まとめて出して断る | 対象外 | 対象外 | 対象外 | 対象外 | [Scenario](../../tools/waveform-viewer/src/waveform_viewer/scenario.py)<br>[parse](../../tools/waveform-viewer/src/waveform_viewer/scenario.py) | [UT-SCN-01](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-02](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-09](../../tools/waveform-viewer/tests/test_scenario.py) | ✅ |
+| REQ-TOOL-11 | **SPEC-TOOL-029** UML の状態遷移図（Mermaid の文字）を読む。1 つの状態を 1 段階とし、矢印に「きっかけ / すること」を書く。 きっかけは、段階に入ってからの時間（after）と波形の値の条件（when）、することは、運転の指令と、仮想モータの条件かシミュレータの設定値の変更とする。 書き方の誤り・たどり着けない段階・終わりに進めない段階は、行の番号か段階の名前と理由を、まとめて出して断る | 対象外 | 対象外 | 対象外 | 対象外 | [Scenario](../../tools/waveform-viewer/src/waveform_viewer/scenario.py)<br>[parse](../../tools/waveform-viewer/src/waveform_viewer/scenario.py) | [UT-SCN-01](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-02](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-09](../../tools/waveform-viewer/tests/test_scenario.py) | ✅ |
 | REQ-TOOL-11 | **SPEC-TOOL-030** 始める前に、条件の名前・範囲・変数・接続先の状態（STOP）を調べ、問題があれば何も変えずに断る。 実行中は、届いた波形を 1 行も飛ばさずに調べ、先に書いた矢印から順に、きっかけが起きたら次の段階に移る。 「合格」か「不合格」の段階に着いたら終わる。条件の変更が受け付けられなければ、合格にしない | 対象外 | 対象外 | 対象外 | 対象外 | [ScenarioRunner](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py) | [UT-SCN-03](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-04](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-05](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-06](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-07](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-10](../../tools/waveform-viewer/tests/test_scenario.py)<br>[SIT-TOOL-13](../../tools/waveform-viewer/tests/test_system_integration.py)<br>[SIT-TOOL-14](../../tools/waveform-viewer/tests/test_system_integration.py) | ✅ |
-| REQ-TOOL-11 | **SPEC-TOOL-031** シナリオは、仮想評価ボードにつないだときだけ実行できる。終わったとき・中止したとき・異常のときは、 停止指令を送り、変えた条件を始める前の値に戻す。1 つの段階が 600 s で終わらなければ、不合格とする | 対象外 | 対象外 | 対象外 | 対象外 | [ScenarioRunner](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py)<br>[ScenarioRunner._restore](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py) | [UT-SCN-03](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-05](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-07](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-10](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-08](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCV-04](../../tools/waveform-viewer/tests/test_scenario_view.py)<br>[SIT-TOOL-13](../../tools/waveform-viewer/tests/test_system_integration.py) | ✅ |
+| REQ-TOOL-11 | **SPEC-TOOL-031** シナリオは、仮想評価ボードかシミュレータにつないだときだけ実行でき、実機では実行できない。終わったとき・中止したとき・異常のときは、 停止指令を送り、変えた条件を始める前の値に戻す。1 つの段階が 600 s で終わらなければ、不合格とする | 対象外 | 対象外 | 対象外 | 対象外 | [ScenarioRunner](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py)<br>[ScenarioRunner._restore](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py) | [UT-SCN-03](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-05](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-07](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-10](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-08](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCV-04](../../tools/waveform-viewer/tests/test_scenario_view.py)<br>[SIT-TOOL-13](../../tools/waveform-viewer/tests/test_system_integration.py) | ✅ |
 | REQ-TOOL-11 | **SPEC-TOOL-032** 起動オプション --scenario で、画面を開かずに 1 回実行し、段階に入った時刻と結果を表示する。 終了コードは、合格なら 0、不合格・中止・異常なら 1、シナリオの書き方の誤りなら 2 とする | 対象外 | 対象外 | 対象外 | 対象外 | [run_scenario](../../tools/waveform-viewer/src/waveform_viewer/__main__.py)<br>[ScenarioRunner](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py) | [UT-SCN-08](../../tools/waveform-viewer/tests/test_scenario.py) | ✅ |
-| REQ-TOOL-11 | **SPEC-TOOL-033** 仮想評価ボードにつないだときは、画面からシナリオを開き、実行と中止ができる。状態遷移図を描き、今の段階と通った段階を色で示す。 ファイルが変わったら読み直す。書き方の誤りと、実行できない理由は、文字で出す | 対象外 | 対象外 | 対象外 | 対象外 | [DiagramView](../../tools/waveform-viewer/src/waveform_viewer/scenario_view.py)<br>[ScenarioPanel](../../tools/waveform-viewer/src/waveform_viewer/scenario_view.py) | [UT-SCV-01](../../tools/waveform-viewer/tests/test_scenario_view.py)<br>[UT-SCV-02](../../tools/waveform-viewer/tests/test_scenario_view.py)<br>[UT-SCV-03](../../tools/waveform-viewer/tests/test_scenario_view.py)<br>[UT-SCV-04](../../tools/waveform-viewer/tests/test_scenario_view.py)<br>[UT-SCV-05](../../tools/waveform-viewer/tests/test_scenario_view.py) | ✅ |
+| REQ-TOOL-11 | **SPEC-TOOL-033** 仮想評価ボードかシミュレータにつないだときは、画面からシナリオを開き、実行と中止ができる。状態遷移図を描き、今の段階と通った段階を色で示す。 ファイルが変わったら読み直す。書き方の誤りと、実行できない理由は、文字で出す | 対象外 | 対象外 | 対象外 | 対象外 | [DiagramView](../../tools/waveform-viewer/src/waveform_viewer/scenario_view.py)<br>[ScenarioPanel](../../tools/waveform-viewer/src/waveform_viewer/scenario_view.py) | [UT-SCV-01](../../tools/waveform-viewer/tests/test_scenario_view.py)<br>[UT-SCV-02](../../tools/waveform-viewer/tests/test_scenario_view.py)<br>[UT-SCV-03](../../tools/waveform-viewer/tests/test_scenario_view.py)<br>[UT-SCV-04](../../tools/waveform-viewer/tests/test_scenario_view.py)<br>[UT-SCV-05](../../tools/waveform-viewer/tests/test_scenario_view.py) | ✅ |
 | REQ-TOOL-11 | **SPEC-TOOL-034** 段階に入った時刻に、すべてのグラフへ縦線を引き、段階の名前を添える。終わったら結果を出し、 段階の時刻・きっかけ・結果を、波形とは別の CSV ファイルに保存できる | 対象外 | 対象外 | 対象外 | 対象外 | [save_steps](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py)<br>[ScenarioPanel](../../tools/waveform-viewer/src/waveform_viewer/scenario_view.py) | [UT-SCV-03](../../tools/waveform-viewer/tests/test_scenario_view.py)<br>[UT-SCV-04](../../tools/waveform-viewer/tests/test_scenario_view.py) | ✅ |
+| REQ-TOOL-11 | **SPEC-TOOL-050** シミュレータでは、シナリオから、STOP のときだけ変えられる値（保護の値と上限）を除く設定値を変えられる。終わったら、始める前の値に戻ったことを確かめ、 戻らなければ異常とする。時間を決めた変更（for）は断る。標準シナリオと重ならないように、手動で起動したシミュレータ（--manual）だけで実行し、 起動オプション --scenario を付けたときは、手動で起動する | 対象外 | 対象外 | 対象外 | 対象外 | [make_source](../../tools/waveform-viewer/src/waveform_viewer/__main__.py)<br>[target_of](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py)<br>[ScenarioRunner](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py) | [UT-SCN-12](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-13](../../tools/waveform-viewer/tests/test_scenario.py)<br>[SIT-TOOL-17](../../tools/waveform-viewer/tests/test_system_integration.py) | ✅ |
+| REQ-TOOL-20 | **SPEC-TOOL-051** 動かし方のテンプレートを、テストシナリオのファイルとして用意する。ファイルの注釈に、題名・実行できる接続先（V/f 制御・ベクトル制御・仮想評価ボード）・ 実行するときに波形に出す変数を書ける。合わない接続先では、理由を出して断る。起動オプション --scenario では、テンプレートの名前でも選べる | 対象外 | 対象外 | 対象外 | 対象外 | [VariablePanel.show_selected](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[_note](../../tools/waveform-viewer/src/waveform_viewer/scenario.py)<br>[templates](../../tools/waveform-viewer/src/waveform_viewer/templates.py)<br>[find](../../tools/waveform-viewer/src/waveform_viewer/templates.py) | [UT-SCN-11](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCN-13](../../tools/waveform-viewer/tests/test_scenario.py)<br>[UT-SCV-06](../../tools/waveform-viewer/tests/test_scenario_view.py)<br>[SIT-TOOL-17](../../tools/waveform-viewer/tests/test_system_integration.py)<br>[SIT-TOOL-13](../../tools/waveform-viewer/tests/test_system_integration.py) | ✅ |
+| REQ-TOOL-20 | **SPEC-TOOL-052** 画面の一覧に、今の接続先で実行できるテンプレートだけを出し、選ぶと、説明と状態遷移図を出して実行できるようにする。 今のシナリオを別のファイルに複製して、そのまま開ける | 対象外 | 対象外 | 対象外 | 対象外 | [ScenarioPanel](../../tools/waveform-viewer/src/waveform_viewer/scenario_view.py) | [UT-SCV-06](../../tools/waveform-viewer/tests/test_scenario_view.py) | ✅ |
 | REQ-TOOL-12 | **SPEC-TOOL-036** 観測（波形と変数の取り込み）を、運転とは別に止める・始めることができる。止めても接続は保ち、運転・停止の指令は送れる。 止めると、ためてあるデータ全体をさかのぼって見られる。始め直したら、止めていた間は線を結ばず、またいだ変化ではトリガをかけない。 記録の再生中とテストシナリオの実行中は、止められない | 対象外 | 対象外 | 対象外 | 対象外 | [Acquisition.latest](../../tools/waveform-viewer/src/waveform_viewer/acquisition.py)<br>[_drawn](../../tools/waveform-viewer/src/waveform_viewer/display.py)<br>[DisplayController.hold](../../tools/waveform-viewer/src/waveform_viewer/display.py)<br>[WaveformWindow.toggle_observation](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[gap_indexes](../../tools/waveform-viewer/src/waveform_viewer/measure.py)<br>[break_gaps](../../tools/waveform-viewer/src/waveform_viewer/measure.py) | [UT-OSC-01](../../tools/waveform-viewer/tests/test_oscilloscope.py)<br>[UT-TRG-04](../../tools/waveform-viewer/tests/test_trigger.py) | ✅ |
 | REQ-TOOL-12 | **SPEC-TOOL-037** トリガの信号を、FAULT への遷移・出力周波数・出力電圧・出力電流から選べる。信号の値でかけるときは、値と、横切る向きを決められる。 動作は、1 回で止める単発と、トリガのたびに表示を新しくする繰り返しから選べ、前後に表示する時間も変えられる | 対象外 | 対象外 | 対象外 | 対象外 | [DisplayController](../../tools/waveform-viewer/src/waveform_viewer/display.py)<br>[WaveformWindow._build_trigger_bar](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[WaveformWindow._on_trigger_changed](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[TriggerDetector](../../tools/waveform-viewer/src/waveform_viewer/trigger.py) | [UT-OSC-05](../../tools/waveform-viewer/tests/test_oscilloscope.py)<br>[UT-TRG-01](../../tools/waveform-viewer/tests/test_trigger.py)<br>[UT-TRG-02](../../tools/waveform-viewer/tests/test_trigger.py)<br>[UT-TRG-03](../../tools/waveform-viewer/tests/test_trigger.py) | ✅ |
 | REQ-TOOL-12 | **SPEC-TOOL-038** グラフの上を左ドラッグで四角に囲むと、右へ囲んだときはその範囲に拡大し、左へ囲んだときは今の範囲が四角に収まるまで縮小する。 流れる表示で囲み始めたら、表示を止める。拡大・縮小は 1 回ずつ戻せる。左ドラッグを、移動に切り替えることもできる | 対象外 | 対象外 | 対象外 | 対象外 | [DisplayController.hold](../../tools/waveform-viewer/src/waveform_viewer/display.py)<br>[zoomed](../../tools/waveform-viewer/src/waveform_viewer/wave_plots.py)<br>[WaveGraphics](../../tools/waveform-viewer/src/waveform_viewer/wave_plots.py) | [UT-OSC-02](../../tools/waveform-viewer/tests/test_oscilloscope.py)<br>[UT-OSC-03](../../tools/waveform-viewer/tests/test_oscilloscope.py)<br>[UT-OSC-08](../../tools/waveform-viewer/tests/test_oscilloscope.py) | ✅ |
 | REQ-TOOL-12 | **SPEC-TOOL-039** 波形が収まるように表示範囲を合わせる「表示の最適化」を、縦軸と時間軸・縦軸だけ・時間軸だけ（データ全体）・ 縦軸を 0 を中心に上下対称・縦軸に過電流しきい値も入れる、の 5 種類から選べる。縦軸の合わせ方は、流れる表示でも保つ。 流れる表示の時間軸は、tool_display_window_s の上限までとする | 対象外 | 対象外 | 対象外 | 対象外 | [WaveformWindow.optimize](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[fit_range](../../tools/waveform-viewer/src/waveform_viewer/measure.py) | [UT-MSR-01](../../tools/waveform-viewer/tests/test_measure.py)<br>[UT-OSC-04](../../tools/waveform-viewer/tests/test_oscilloscope.py) | ✅ |
 | REQ-TOOL-12 | **SPEC-TOOL-040** 2 本のカーソルをすべてのグラフに出し、時刻の差と、その逆数を示す。信号ごとに、カーソルの位置の値と差、 2 本の間の最小・最大・最大 − 最小・平均・実効値を表に出す | 対象外 | 対象外 | 対象外 | 対象外 | [CursorPanel](../../tools/waveform-viewer/src/waveform_viewer/cursor_view.py)<br>[WaveformWindow._on_cursor_toggled](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[measure](../../tools/waveform-viewer/src/waveform_viewer/measure.py) | [UT-MSR-02](../../tools/waveform-viewer/tests/test_measure.py)<br>[UT-OSC-06](../../tools/waveform-viewer/tests/test_oscilloscope.py) | ✅ |
 | REQ-TOOL-13 | **SPEC-TOOL-041** 接続先の信号の一覧（SPEC-PARAM-006）から制御方式を見分け、V/f 制御かベクトル制御のブロック図を出す。 図の中の信号を押すと、SPEC-TOOL-018 の選択と同じように、波形に出す・外すことができる。波形に出している信号は、線と同じ色と最後の値で示す。 線は制御ブロック線図の決まりに合わせ、分かれる所は引き出し点（●）、つながらない交わりは半円、足し引きは加え合わせ点（○）と符号で示す。 接続先にない信号は、選べないことが分かるようにする。図は隠すことも、別の画面に切り離すこともできる | 対象外 | 対象外 | 対象外 | 対象外 | [BlockView](../../tools/waveform-viewer/src/waveform_viewer/block_view.py)<br>[diagram_for](../../tools/waveform-viewer/src/waveform_viewer/blocks.py)<br>[VariablePanel.toggle](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[WaveformWindow._build_diagram](../../tools/waveform-viewer/src/waveform_viewer/gui.py) | [UT-BLK-01](../../tools/waveform-viewer/tests/test_blocks.py)<br>[UT-BLK-02](../../tools/waveform-viewer/tests/test_blocks.py)<br>[UT-BLK-03](../../tools/waveform-viewer/tests/test_blocks.py)<br>[UT-BLK-04](../../tools/waveform-viewer/tests/test_blocks.py)<br>[UT-OSC-07](../../tools/waveform-viewer/tests/test_oscilloscope.py)<br>[SIT-TOOL-16](../../tools/waveform-viewer/tests/test_system_integration.py) | ✅ |
-| REQ-TOOL-13 | **SPEC-TOOL-042** 接続先の設定値に制御方式（SPEC-PARAM-013）があれば、画面で V/f 制御とベクトル制御を選んで切り替えられる。STOP のときだけ選べる。 切り替わったら、設定値と信号の一覧を取り直し、ブロック図を替え、選んだ信号を外す。接続先に制御方式の設定値がなければ、選択欄を出さない | 対象外 | 対象外 | 対象外 | 対象外 | [Acquisition._reload](../../tools/waveform-viewer/src/waveform_viewer/acquisition.py)<br>[ControlPanel._update_mode](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[ControlPanel._switch_mode](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[ParameterStore.control_mode](../../tools/waveform-viewer/src/waveform_viewer/parameters.py)<br>[VariableStore.reset](../../tools/waveform-viewer/src/waveform_viewer/variables.py) | [UT-ACQ-05](../../tools/waveform-viewer/tests/test_acquisition.py)<br>[UT-PNL-14](../../tools/waveform-viewer/tests/test_gui.py)<br>[UT-PRM-07](../../tools/waveform-viewer/tests/test_parameters.py)<br>[SIT-TOOL-17](../../tools/waveform-viewer/tests/test_system_integration.py) | ✅ |
+| REQ-TOOL-13 | **SPEC-TOOL-042** 接続先の設定値に制御方式（SPEC-PARAM-013）があれば、画面で V/f 制御とベクトル制御を選んで切り替えられる。STOP のときだけ選べ、シナリオの実行中は選べない。 切り替わったら、設定値と信号の一覧を取り直し、ブロック図を替え、選んだ信号を外す。接続先に制御方式の設定値がなければ、選択欄を出さない | 対象外 | 対象外 | 対象外 | 対象外 | [Acquisition._reload](../../tools/waveform-viewer/src/waveform_viewer/acquisition.py)<br>[ControlPanel._update_mode](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[ControlPanel._switch_mode](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[ParameterStore.control_mode](../../tools/waveform-viewer/src/waveform_viewer/parameters.py)<br>[VariableStore.reset](../../tools/waveform-viewer/src/waveform_viewer/variables.py) | [UT-ACQ-05](../../tools/waveform-viewer/tests/test_acquisition.py)<br>[UT-PNL-14](../../tools/waveform-viewer/tests/test_gui.py)<br>[UT-PRM-07](../../tools/waveform-viewer/tests/test_parameters.py)<br>[SIT-TOOL-18](../../tools/waveform-viewer/tests/test_system_integration.py) | ✅ |
 | REQ-TOOL-04 | **SPEC-TOOL-011** 表示中のデータ（拡大しているときは、見えている範囲）を SPEC-SIM-003 と同じ CSV 形式で保存できる。保存した CSV や sim_inv の出力を読み込み、同じ画面で再生できる。再生の速さは実時間の倍率で選べ、0 なら一度に読み込む | 対象外 | 対象外 | 対象外 | 対象外 | [make_source](../../tools/waveform-viewer/src/waveform_viewer/__main__.py)<br>[DisplayController.show_all](../../tools/waveform-viewer/src/waveform_viewer/display.py)<br>[DisplayController.reset](../../tools/waveform-viewer/src/waveform_viewer/display.py)<br>[WaveformWindow](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[WaveformWindow.save_csv](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[WaveformWindow.open_recording](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[save_csv](../../tools/waveform-viewer/src/waveform_viewer/recording.py)<br>[FileSource](../../tools/waveform-viewer/src/waveform_viewer/recording.py) | [AT-TOOL-01](../../tools/waveform-viewer/tests/test_acceptance.py)<br>[UT-DSP-11](../../tools/waveform-viewer/tests/test_display.py)<br>[UT-GUI-07](../../tools/waveform-viewer/tests/test_gui.py)<br>[IT-GUI-02](../../tools/waveform-viewer/tests/test_integration.py)<br>[UT-OSC-03](../../tools/waveform-viewer/tests/test_oscilloscope.py)<br>[UT-REC-01](../../tools/waveform-viewer/tests/test_recording.py)<br>[UT-REC-02](../../tools/waveform-viewer/tests/test_recording.py)<br>[UT-REC-03](../../tools/waveform-viewer/tests/test_recording.py)<br>[UT-REC-04](../../tools/waveform-viewer/tests/test_recording.py)<br>[UT-REC-05](../../tools/waveform-viewer/tests/test_recording.py)<br>[ST-CLI-03](../../tools/waveform-viewer/tests/test_system.py)<br>[SIT-TOOL-03](../../tools/waveform-viewer/tests/test_system_integration.py) | ✅ |
 | REQ-TOOL-04 | **SPEC-TOOL-012** 表示中の画面を PNG で保存できる | 対象外 | 対象外 | 対象外 | 対象外 | [WaveformWindow](../../tools/waveform-viewer/src/waveform_viewer/gui.py)<br>[WaveformWindow.save_png](../../tools/waveform-viewer/src/waveform_viewer/gui.py) | [AT-TOOL-01](../../tools/waveform-viewer/tests/test_acceptance.py)<br>[UT-GUI-08](../../tools/waveform-viewer/tests/test_gui.py) | ✅ |
 | REQ-TOOL-05 | **SPEC-TOOL-013** uv で依存を管理し、uv run の 1 コマンドで起動できる。Windows と Linux（WSL）で動く | 対象外 | 対象外 | 対象外 | 対象外 | [pyproject.toml](../../tools/waveform-viewer/pyproject.toml)<br>[main](../../tools/waveform-viewer/src/waveform_viewer/__main__.py) | [ST-CLI-02](../../tools/waveform-viewer/tests/test_system.py)<br>デモ | ✅ |
@@ -471,50 +474,53 @@
 
 ### 波形表示ツール（Python）
 
-| 仕様 | __main__ | acquisition | block_view | blocks | buffer | build | captures | commands | cursor_view | display | gui | measure | parameters | recording | samples | scenario | scenario_run | scenario_view | sources | tests | trigger | variables | wave_plots |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| SPEC-TOOL-001 |  |  |  |  |  |  |  |  |  | ●2 | ●1 |  |  |  |  |  |  |  |  | ○4 |  |  |  |
-| SPEC-TOOL-002 |  |  |  |  |  |  |  |  |  |  | ●1 |  |  |  |  |  |  |  |  | ○3 |  |  |  |
-| SPEC-TOOL-003 |  |  |  |  |  |  |  |  |  | ●1 | ●2 |  |  |  |  |  |  |  |  | ○4 |  |  |  |
-| SPEC-TOOL-004 |  |  |  |  |  |  |  |  |  | ●1 | ●1 |  |  |  |  |  |  |  |  | ○2 |  |  |  |
-| SPEC-TOOL-005 |  |  |  |  |  |  |  |  |  | ●1 | ●2 |  |  |  |  |  |  |  |  | ○8 | ●1 |  |  |
-| SPEC-TOOL-006 | ●1 |  |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |  |  |  | ●4 | ○15 |  |  |  |
-| SPEC-TOOL-007 |  | ●1 |  |  |  |  |  |  |  |  |  |  |  |  | ●3 |  |  |  |  | ○17 |  |  |  |
-| SPEC-TOOL-008 |  | ●1 |  |  | ●1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ○8 |  |  |  |
-| SPEC-TOOL-009 |  | ●1 |  |  |  |  |  | ●3 |  |  | ●1 |  |  |  |  |  |  |  | ●1 | ○12 |  |  |  |
-| SPEC-TOOL-010 |  |  |  |  |  |  |  | ●1 |  |  | ●1 |  |  |  |  |  |  |  |  | ○8 |  |  |  |
-| SPEC-TOOL-015 |  | ●1 |  |  |  |  |  | ●2 |  |  | ●2 |  | ●2 |  |  |  |  |  |  | ○7 |  |  |  |
-| SPEC-TOOL-016 |  |  |  |  |  |  |  |  |  |  | ●2 |  | ●2 |  |  |  |  |  |  | ○4 |  |  |  |
-| SPEC-TOOL-017 |  |  |  |  |  |  |  |  |  |  | ●1 |  | ●2 |  |  |  |  |  |  | ○5 |  |  |  |
-| SPEC-TOOL-018 |  | ●1 |  |  |  |  |  | ●2 |  |  | ●2 |  |  |  |  |  |  |  |  | ○9 |  | ●2 |  |
-| SPEC-TOOL-019 |  |  |  |  |  |  |  |  |  |  | ●2 |  |  |  |  |  |  |  |  | ○7 |  | ●1 |  |
-| SPEC-TOOL-020 |  |  |  |  |  |  |  |  |  |  | ●1 |  |  |  |  |  |  |  |  | ○4 |  | ●1 |  |
-| SPEC-TOOL-021 | ●1 |  |  |  |  |  |  | ●1 |  |  | ●1 |  |  |  |  |  |  |  |  | ○4 |  | ●1 |  |
-| SPEC-TOOL-022 |  | ●1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ○3 |  | ●1 |  |
-| SPEC-TOOL-023 |  |  |  |  |  |  | ●1 | ●1 |  |  | ●2 |  |  |  |  |  |  |  |  | ○6 |  |  |  |
-| SPEC-TOOL-024 |  |  |  |  |  |  | ●1 |  |  |  | ●2 |  |  |  |  |  |  |  |  | ○1 |  |  |  |
-| SPEC-TOOL-025 | ●1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●1 | ○3 |  |  |  |
-| SPEC-TOOL-026 | ●1 |  |  |  |  |  |  |  |  |  | ●1 |  |  |  |  |  |  |  |  | ○6 |  |  |  |
-| SPEC-TOOL-027 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●1 | ○2 |  |  |  |
-| SPEC-TOOL-028 |  |  |  |  |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |  |  | ○2 |  |  |  |
-| SPEC-TOOL-035 |  |  |  |  |  |  |  |  |  |  |  |  | ●1 |  |  |  |  |  |  | ○3 |  |  |  |
-| SPEC-TOOL-029 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●2 |  |  |  | ○3 |  |  |  |
-| SPEC-TOOL-030 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●1 |  |  | ○8 |  |  |  |
-| SPEC-TOOL-031 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●2 |  |  | ○7 |  |  |  |
-| SPEC-TOOL-032 | ●1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●1 |  |  | ○1 |  |  |  |
-| SPEC-TOOL-033 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●2 |  | ○5 |  |  |  |
-| SPEC-TOOL-034 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●1 | ●1 |  | ○2 |  |  |  |
-| SPEC-TOOL-036 |  | ●1 |  |  |  |  |  |  |  | ●2 | ●1 | ●2 |  |  |  |  |  |  |  | ○2 |  |  |  |
-| SPEC-TOOL-037 |  |  |  |  |  |  |  |  |  | ●1 | ●2 |  |  |  |  |  |  |  |  | ○4 | ●1 |  |  |
-| SPEC-TOOL-038 |  |  |  |  |  |  |  |  |  | ●1 |  |  |  |  |  |  |  |  |  | ○3 |  |  | ●2 |
-| SPEC-TOOL-039 |  |  |  |  |  |  |  |  |  |  | ●1 | ●1 |  |  |  |  |  |  |  | ○2 |  |  |  |
-| SPEC-TOOL-040 |  |  |  |  |  |  |  |  | ●1 |  | ●1 | ●1 |  |  |  |  |  |  |  | ○2 |  |  |  |
-| SPEC-TOOL-041 |  |  | ●1 | ●1 |  |  |  |  |  |  | ●2 |  |  |  |  |  |  |  |  | ○6 |  |  |  |
-| SPEC-TOOL-042 |  | ●1 |  |  |  |  |  |  |  |  | ●2 |  | ●1 |  |  |  |  |  |  | ○4 |  | ●1 |  |
-| SPEC-TOOL-011 | ●1 |  |  |  |  |  |  |  |  | ●2 | ●3 |  |  | ●2 |  |  |  |  |  | ○12 |  |  |  |
-| SPEC-TOOL-012 |  |  |  |  |  |  |  |  |  |  | ●2 |  |  |  |  |  |  |  |  | ○2 |  |  |  |
-| SPEC-TOOL-013 | ●1 |  |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |  |  |  |  | ○1 |  |  |  |
-| SPEC-TOOL-014 |  |  |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 仕様 | __main__ | acquisition | block_view | blocks | buffer | build | captures | commands | cursor_view | display | gui | measure | parameters | recording | samples | scenario | scenario_run | scenario_view | sources | templates | tests | trigger | variables | wave_plots |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| SPEC-TOOL-001 |  |  |  |  |  |  |  |  |  | ●2 | ●1 |  |  |  |  |  |  |  |  |  | ○4 |  |  |  |
+| SPEC-TOOL-002 |  |  |  |  |  |  |  |  |  |  | ●1 |  |  |  |  |  |  |  |  |  | ○3 |  |  |  |
+| SPEC-TOOL-003 |  |  |  |  |  |  |  |  |  | ●1 | ●2 |  |  |  |  |  |  |  |  |  | ○4 |  |  |  |
+| SPEC-TOOL-004 |  |  |  |  |  |  |  |  |  | ●1 | ●1 |  |  |  |  |  |  |  |  |  | ○2 |  |  |  |
+| SPEC-TOOL-005 |  |  |  |  |  |  |  |  |  | ●1 | ●2 |  |  |  |  |  |  |  |  |  | ○8 | ●1 |  |  |
+| SPEC-TOOL-006 | ●1 |  |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |  |  |  | ●4 |  | ○15 |  |  |  |
+| SPEC-TOOL-007 |  | ●1 |  |  |  |  |  |  |  |  |  |  |  |  | ●3 |  |  |  |  |  | ○17 |  |  |  |
+| SPEC-TOOL-008 |  | ●1 |  |  | ●1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ○8 |  |  |  |
+| SPEC-TOOL-009 |  | ●1 |  |  |  |  |  | ●3 |  |  | ●1 |  |  |  |  |  |  |  | ●1 |  | ○12 |  |  |  |
+| SPEC-TOOL-010 |  |  |  |  |  |  |  | ●1 |  |  | ●1 |  |  |  |  |  |  |  |  |  | ○8 |  |  |  |
+| SPEC-TOOL-015 |  | ●1 |  |  |  |  |  | ●2 |  |  | ●2 |  | ●2 |  |  |  |  |  |  |  | ○7 |  |  |  |
+| SPEC-TOOL-016 |  |  |  |  |  |  |  |  |  |  | ●2 |  | ●2 |  |  |  |  |  |  |  | ○4 |  |  |  |
+| SPEC-TOOL-017 |  |  |  |  |  |  |  |  |  |  | ●1 |  | ●2 |  |  |  |  |  |  |  | ○5 |  |  |  |
+| SPEC-TOOL-018 |  | ●1 |  |  |  |  |  | ●2 |  |  | ●2 |  |  |  |  |  |  |  |  |  | ○9 |  | ●2 |  |
+| SPEC-TOOL-019 |  |  |  |  |  |  |  |  |  |  | ●2 |  |  |  |  |  |  |  |  |  | ○7 |  | ●1 |  |
+| SPEC-TOOL-020 |  |  |  |  |  |  |  |  |  |  | ●1 |  |  |  |  |  |  |  |  |  | ○4 |  | ●1 |  |
+| SPEC-TOOL-021 | ●1 |  |  |  |  |  |  | ●1 |  |  | ●1 |  |  |  |  |  |  |  |  |  | ○4 |  | ●1 |  |
+| SPEC-TOOL-022 |  | ●1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ○3 |  | ●1 |  |
+| SPEC-TOOL-023 |  |  |  |  |  |  | ●1 | ●1 |  |  | ●2 |  |  |  |  |  |  |  |  |  | ○6 |  |  |  |
+| SPEC-TOOL-024 |  |  |  |  |  |  | ●1 |  |  |  | ●2 |  |  |  |  |  |  |  |  |  | ○1 |  |  |  |
+| SPEC-TOOL-025 | ●1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●1 |  | ○3 |  |  |  |
+| SPEC-TOOL-026 | ●1 |  |  |  |  |  |  |  |  |  | ●1 |  |  |  |  |  |  |  |  |  | ○6 |  |  |  |
+| SPEC-TOOL-027 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●1 |  | ○2 |  |  |  |
+| SPEC-TOOL-028 |  |  |  |  |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |  |  |  | ○2 |  |  |  |
+| SPEC-TOOL-035 |  |  |  |  |  |  |  |  |  |  |  |  | ●1 |  |  |  |  |  |  |  | ○3 |  |  |  |
+| SPEC-TOOL-029 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●2 |  |  |  |  | ○3 |  |  |  |
+| SPEC-TOOL-030 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●1 |  |  |  | ○8 |  |  |  |
+| SPEC-TOOL-031 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●2 |  |  |  | ○7 |  |  |  |
+| SPEC-TOOL-032 | ●1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●1 |  |  |  | ○1 |  |  |  |
+| SPEC-TOOL-033 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●2 |  |  | ○5 |  |  |  |
+| SPEC-TOOL-034 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●1 | ●1 |  |  | ○2 |  |  |  |
+| SPEC-TOOL-050 | ●1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●2 |  |  |  | ○3 |  |  |  |
+| SPEC-TOOL-051 |  |  |  |  |  |  |  |  |  |  | ●1 |  |  |  |  | ●1 |  |  |  | ●2 | ○5 |  |  |  |
+| SPEC-TOOL-052 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ●1 |  |  | ○1 |  |  |  |
+| SPEC-TOOL-036 |  | ●1 |  |  |  |  |  |  |  | ●2 | ●1 | ●2 |  |  |  |  |  |  |  |  | ○2 |  |  |  |
+| SPEC-TOOL-037 |  |  |  |  |  |  |  |  |  | ●1 | ●2 |  |  |  |  |  |  |  |  |  | ○4 | ●1 |  |  |
+| SPEC-TOOL-038 |  |  |  |  |  |  |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |  | ○3 |  |  | ●2 |
+| SPEC-TOOL-039 |  |  |  |  |  |  |  |  |  |  | ●1 | ●1 |  |  |  |  |  |  |  |  | ○2 |  |  |  |
+| SPEC-TOOL-040 |  |  |  |  |  |  |  |  | ●1 |  | ●1 | ●1 |  |  |  |  |  |  |  |  | ○2 |  |  |  |
+| SPEC-TOOL-041 |  |  | ●1 | ●1 |  |  |  |  |  |  | ●2 |  |  |  |  |  |  |  |  |  | ○6 |  |  |  |
+| SPEC-TOOL-042 |  | ●1 |  |  |  |  |  |  |  |  | ●2 |  | ●1 |  |  |  |  |  |  |  | ○4 |  | ●1 |  |
+| SPEC-TOOL-011 | ●1 |  |  |  |  |  |  |  |  | ●2 | ●3 |  |  | ●2 |  |  |  |  |  |  | ○12 |  |  |  |
+| SPEC-TOOL-012 |  |  |  |  |  |  |  |  |  |  | ●2 |  |  |  |  |  |  |  |  |  | ○2 |  |  |  |
+| SPEC-TOOL-013 | ●1 |  |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ○1 |  |  |  |
+| SPEC-TOOL-014 |  |  |  |  |  | ●1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 
 ## 4. 逆引き（モジュール → 仕様）
 
@@ -1390,7 +1396,7 @@
 
 | モジュール | ファイル | 関数・テスト | 種別 | 仕様 |
 |---|---|---|---|---|
-| __main__ | [src/waveform_viewer/__main__.py](../../tools/waveform-viewer/src/waveform_viewer/__main__.py) | make_source | 実装 | SPEC-TOOL-006, SPEC-TOOL-011, SPEC-TOOL-021 |
+| __main__ | [src/waveform_viewer/__main__.py](../../tools/waveform-viewer/src/waveform_viewer/__main__.py) | make_source | 実装 | SPEC-TOOL-006, SPEC-TOOL-011, SPEC-TOOL-021, SPEC-TOOL-050 |
 | __main__ | [src/waveform_viewer/__main__.py](../../tools/waveform-viewer/src/waveform_viewer/__main__.py) | make_motor | 実装 | SPEC-TOOL-025, SPEC-TOOL-026 |
 | __main__ | [src/waveform_viewer/__main__.py](../../tools/waveform-viewer/src/waveform_viewer/__main__.py) | main | 実装 | SPEC-TOOL-013 |
 | __main__ | [src/waveform_viewer/__main__.py](../../tools/waveform-viewer/src/waveform_viewer/__main__.py) | run_scenario | 実装 | SPEC-TOOL-032 |
@@ -1434,6 +1440,7 @@
 | gui | [src/waveform_viewer/gui.py](../../tools/waveform-viewer/src/waveform_viewer/gui.py) | CaptureCurves | 実装 | SPEC-TOOL-023 |
 | gui | [src/waveform_viewer/gui.py](../../tools/waveform-viewer/src/waveform_viewer/gui.py) | VariablePanel | 実装 | SPEC-TOOL-018, SPEC-TOOL-021 |
 | gui | [src/waveform_viewer/gui.py](../../tools/waveform-viewer/src/waveform_viewer/gui.py) | VariablePanel.toggle | 実装 | SPEC-TOOL-041 |
+| gui | [src/waveform_viewer/gui.py](../../tools/waveform-viewer/src/waveform_viewer/gui.py) | VariablePanel.show_selected | 実装 | SPEC-TOOL-051 |
 | gui | [src/waveform_viewer/gui.py](../../tools/waveform-viewer/src/waveform_viewer/gui.py) | TraceCurves | 実装 | SPEC-TOOL-019 |
 | gui | [src/waveform_viewer/gui.py](../../tools/waveform-viewer/src/waveform_viewer/gui.py) | ChangeMarks | 実装 | SPEC-TOOL-016 |
 | gui | [src/waveform_viewer/gui.py](../../tools/waveform-viewer/src/waveform_viewer/gui.py) | WaveformWindow | 実装 | SPEC-TOOL-001, SPEC-TOOL-002, SPEC-TOOL-003, SPEC-TOOL-004, SPEC-TOOL-005, SPEC-TOOL-011, SPEC-TOOL-012 |
@@ -1467,17 +1474,21 @@
 | samples | [src/waveform_viewer/samples.py](../../tools/waveform-viewer/src/waveform_viewer/samples.py) | LineSplitter | 実装 | SPEC-TOOL-007 |
 | scenario | [src/waveform_viewer/scenario.py](../../tools/waveform-viewer/src/waveform_viewer/scenario.py) | Scenario | 実装 | SPEC-TOOL-029 |
 | scenario | [src/waveform_viewer/scenario.py](../../tools/waveform-viewer/src/waveform_viewer/scenario.py) | parse | 実装 | SPEC-TOOL-029 |
+| scenario | [src/waveform_viewer/scenario.py](../../tools/waveform-viewer/src/waveform_viewer/scenario.py) | _note | 実装 | SPEC-TOOL-051 |
 | scenario_run | [src/waveform_viewer/scenario_run.py](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py) | save_steps | 実装 | SPEC-TOOL-034 |
-| scenario_run | [src/waveform_viewer/scenario_run.py](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py) | ScenarioRunner | 実装 | SPEC-TOOL-030, SPEC-TOOL-031, SPEC-TOOL-032 |
+| scenario_run | [src/waveform_viewer/scenario_run.py](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py) | target_of | 実装 | SPEC-TOOL-050 |
+| scenario_run | [src/waveform_viewer/scenario_run.py](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py) | ScenarioRunner | 実装 | SPEC-TOOL-030, SPEC-TOOL-031, SPEC-TOOL-032, SPEC-TOOL-050 |
 | scenario_run | [src/waveform_viewer/scenario_run.py](../../tools/waveform-viewer/src/waveform_viewer/scenario_run.py) | ScenarioRunner._restore | 実装 | SPEC-TOOL-031 |
 | scenario_view | [src/waveform_viewer/scenario_view.py](../../tools/waveform-viewer/src/waveform_viewer/scenario_view.py) | DiagramView | 実装 | SPEC-TOOL-033 |
-| scenario_view | [src/waveform_viewer/scenario_view.py](../../tools/waveform-viewer/src/waveform_viewer/scenario_view.py) | ScenarioPanel | 実装 | SPEC-TOOL-033, SPEC-TOOL-034 |
+| scenario_view | [src/waveform_viewer/scenario_view.py](../../tools/waveform-viewer/src/waveform_viewer/scenario_view.py) | ScenarioPanel | 実装 | SPEC-TOOL-033, SPEC-TOOL-034, SPEC-TOOL-052 |
 | sources | [src/waveform_viewer/sources.py](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | Source | 実装 | SPEC-TOOL-006 |
 | sources | [src/waveform_viewer/sources.py](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | Source.send | 実装 | SPEC-TOOL-009 |
 | sources | [src/waveform_viewer/sources.py](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | ProcessSource | 実装 | SPEC-TOOL-006 |
 | sources | [src/waveform_viewer/sources.py](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | SerialSource | 実装 | SPEC-TOOL-006 |
 | sources | [src/waveform_viewer/sources.py](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | MotorSource | 実装 | SPEC-TOOL-025, SPEC-TOOL-027 |
 | sources | [src/waveform_viewer/sources.py](../../tools/waveform-viewer/src/waveform_viewer/sources.py) | UdpSource | 実装 | SPEC-TOOL-006 |
+| templates | [src/waveform_viewer/templates.py](../../tools/waveform-viewer/src/waveform_viewer/templates.py) | templates | 実装 | SPEC-TOOL-051 |
+| templates | [src/waveform_viewer/templates.py](../../tools/waveform-viewer/src/waveform_viewer/templates.py) | find | 実装 | SPEC-TOOL-051 |
 | tests | [tests/test_acceptance.py](../../tools/waveform-viewer/tests/test_acceptance.py) | AT-TOOL-01 | 検証 | SPEC-TOOL-001, SPEC-TOOL-005, SPEC-TOOL-009, SPEC-TOOL-010, SPEC-TOOL-011, SPEC-TOOL-012 |
 | tests | [tests/test_acquisition.py](../../tools/waveform-viewer/tests/test_acquisition.py) | UT-ACQ-01 | 検証 | SPEC-TOOL-007, SPEC-TOOL-008 |
 | tests | [tests/test_acquisition.py](../../tools/waveform-viewer/tests/test_acquisition.py) | UT-ACQ-02 | 検証 | SPEC-TOOL-008 |
@@ -1584,11 +1595,15 @@
 | tests | [tests/test_scenario.py](../../tools/waveform-viewer/tests/test_scenario.py) | UT-SCN-07 | 検証 | SPEC-TOOL-030, SPEC-TOOL-031 |
 | tests | [tests/test_scenario.py](../../tools/waveform-viewer/tests/test_scenario.py) | UT-SCN-10 | 検証 | SPEC-TOOL-030, SPEC-TOOL-031 |
 | tests | [tests/test_scenario.py](../../tools/waveform-viewer/tests/test_scenario.py) | UT-SCN-08 | 検証 | SPEC-TOOL-031, SPEC-TOOL-032 |
+| tests | [tests/test_scenario.py](../../tools/waveform-viewer/tests/test_scenario.py) | UT-SCN-11 | 検証 | SPEC-TOOL-051 |
+| tests | [tests/test_scenario.py](../../tools/waveform-viewer/tests/test_scenario.py) | UT-SCN-12 | 検証 | SPEC-TOOL-050 |
+| tests | [tests/test_scenario.py](../../tools/waveform-viewer/tests/test_scenario.py) | UT-SCN-13 | 検証 | SPEC-TOOL-050, SPEC-TOOL-051 |
 | tests | [tests/test_scenario_view.py](../../tools/waveform-viewer/tests/test_scenario_view.py) | UT-SCV-01 | 検証 | SPEC-TOOL-033 |
 | tests | [tests/test_scenario_view.py](../../tools/waveform-viewer/tests/test_scenario_view.py) | UT-SCV-02 | 検証 | SPEC-TOOL-033 |
 | tests | [tests/test_scenario_view.py](../../tools/waveform-viewer/tests/test_scenario_view.py) | UT-SCV-03 | 検証 | SPEC-TOOL-033, SPEC-TOOL-034 |
 | tests | [tests/test_scenario_view.py](../../tools/waveform-viewer/tests/test_scenario_view.py) | UT-SCV-04 | 検証 | SPEC-TOOL-031, SPEC-TOOL-033, SPEC-TOOL-034 |
 | tests | [tests/test_scenario_view.py](../../tools/waveform-viewer/tests/test_scenario_view.py) | UT-SCV-05 | 検証 | SPEC-TOOL-033 |
+| tests | [tests/test_scenario_view.py](../../tools/waveform-viewer/tests/test_scenario_view.py) | UT-SCV-06 | 検証 | SPEC-TOOL-051, SPEC-TOOL-052 |
 | tests | [tests/test_sources.py](../../tools/waveform-viewer/tests/test_sources.py) | UT-SRC-01 | 検証 | SPEC-TOOL-006 |
 | tests | [tests/test_sources.py](../../tools/waveform-viewer/tests/test_sources.py) | UT-SRC-02 | 検証 | SPEC-TOOL-006 |
 | tests | [tests/test_sources.py](../../tools/waveform-viewer/tests/test_sources.py) | UT-SRC-03 | 検証 | SPEC-TOOL-006 |
@@ -1602,12 +1617,13 @@
 | tests | [tests/test_system.py](../../tools/waveform-viewer/tests/test_system.py) | ST-CLI-03 | 検証 | SPEC-TOOL-011, SPEC-TOOL-006 |
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-01 | 検証 | SPEC-TOOL-006 |
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-02 | 検証 | SPEC-TOOL-009, SPEC-TOOL-010 |
+| tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-17 | 検証 | SPEC-TOOL-050, SPEC-TOOL-051 |
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-06 | 検証 | SPEC-TOOL-015, SPEC-TOOL-016, SPEC-TOOL-017 |
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-07 | 検証 | SPEC-TOOL-018, SPEC-TOOL-019 |
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-08 | 検証 | SPEC-TOOL-018, SPEC-TOOL-021 |
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-15 | 検証 | SPEC-TOOL-018, SPEC-TOOL-019 |
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-16 | 検証 | SPEC-TOOL-041 |
-| tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-17 | 検証 | SPEC-TOOL-042 |
+| tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-18 | 検証 | SPEC-TOOL-042 |
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-03 | 検証 | SPEC-TOOL-011 |
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-04 | 検証 | SPEC-TOOL-006, SPEC-TOOL-009 |
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-05 | 検証 | SPEC-TOOL-006, SPEC-TOOL-007 |
@@ -1615,7 +1631,7 @@
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-10 | 検証 | SPEC-TOOL-023 |
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-11 | 検証 | SPEC-TOOL-025, SPEC-TOOL-026 |
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-12 | 検証 | SPEC-TOOL-026, SPEC-TOOL-027, SPEC-TOOL-028, SPEC-TOOL-035 |
-| tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-13 | 検証 | SPEC-TOOL-030, SPEC-TOOL-031 |
+| tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-13 | 検証 | SPEC-TOOL-030, SPEC-TOOL-031, SPEC-TOOL-051 |
 | tests | [tests/test_system_integration.py](../../tools/waveform-viewer/tests/test_system_integration.py) | SIT-TOOL-14 | 検証 | SPEC-TOOL-030, SPEC-TOOL-035 |
 | tests | [tests/test_trigger.py](../../tools/waveform-viewer/tests/test_trigger.py) | UT-TRG-01 | 検証 | SPEC-TOOL-037 |
 | tests | [tests/test_trigger.py](../../tools/waveform-viewer/tests/test_trigger.py) | UT-TRG-02 | 検証 | SPEC-TOOL-037 |

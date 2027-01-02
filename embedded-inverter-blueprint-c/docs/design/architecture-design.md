@@ -69,7 +69,8 @@
 | REQ-TOOL-08 | 評価ボードにつないだときも、シミュレータと同じ操作で変数を選び、設定値を変えられること | SPEC-TOOL-022 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-09 | 過電流で止まる直前の様子を、1 ms の細かさで見られること | SPEC-TOOL-023, SPEC-TOOL-024 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-10 | 仮想評価ボードにつないだまま、モータの負荷と外乱を画面から変えられること | SPEC-TOOL-025, SPEC-TOOL-026, SPEC-TOOL-027, SPEC-TOOL-028, SPEC-TOOL-035 | ✅ 実装済 0.9.0 |
-| REQ-TOOL-11 | UML の図で設計したテストシナリオを、仮想評価ボードで実行できること | SPEC-TOOL-029, SPEC-TOOL-030, SPEC-TOOL-031, SPEC-TOOL-032, SPEC-TOOL-033, SPEC-TOOL-034 | ✅ 実装済 0.9.0 |
+| REQ-TOOL-11 | UML の図で設計したテストシナリオを、仮想評価ボードとシミュレータで実行できること | SPEC-TOOL-029, SPEC-TOOL-030, SPEC-TOOL-031, SPEC-TOOL-032, SPEC-TOOL-033, SPEC-TOOL-034, SPEC-TOOL-050 | ✅ 実装済 0.9.0 |
+| REQ-TOOL-20 | よくある動かし方を、図を書かずに選ぶだけで試せること | SPEC-TOOL-051, SPEC-TOOL-052 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-12 | オシロスコープやメモリハイコーダと同じ使い方で、波形を観測できること | SPEC-TOOL-036, SPEC-TOOL-037, SPEC-TOOL-038, SPEC-TOOL-039, SPEC-TOOL-040 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-13 | 制御の流れの図を見ながら、途中の信号の波形を観測できること | SPEC-TOOL-041, SPEC-TOOL-042 | ✅ 実装済 0.9.0 |
 | REQ-TOOL-04 | 観測した波形を残し、後から見直せること | SPEC-TOOL-011, SPEC-TOOL-012 | ✅ 実装済 0.5.0 |

@@ -1,4 +1,4 @@
-"""システム統合テスト（SIT-TOOL-01〜17）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
+"""システム統合テスト（SIT-TOOL-01〜18）: 波形表示ツールと、別のシステム（シミュレータ・評価ボード）をつなぐ.
 
 テスト対象はツールと相手の間のインタフェース（標準入出力・CSV ファイル・UART）で、相手は本物を動かす。
 
@@ -17,6 +17,7 @@ import socket
 import subprocess
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,7 @@ from waveform_viewer.samples import Sample
 from waveform_viewer.scenario import load, parse
 from waveform_viewer.scenario_run import Outcome, ScenarioRunner
 from waveform_viewer.sources import MotorSource, ProcessSource, SerialSource
+from waveform_viewer.templates import templates
 from waveform_viewer.variables import Kind
 
 #: 制御方式と、ブロック図の題名
@@ -115,6 +117,49 @@ def test_controls_built_sim_inv(sim_inv):
         assert acq.error is None
     finally:
         acq.stop()
+
+
+# SIT-TOOL-17 シミュレータ用のテンプレートを、すべて実行する
+#
+# - **目的**: 置いてあるテンプレートが、C 版と Rust 版のどちらの sim_inv でも、描いたとおりに動くことを確認する。
+# - **技法**: システム統合テスト（実物の sim_inv の標準入出力、標準シナリオなし）、状態遷移テスト
+# - **手順**:
+#   1. V/f 制御用とベクトル制御用のテンプレートを、それぞれ別の sim_inv で、同時に実行する
+# - **期待値**:
+#   - すべて合格。設定値は、始める前の値に戻る
+#   - 負荷を段階的に上げるテンプレートは、最後の負荷で FAULT になる
+#   - 揺れながら収まるステップ応答は、回転速度の最大が 1.5 Hz を超え、最後の 0.5 s は 1 Hz から 0.1 Hz 以内
+# - **Verifies**: SPEC-TOOL-050 SPEC-TOOL-051
+def test_runs_templates_with_sim_inv(sim_inv):
+    jobs = [(t, c) for t in templates() for c in ("vf", "vector") if c in t.targets]
+
+    def execute(job) -> tuple[scenario_run.Progress, Acquisition]:
+        """テンプレート 1 つを、初めから終わりまで実行する."""
+        template, control = job
+        command = [str(sim_inv), "--realtime", "--manual", "--duration", "0", "--control", control]
+        acq = Acquisition(ProcessSource(command), SampleBuffer())
+        acq.start()
+        try:
+            return ScenarioRunner(load(template.path), acq).run(), acq
+        finally:
+            acq.stop()
+
+    with ThreadPoolExecutor(len(jobs)) as pool:
+        results = dict(zip(((t.name, c) for t, c in jobs), pool.map(execute, jobs), strict=True))
+    assert len(results) >= 7
+    for key, (progress, acq) in results.items():
+        assert progress.outcome is Outcome.PASSED, (key, progress)
+        params = acq.parameters
+        assert all(p.value == params.default(p.name) for p in params.parameters), key
+
+    progress, _ = results["load_ramp_trip", "vf"]
+    assert [s.stage for s in progress.steps][-3:] == ["過負荷", "異常停止", "合格"]
+    progress, acq = results["step_response_oscillating", "vector"]
+    times = {s.stage: s.time_s for s in progress.steps}
+    traces = acq.variables.traces(times["ステップ"], times["合格"])
+    speed = traces.column("speed_hz")
+    assert speed.max() > 1.5
+    assert abs(speed[traces.time_s > times["合格"] - 0.5] - 1.0).max() < 0.1
 
 
 # SIT-TOOL-06 ビルド済みの sim_inv の設定値を、運転中に変える
@@ -309,7 +354,7 @@ def test_diagram_signals_exist_in_built_sim_inv(sim_inv, control, title):
     assert {c.name for c in diagram.chips} <= names
 
 
-# SIT-TOOL-17 ビルド済みの sim_inv の制御方式を、起動したまま切り替える
+# SIT-TOOL-18 ビルド済みの sim_inv の制御方式を、起動したまま切り替える
 #
 # - **目的**: 実物のシミュレータで、同じ接続のまま V/f 制御とベクトル制御を行き来できることを確認する。
 # - **技法**: システム統合テスト（実物の sim_inv の標準入出力）、状態遷移（V/f 制御 → ベクトル制御 → V/f 制御）
@@ -318,7 +363,7 @@ def test_diagram_signals_exist_in_built_sim_inv(sim_inv, control, title):
 #   2. q 軸電流の目標を選んで 10 Hz で運転し、値が届いたら、運転中に V/f 制御に切り替える
 #   3. 止めてから V/f 制御に切り替え、V/f 制御の図に変わるまで待つ
 # - **期待値**:
-#   - 手順 1・3: 切り替わる。手順 2: 切り替えは断られる
+#   - 手順 1・3: 切り替わる（テンプレートを選ぶための、接続先の種類も変わる）。手順 2: 切り替えは断られる
 #   - 波形の時刻は戻らず、捨てた行は、止めた瞬間に切れた 1 行まで
 # - **Verifies**: SPEC-TOOL-042
 def test_switches_control_of_built_sim_inv(sim_inv):
@@ -336,6 +381,7 @@ def test_switches_control_of_built_sim_inv(sim_inv):
         wait_until(acq, "V/f 制御の図", lambda _: title() == "V/f 制御")
         acq.send(commands.set_param("control_mode", 1.0))
         wait_until(acq, "ベクトル制御の図", lambda _: title() == "ベクトル制御")
+        wait_until(acq, "ベクトル制御の接続先", lambda _: scenario_run.target_of(acq) == "vector")
         acq.send(commands.watch(["iq_ref_a"]))
         acq.send(commands.run(10))
         wait_state(acq, "RUN")
@@ -801,12 +847,14 @@ def test_disturbs_motor_with_firmware_on_board(board):
 #   1. 外乱の例（disturbance.mmd）を実行する
 #   2. 過負荷の例（overload.mmd）の、負荷 20 N·m を 6 N·m に書き換えて実行する
 #   3. 停止したら、過負荷の例をそのまま実行する
+#   4. 異常リセットし、起動して止めるテンプレート（start_stop.mmd）と、負荷トルクを段階的に上げるテンプレート（board_load_ramp_trip.mmd）を実行する
 # - **期待値**:
 #   - 手順 1: 合格。ノイズ・センサのずれ・電圧の低下が 1 回ずつ起き、元に戻る
 #   - 手順 2: 止まらないので不合格
 #   - 手順 3: 合格。負荷を変えた時刻と段階に入った時刻の差は 0.1 s 以内
+#   - 手順 4: 合格
 #   - どれも、終わった後の条件は起動したときの値に戻る
-# - **Verifies**: SPEC-TOOL-030 SPEC-TOOL-031
+# - **Verifies**: SPEC-TOOL-030 SPEC-TOOL-031 SPEC-TOOL-051
 def test_runs_scenarios_with_firmware_on_board(board):
     folder = Path(__file__).resolve().parents[1] / "scenarios"
     acq = board.connect()
@@ -841,6 +889,12 @@ def test_runs_scenarios_with_firmware_on_board(board):
         changed = next(c.time_s for c in params.changes if c.after == 20.0)
         entered = next(s.time_s for s in progress.steps if s.stage == "過負荷")
         assert abs(changed - entered) < 0.1
+
+        time.sleep(1.0)  # モータが止まってから始める
+        acq.send(commands.reset())
+        for name in ("start_stop", "board_load_ramp_trip"):
+            progress = execute(load(folder / f"{name}.mmd"))
+            assert progress.outcome is Outcome.PASSED, (name, progress)
     finally:
         acq.stop()
 

@@ -1,4 +1,4 @@
-"""テストシナリオを、仮想評価ボードで実行する（SPEC-TOOL-030〜032）.
+"""テストシナリオを、仮想評価ボードかシミュレータで実行する（SPEC-TOOL-030〜032、050）.
 
 届いた波形を 1 行ずつ見て段階を進める。画面の描き直しと関係なく進むように、専用のスレッドで動かす。
 時間は、波形の時刻で数える。指令は波形を見てから送るので、起こる時刻は少し遅れる。
@@ -27,6 +27,7 @@ from waveform_viewer.samples import Sample
 from waveform_viewer.scenario import (
     FAILED,
     PASSED,
+    TARGETS,
     Action,
     Scenario,
     ScenarioError,
@@ -39,6 +40,8 @@ STEP_S = 0.005
 REPLY_TIMEOUT_S = 5.0
 #: 1 つの段階にいられる時間の上限 [s]（条件に合わないまま、終わらなくなるのを防ぐ）
 STAGE_TIMEOUT_S = 600.0
+#: シミュレータの設定値が戻ったかを調べる間隔 [s]（制御周期 10 ms より十分長くする）
+RESTORE_CHECK_S = 0.2
 #: 変数の値を、まだ新しいとみなす時間 [s]
 FRESH_S = 0.1
 
@@ -102,6 +105,24 @@ def save_steps(progress: Progress, path: str | Path) -> int:
     return len(progress.steps)
 
 
+# @trace SPEC-TOOL-050
+def target_of(acquisition: Acquisition) -> str | None:
+    """接続先の種類（:data:`~waveform_viewer.scenario.TARGETS` のどれか）を返す.
+
+    Args:
+        acquisition: 取得スレッド
+
+    Returns:
+        種類。シナリオを実行できない接続先か、シミュレータの設定値の一覧が届く前なら None
+
+    """
+    if acquisition.motor is not None:
+        return "board"
+    if not acquisition.source.simulation or not acquisition.parameters.parameters:
+        return None
+    return "vf" if acquisition.parameters.get("speed_kp") is None else "vector"
+
+
 class _Stop(Exception):
     """実行を終える合図."""
 
@@ -111,7 +132,7 @@ class _Stop(Exception):
         self.outcome = outcome
 
 
-# @trace SPEC-TOOL-030 SPEC-TOOL-031 SPEC-TOOL-032
+# @trace SPEC-TOOL-030 SPEC-TOOL-031 SPEC-TOOL-032 SPEC-TOOL-050
 class ScenarioRunner:
     """シナリオ 1 つを、初めから終わりまで 1 回実行する."""
 
@@ -120,17 +141,24 @@ class ScenarioRunner:
 
         Args:
             scenario: 検査を通ったシナリオ
-            acquisition: 仮想評価ボードにつないだ取得スレッド
+            acquisition: 仮想評価ボードかシミュレータにつないだ取得スレッド
 
         Raises:
-            ScenarioError: 仮想評価ボードにつないでいない
+            ScenarioError: 実機など、シナリオを実行できない接続先
 
         """
-        if acquisition.motor is None:
-            raise ScenarioError(["シナリオは、仮想評価ボード（--virtual-board）だけで実行できます"])
+        if acquisition.motor is None and not acquisition.source.simulation:
+            raise ScenarioError(
+                [
+                    "シナリオは、仮想評価ボード（--virtual-board）か"
+                    "シミュレータ（--sim）だけで実行できます"
+                ]
+            )
         self.scenario = scenario
         self._acq = acquisition
-        self._motor = acquisition.motor
+        # 条件を変える相手. シミュレータでは、波形と同じ接続の設定値を変える
+        self._motor = acquisition.motor or acquisition
+        self._simulator = acquisition.motor is None
         self._lock = threading.Lock()
         self._progress = Progress(Outcome.RUNNING)
         self._abort = threading.Event()
@@ -191,7 +219,7 @@ class ScenarioRunner:
             outcome, message = Outcome.ERROR, str(e)
         if started and not self._restore():
             outcome = Outcome.ERROR
-            message = f"{message}\n接続が切れたので、条件を元に戻せませんでした".strip()
+            message = f"{message}\n条件を元に戻せませんでした".strip()
         with self._lock:
             self._progress = Progress(outcome, self._progress.steps, message)
             return self._progress
@@ -200,21 +228,36 @@ class ScenarioRunner:
 
     def _prepare(self) -> None:
         """一覧を受け取り、名前・範囲・今の状態を調べる. 何も変えずに断る."""
+        if self._acq.source.scripted:
+            raise _Stop(
+                Outcome.ERROR,
+                "標準シナリオと重ならないように、--manual を付けて起動し直してください",
+            )
         self._motor.request_parameters()
-        self._wait(lambda: self._motor.parameters.parameters, "仮想モータの条件の一覧が届きません")
-        self._wait(lambda: self._acq.can_query, "波形が届きません")
+        self._wait(lambda: self._motor.parameters.parameters, "変えられる条件の一覧が届きません")
+        self._wait(lambda: self._acq.can_query and self._acq.buffer.total, "波形が届きません")
+        targets = self.scenario.targets
+        if targets and target_of(self._acq) not in targets:
+            names = "か、".join(TARGETS[t] for t in targets)
+            raise _Stop(Outcome.ERROR, f"このシナリオは、{names}で実行してください")
         problems = []
         for action in self.scenario.actions:
             if not action.name:
                 continue
             param = self._motor.parameters.get(action.name)
             if param is None:
-                problems.append(f"{action.line} 行目: 仮想モータにない条件です: {action.name}")
+                problems.append(f"{action.line} 行目: 接続先にない条件です: {action.name}")
                 continue
             try:
                 param.parse(f"{action.value!r}")
             except commands.CommandError as e:
                 problems.append(f"{action.line} 行目: {action.name}: {e}")
+            if param.stop_only:  # 保護の値と上限. 終わった後に、FAULT のままでは戻せない
+                problems.append(f"{action.line} 行目: シナリオからは変えられません: {action.name}")
+            if self._simulator and action.duration_s > 0:
+                problems.append(
+                    f"{action.line} 行目: for は、仮想評価ボードだけで使えます: {action.name}"
+                )
             self._before[action.name] = param.value
         problems += self._select_variables()
         state = self._latest().state
@@ -267,7 +310,8 @@ class ScenarioRunner:
         if self._abort.is_set():
             raise _Stop(Outcome.ABORTED)
         if not self._acq.running:
-            raise _Stop(Outcome.ERROR, "評価ボードとの接続が切れました")
+            peer = "シミュレータ" if self._simulator else "評価ボード"
+            raise _Stop(Outcome.ERROR, f"{peer}との接続が切れました")
         if not self._motor.running:
             raise _Stop(Outcome.ERROR, "仮想モータとの接続が切れました")
 
@@ -291,7 +335,7 @@ class ScenarioRunner:
     def _look(self, sample: Sample) -> None:
         """1 行を見て、合う矢印があれば進む."""
         if sample.time_s <= self._last_s:
-            raise _Stop(Outcome.ERROR, "評価ボードがリセットされました")
+            raise _Stop(Outcome.ERROR, "接続先がリセットされました")
         self._last_s = sample.time_s
         for transition in self.scenario.exits(self.progress.stage):
             if self._fires(transition, sample):
@@ -376,4 +420,29 @@ class ScenarioRunner:
                 self._motor.send(commands.set_param(name, value))
             except ConnectionError:
                 ok = False
+        if ok and self._simulator and self._before:
+            ok = self._confirm_restored()
         return ok and self._acq.running and self._motor.running
+
+    def _confirm_restored(self) -> bool:
+        """シミュレータの設定値が戻るまで送り直す. 戻ったかを返す.
+
+        抵抗とインダクタンスは、片方の範囲がもう片方の値で決まるので、戻す順によっては 1 回目が断られる。
+        """
+        limit = time.monotonic() + REPLY_TIMEOUT_S
+        while self._acq.running and time.monotonic() < limit:
+            time.sleep(RESTORE_CHECK_S)
+            left = {
+                name: value
+                for name, value in self._before.items()
+                if (p := self._acq.parameters.get(name)) is None
+                or not math.isclose(p.value, value, rel_tol=1e-5, abs_tol=1e-9)
+            }
+            if not left:
+                return True
+            try:
+                for name, value in left.items():
+                    self._acq.send(commands.set_param(name, value))
+            except ConnectionError:
+                return False
+        return False

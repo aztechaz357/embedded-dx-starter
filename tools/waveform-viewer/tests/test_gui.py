@@ -954,11 +954,11 @@ def test_motor_condition_is_changed_for_a_while(app):
 # - **期待値**:
 #   - 手順 1: 選択欄は隠れている
 #   - 手順 2: 選択欄が出て "set control_mode 1.0" を送り、返事が来るまで表示は V/f 制御。設定値の表には、制御方式の行がない
-#   - 手順 3: 表示がベクトル制御になり、図もベクトル制御になる。変数は選ばれていない
+#   - 手順 3: STOP でも、シナリオの実行中は選べない。表示がベクトル制御になり、図もベクトル制御になる。変数は選ばれていない
 #   - 手順 4: 選べなくなる
 #   - 手順 5: 理由が出る
 # - **Verifies**: SPEC-TOOL-042
-def test_control_mode_is_switched_from_panel(app):
+def test_control_mode_is_switched_from_panel(app, monkeypatch):
     win, src = window_with_parameters()
     acq, combo = win.acquisition, win.control_panel.mode_combo
     win.refresh()
@@ -984,6 +984,12 @@ def test_control_mode_is_switched_from_panel(app):
 
     acq._feed_reply("# ok set control_mode 1 0.10")
     lists(1, "freq_hz target_hz iq_ref_a")
+    with monkeypatch.context() as m:
+        m.setattr(type(win.scenario_panel), "running", property(lambda _: True))
+        win.refresh()
+        assert not combo.isEnabled()
+    win.refresh()
+    assert combo.isEnabled()
     assert combo.currentText() == "ベクトル制御"
     assert win.block_view.diagram.title == "ベクトル制御"
     assert not win.variable_panel.checks["target_hz"].isChecked()
