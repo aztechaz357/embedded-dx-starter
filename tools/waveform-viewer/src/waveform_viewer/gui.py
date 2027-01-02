@@ -80,7 +80,7 @@ TRIGGER_SOURCES = (
 MAX_TRIGGER_LEVEL = 1000.0
 #: ブロック図の高さの初期値 [画素]（図の元の高さに対する割合と、上限）
 DIAGRAM_SCALE = 0.85
-MAX_DIAGRAM_HEIGHT = 340
+MAX_DIAGRAM_HEIGHT = 400
 #: ウィンドウの大きさの初期値 [画素]（画面に入らなければ小さくする）
 WINDOW_SIZE = (1360, 940)
 #: 選んだ変数の線の色（選んだ順に使う。3 段のグラフの線と重ならない色にする）
@@ -1495,6 +1495,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
         samples = self.last_frame.samples if self.last_frame is not None else ()
         traces = self._visible_traces()
         states = {}
+        held = self.controller.mode is not Mode.LIVE
         for v in acq.variables.variables:
             if v.name in always:
                 value = getattr(samples[-1], v.name) if samples else None
@@ -1506,7 +1507,7 @@ class WaveformWindow(QtWidgets.QMainWindow):
                 color = curve.opts["pen"].color().getRgb()[:3]
                 if v.name in traces.names and len(traces.time_s):
                     value = float(traces.column(v.name)[-1])
-            states[v.name] = ChipState(color, value, v.unit, fixed=not acq.source.can_send)
+            states[v.name] = ChipState(color, value, v.unit, not acq.source.can_send, held)
         return states
 
     def _on_scenario_started(self) -> None:

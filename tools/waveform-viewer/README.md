@@ -107,6 +107,7 @@ uv run waveform-viewer --file waveform.csv --speed 0
 
 - 図の中の信号を押すと、その波形がグラフに出ます。もう一度押すと消えます。左の信号の一覧とは連動します。
 - 波形に出している信号には、最後の値も出ます。接続先にない信号は「観測できない」と出て、押せません。
+- 線は制御ブロック線図の決まりで描いています。● は線が分かれる所、半円はつながらずにまたぐ所、○ と符号は足し引きする所です。斜めの線に添えた 3 は、三相の 3 本をまとめた線です。
 - 「ブロック図」ボタンで隠せます。図の題名の右のボタンで、別の画面に切り離せます。
 
 ### 記録と再生
@@ -342,7 +343,7 @@ uv run ruff format .       # 整形（CI は --check で検査）
 <!-- usdm:test-levels:tool:start -->
 | テストレベル | ID | 件数 | 内訳 |
 |---|---|---|---|
-| コンポーネントテスト | `UT-` | 120 | UT-ACQ 4、UT-BLK 2、UT-BUF 5、UT-CLI 2、UT-CPT 3、UT-DSP 11、UT-GUI 11、UT-MSR 2、UT-OSC 8、UT-PNL 13、UT-PRM 6、UT-REC 5、UT-SCN 10、UT-SCV 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-TRG 4、UT-VAR 7 |
+| コンポーネントテスト | `UT-` | 122 | UT-ACQ 4、UT-BLK 4、UT-BUF 5、UT-CLI 2、UT-CPT 3、UT-DSP 11、UT-GUI 11、UT-MSR 2、UT-OSC 8、UT-PNL 13、UT-PRM 6、UT-REC 5、UT-SCN 10、UT-SCV 5、UT-SMP 8、UT-SND 3、UT-SRC 8、UT-TCMD 3、UT-TRG 4、UT-VAR 7 |
 | コンポーネント統合テスト | `IT-` | 4 | IT-ACQ 2、IT-GUI 2 |
 | システムテスト | `ST-`・`VB-`・`TN-`・`RT-` | 3 | ST-CLI 3 |
 | システム統合テスト | `SIT-` | 16 | SIT-TOOL 16 |

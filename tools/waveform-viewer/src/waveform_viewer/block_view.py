@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from itertools import pairwise
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-from waveform_viewer.blocks import CHIP_HEIGHT, CHIP_WIDTH, Chip, Diagram, Wire
+from waveform_viewer.blocks import CHIP_HEIGHT, CHIP_WIDTH, Chip, Diagram, Sum, Wire
 
 #: 図の色
 COLOR_BACK = QtGui.QColor(24, 26, 30)
@@ -17,6 +18,10 @@ COLOR_TEXT = QtGui.QColor(235, 238, 242)
 COLOR_MISSING = QtGui.QColor(95, 100, 108)
 #: 矢印の先の大きさ（図の座標）
 ARROW = 6
+#: 引き出し点（●）・またぐ半円・加え合わせ点（○）の半径（図の座標）
+DOT_RADIUS = 3
+JUMP_RADIUS = 5
+SUM_RADIUS = 8
 #: 文字の大きさ（図の座標）
 TEXT_SIZE = 12
 VALUE_SIZE = 11
@@ -30,12 +35,15 @@ class ChipState:
     value: float | None = None  #: 最後の値（届いていなければ None）
     unit: str = ""  #: 単位
     fixed: bool = False  #: いつも波形に出ていて、外せないか
+    held: bool = False  #: 表示を止めているか
 
     @property
     def text(self) -> str:
         """札の 2 行目の文字."""
         if self.value is None or math.isnan(self.value):
-            return "波形に出す" if self.color is None else "—"
+            if self.color is None:
+                return "波形に出す"
+            return "再開すると出る" if self.held else "—"  # 止めた後に選んだ信号は、値がない
         return f"{self.value:.4g} {self.unit}".strip()
 
 
@@ -154,6 +162,15 @@ class BlockView(QtWidgets.QWidget):
             p.setTransform(self._transform())
             for wire in self.diagram.wires:
                 self._wire(p, wire)
+            p.setPen(QtGui.QPen(COLOR_LINE, 4))
+            for bar in self.diagram.bars:
+                p.drawLine(*(QtCore.QPointF(*q) for q in bar.points))
+            p.setPen(QtCore.Qt.PenStyle.NoPen)
+            p.setBrush(COLOR_LINE)
+            for point in self.diagram.branches:
+                p.drawEllipse(QtCore.QPointF(*point), DOT_RADIUS, DOT_RADIUS)
+            for s in self.diagram.sums:
+                self._sum(p, s)
             for b in self.diagram.blocks:
                 p.setPen(QtGui.QPen(COLOR_LINE, 1))
                 p.setBrush(COLOR_BLOCK)
@@ -195,13 +212,46 @@ class BlockView(QtWidgets.QWidget):
         p.setPen(color)
         p.drawText(rect, QtCore.Qt.AlignmentFlag.AlignCenter, text)
 
-    @staticmethod
-    def _wire(p: QtGui.QPainter, wire: Wire) -> None:
-        """信号の流れを 1 本描く."""
+    def _sum(self, p: QtGui.QPainter, s: Sum) -> None:
+        """加え合わせ点と、入る信号の符号を描く."""
         p.setPen(QtGui.QPen(COLOR_LINE, 1.2))
-        p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(*q) for q in wire.points]))
-        if not wire.arrow:
-            return
+        p.setBrush(COLOR_BACK)
+        p.drawEllipse(QtCore.QPointF(s.x, s.y), SUM_RADIUS, SUM_RADIUS)
+        for sign, x, y in (("+", s.x - 13, s.y - 9), ("−", s.x - 9, s.y + 15)):
+            self._text(p, QtCore.QRectF(x - 6, y - 7, 12, 14), sign, COLOR_TEXT, TEXT_SIZE)
+
+    def _wire(self, p: QtGui.QPainter, wire: Wire) -> None:
+        """信号の流れを 1 本描く. つながっていない縦の線は、半円でまたぐ."""
+        assert self.diagram is not None
+        p.setPen(QtGui.QPen(COLOR_LINE, 1.2))
+        p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        jumps = self.diagram.jumps(wire)
+        path = QtGui.QPainterPath(QtCore.QPointF(*wire.points[0]))
+        for (x0, y0), (x1, y1) in pairwise(wire.points):
+            right = x1 > x0
+            over = [x for x, y in jumps if y == y0 == y1 and min(x0, x1) < x < max(x0, x1)]
+            for x in sorted(over, reverse=not right):
+                box = QtCore.QRectF(
+                    x - JUMP_RADIUS, y0 - JUMP_RADIUS, 2 * JUMP_RADIUS, 2 * JUMP_RADIUS
+                )
+                path.arcTo(box, 180 if right else 0, -180 if right else 180)
+            path.lineTo(x1, y1)
+        p.drawPath(path)
+        if wire.count > 1:
+            self._count(p, wire)
+        if self.diagram.has_arrow(wire):
+            self._arrow(p, wire)
+
+    def _count(self, p: QtGui.QPainter, wire: Wire) -> None:
+        """まとめた信号の数を、斜めの線に添えて書く."""
+        (x0, y0), (x1, y1) = wire.points[-2:]
+        x = (x0 + x1) / 2 if len(wire.points) > 2 else x0 + 10
+        p.drawLine(QtCore.QPointF(x - 3, y0 + 5), QtCore.QPointF(x + 3, y1 - 5))
+        self._text(p, QtCore.QRectF(x - 4, y0 - 18, 12, 12), str(wire.count), COLOR_LINE, 10)
+
+    @staticmethod
+    def _arrow(p: QtGui.QPainter, wire: Wire) -> None:
+        """線の終わりに、向きを示す三角を描く."""
         (x0, y0), (x, y) = wire.points[-2:]
         length = math.hypot(x - x0, y - y0)
         ux, uy = (x - x0) / length, (y - y0) / length
