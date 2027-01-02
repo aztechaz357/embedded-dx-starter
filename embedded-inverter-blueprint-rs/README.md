@@ -98,8 +98,9 @@ flowchart TB
 ```mermaid
 flowchart TB
     subgraph L1["Application 層 inv_app"]
-        APP["InverterApp<br/>Stop / Run / Fault"]
+        APP["InverterApp<br/>V/f 制御の制御周期"]
         AVEC["VectorApp<br/>ベクトル制御の制御周期"]
+        CORE["InverterCore<br/>Stop / Run / Fault・保護"]
         TASK["ControlTask<br/>割り込みとの共有"]
     end
     subgraph L2["Middleware 層 inv_middleware"]
@@ -119,6 +120,9 @@ flowchart TB
         REG["inv_hardware_stm32<br/>レジスタ・CPU の周辺回路"]
     end
     TASK --> APP
+    APP --> CORE
+    AVEC --> CORE
+    CORE --> VF
     APP --> VF
     APP --> IO
     AVEC --> VEC

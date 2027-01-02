@@ -1,7 +1,8 @@
 /**
  * @file app_state.h
- * @brief [Application 層] インバータ状態遷移・制御ループ統括
+ * @brief [Application 層] V/f 制御のインバータ（制御周期の処理）
  *
+ * 状態遷移・保護・運転指令は、制御方式に共通の本体（inverter_core）が持つ。
  * Application 層は Middleware 層（control_vf・inverter_io）と Library だけに依存する。
  * HAL 層と Hardware 層は参照できない（CMake で機械的に禁止。SPEC-ARCH-002）。
  *
@@ -23,28 +24,19 @@
 #include <stdbool.h>
 
 #include "control_vf.h"
+#include "inverter_core.h"
 #include "inverter_io.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/** @brief インバータ状態 */
-typedef enum InvState {
-    INV_STATE_STOP = 0, /**< 停止（ゲート遮断） */
-    INV_STATE_RUN,      /**< 運転（加減速・定速・減速停止中） */
-    INV_STATE_FAULT     /**< 異常停止（ゲート遮断、リセット待ち） */
-} InvState;
-
 /** @brief アプリケーションコンテキスト */
 typedef struct AppContext {
-    InverterIo io;      /**< 計測・電圧指令・遮断（Middleware 層） */
-    VfController vf;    /**< V/f 制御器 */
-    OcFilter oc_filter; /**< 過電流の連続 N 回判定器 */
-    InvState state;     /**< 現在の状態 */
-    bool run_cmd;       /**< 運転指令 */
-    float current_a;    /**< 直近の計測電流 [A] */
-    float voltage_v;    /**< 直近の出力電圧指令 [V] */
+    InverterIo io;     /**< 計測・電圧指令・遮断（Middleware 層） */
+    InverterCore core; /**< 制御方式に共通の本体（ramp を V/f 制御器として使う） */
+    float current_a; /**< 直近の計測電流 [A] */
+    float voltage_v; /**< 直近の出力電圧指令 [V] */
 } AppContext;
 
 /**
@@ -136,6 +128,9 @@ void app_control(AppContext *app, float dt_s);
  * @param dt_s 制御周期 [s]
  *
  * ### シーケンス図
+ *
+ * 状態・保護・ランプの処理は inverter_core を通して行うが、図では App にまとめて示す。
+ *
  * @mermaid
  * sequenceDiagram
  *     participant Main as main (10ms周期)
@@ -212,14 +207,6 @@ bool app_get_run_cmd(const AppContext *app);
  * @trace SPEC-PARAM-006
  */
 unsigned int app_get_oc_count(const AppContext *app);
-
-/**
- * @brief 状態名を文字列で取得する（ログ/CSV 用）
- * @param state 状態
- * @return "STOP" / "RUN" / "FAULT" / "UNKNOWN"
- * @trace SPEC-CMD-008 SPEC-CMD-009
- */
-const char *app_state_name(InvState state);
 
 #ifdef __cplusplus
 }

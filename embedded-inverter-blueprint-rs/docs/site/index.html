@@ -79,7 +79,7 @@
   <section class="card" id="architecture">
     <h2>アーキテクチャ（Cargo Workspace）</h2>
     <ul class="layers">
-      <li><code>inv_app</code>（01_app, no_std）状態遷移・制御ループ統括。<code>InverterApp&lt;P: InverterPort&gt;</code> による静的ディスパッチ DI</li>
+      <li><code>inv_app</code>（01_app, no_std）制御方式に共通の状態遷移と保護、制御方式ごとの制御周期の処理。<code>InverterApp&lt;P: InverterPort&gt;</code> による静的ディスパッチ DI</li>
       <li><code>inv_middleware</code>（02_middleware, no_std）加減速ランプ・V/f 一定制御・ベクトル制御・過電流判定と、HAL を呼ぶ <code>inverter_io</code></li>
       <li><code>inv_hal</code>（03_hal, no_std）<code>trait HalInverter</code> のみ</li>
       <li><code>inv_hal_sim</code>（03_hal_sim）模擬インバータ</li>

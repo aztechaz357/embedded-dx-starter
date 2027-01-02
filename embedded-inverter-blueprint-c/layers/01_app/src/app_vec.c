@@ -1,6 +1,6 @@
 /**
  * @file app_vec.c
- * @brief [Application 層] ベクトル制御のインバータの実装
+ * @brief [Application 層] ベクトル制御のインバータの実装（状態遷移と保護は inverter_core）
  *
  * Rust 版（inv_app::vector）と同じ順序で計算し、結果をビット単位で一致させる。
  */
@@ -23,25 +23,19 @@ static void vec_app_shutdown_output(VecAppContext *app)
 }
 
 /**
- * @brief RUN 状態の処理（速度の目標のランプ → 速度制御 → 電流制御 → 三相の電圧指令）
+ * @brief 今の速度の目標から三相の電圧を計算して指令する（速度制御 → 電流制御 → 三相の電圧指令）
  * @param app  アプリケーションコンテキスト
  * @param sc   今の電気角の正弦・余弦
  * @param dt_s 制御周期 [s]
- * @trace SPEC-CMD-003 SPEC-CMD-006 SPEC-VEC-009 SPEC-VEC-010 SPEC-VEC-012 SPEC-VEC-014
+ * @trace SPEC-CMD-003 SPEC-VEC-009 SPEC-VEC-010 SPEC-VEC-012
  */
-static void vec_app_handle_run(VecAppContext *app, const VecSinCos *sc, float dt_s)
+static void vec_app_output(VecAppContext *app, const VecSinCos *sc, float dt_s)
 {
-    const float ref_hz = vf_ramp_step(&app->ramp, dt_s);
+    const float ref_hz = vf_get_freq_hz(&app->core.ramp);
     VecDq ref;
     VecDq v_dq;
     VecAlphaBeta v_ab;
     VecAbc v_abc;
-
-    if (!app->run_cmd && (ref_hz <= 0.0f)) {
-        app->state = INV_STATE_STOP;
-        vec_app_shutdown_output(app);
-        return;
-    }
 
     ref.d = 0.0f;
     ref.q = vec_speed_pi(&app->vec, ref_hz, app->speed_hz, dt_s);
@@ -58,11 +52,8 @@ void vec_app_init(VecAppContext *app, const VecInverterIo *io, const VfConfig *r
                   const VecConfig *vec_cfg)
 {
     app->io = *io;
-    vf_init(&app->ramp, ramp_cfg);
+    inv_core_init(&app->core, ramp_cfg);
     vec_init(&app->vec, vec_cfg);
-    oc_filter_reset(&app->oc_filter);
-    app->state = INV_STATE_STOP;
-    app->run_cmd = false;
     app->speed_hz = 0.0f;
     app->current_dq.d = 0.0f;
     app->current_dq.q = 0.0f;
@@ -74,28 +65,18 @@ void vec_app_init(VecAppContext *app, const VecInverterIo *io, const VfConfig *r
 
 void vec_app_start(VecAppContext *app, float target_hz)
 {
-    if (app->state == INV_STATE_FAULT) {
-        return;
-    }
-    app->run_cmd = true;
-    vf_set_target(&app->ramp, target_hz);
+    inv_core_start(&app->core, target_hz);
 }
 
 void vec_app_stop(VecAppContext *app)
 {
-    app->run_cmd = false;
-    vf_set_target(&app->ramp, 0.0f);
+    inv_core_stop(&app->core);
 }
 
 void vec_app_reset_fault(VecAppContext *app)
 {
-    if (app->state != INV_STATE_FAULT) {
-        return;
-    }
-    vf_reset(&app->ramp);
-    app->run_cmd = false;
-    app->voltage_v = 0.0f;
-    app->state = INV_STATE_STOP;
+    /* 電圧の記録は、FAULT になったときに 0 V にしてある */
+    inv_core_reset_fault(&app->core);
 }
 
 /* 制御周期処理（Doxygen コメントは app_vec.h の宣言に書く） */
@@ -114,52 +95,42 @@ void vec_app_tick(VecAppContext *app, float dt_s)
     app->current_a = vec_magnitude(&app->current_dq);
 
     /* 三相のどれか 1 つでも過電流なら、絶対値が最大の相も過電流 */
-    overcurrent = vf_is_overcurrent(&app->ramp.cfg, in.current_a.u) ||
-                  vf_is_overcurrent(&app->ramp.cfg, in.current_a.v) ||
-                  vf_is_overcurrent(&app->ramp.cfg, in.current_a.w);
+    overcurrent = vf_is_overcurrent(&app->core.ramp.cfg, in.current_a.u) ||
+                  vf_is_overcurrent(&app->core.ramp.cfg, in.current_a.v) ||
+                  vf_is_overcurrent(&app->core.ramp.cfg, in.current_a.w);
 
-    /* 過電流保護は全状態に優先する（FAULT 中は判定を繰り返さない） */
-    if (app->state != INV_STATE_FAULT) {
-        /* 過電流が oc_trip_count 周期続いたときだけトリップし、ノイズでの誤トリップを防ぐ */
-        const bool oc_tripped =
-            oc_filter_update(&app->oc_filter, app->ramp.cfg.oc_trip_count, overcurrent);
-        if (in.hw_tripped || oc_tripped) {
-            app->state = INV_STATE_FAULT;
-            app->run_cmd = false;
-            vf_reset(&app->ramp);
-            oc_filter_reset(&app->oc_filter);
-            vec_app_shutdown_output(app);
-            return;
-        }
+    /* 過電流保護は全状態に優先する。トリップした周期は FAULT なので、この後の処理は何もしない */
+    if (inv_core_protect(&app->core, overcurrent, in.hw_tripped)) {
+        vec_app_shutdown_output(app);
     }
 
-    switch (app->state) {
-    case INV_STATE_STOP:
-        if (app->run_cmd) {
-            /* 前の運転の積分項を消してから始める */
-            vec_reset(&app->vec);
-            app->state = INV_STATE_RUN;
-            vec_app_handle_run(app, &sc, dt_s);
-        }
+    switch (inv_core_step(&app->core, dt_s)) {
+    case INV_STEP_START:
+        /* 前の運転の積分項を消してから始める */
+        vec_reset(&app->vec);
+        vec_app_output(app, &sc, dt_s);
         break;
-    case INV_STATE_RUN:
-        vec_app_handle_run(app, &sc, dt_s);
+    case INV_STEP_OUTPUT:
+        vec_app_output(app, &sc, dt_s);
         break;
-    case INV_STATE_FAULT:
+    case INV_STEP_SHUTDOWN:
+        vec_app_shutdown_output(app);
+        break;
+    case INV_STEP_IDLE:
     default:
-        /* ゲート遮断を維持し、vec_app_reset_fault() を待つ */
+        /* STOP か FAULT。ゲート遮断を維持する */
         break;
     }
 }
 
 InvState vec_app_get_state(const VecAppContext *app)
 {
-    return app->state;
+    return app->core.state;
 }
 
 float vec_app_get_freq_hz(const VecAppContext *app)
 {
-    return vf_get_freq_hz(&app->ramp);
+    return vf_get_freq_hz(&app->core.ramp);
 }
 
 float vec_app_get_speed_hz(const VecAppContext *app)
@@ -194,12 +165,12 @@ VecDq vec_app_get_voltage_dq(const VecAppContext *app)
 
 bool vec_app_get_run_cmd(const VecAppContext *app)
 {
-    return app->run_cmd;
+    return app->core.run_cmd;
 }
 
 unsigned int vec_app_get_oc_count(const VecAppContext *app)
 {
-    return oc_filter_get_count(&app->oc_filter);
+    return oc_filter_get_count(&app->core.oc_filter);
 }
 
 const VecController *vec_app_get_controller(const VecAppContext *app)
@@ -209,7 +180,7 @@ const VecController *vec_app_get_controller(const VecAppContext *app)
 
 const VfController *vec_app_get_ramp(const VecAppContext *app)
 {
-    return &app->ramp;
+    return &app->core.ramp;
 }
 
 ParamRange vec_app_get_param_range(const VecAppContext *app, VecParam id)
@@ -219,10 +190,10 @@ ParamRange vec_app_get_param_range(const VecAppContext *app, VecParam id)
 
 ParamResult vec_app_set_param(VecAppContext *app, VecParam id, float value)
 {
-    return vec_set_param(&app->vec, id, value, app->state == INV_STATE_STOP);
+    return vec_set_param(&app->vec, id, value, inv_core_is_stopped(&app->core));
 }
 
 ParamResult vec_app_set_ramp_param(VecAppContext *app, VfParam id, float value)
 {
-    return vf_set_param(&app->ramp, id, value, app->state == INV_STATE_STOP);
+    return vf_set_param(&app->core.ramp, id, value, inv_core_is_stopped(&app->core));
 }

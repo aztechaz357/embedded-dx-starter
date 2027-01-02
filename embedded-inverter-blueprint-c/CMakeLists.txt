@@ -91,6 +91,7 @@ enable_coverage(layer_middleware)
 add_library(layer_app STATIC
     layers/01_app/src/app_state.c
     layers/01_app/src/app_vec.c
+    layers/01_app/src/inverter_core.c
     layers/01_app/src/control_task.c)
 target_include_directories(layer_app PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/layers/01_app/include)
@@ -266,6 +267,7 @@ if(BUILD_TESTING)
     add_level_test(component test_inverter_io LIBS layer_middleware layer_hal)
     add_level_test(component test_hardware_sim_motor LIBS layer_hardware_sim)
     add_level_test(component test_hardware_sim_pmsm LIBS layer_hardware_sim)
+    add_level_test(component test_inverter_core LIBS layer_app)
     add_level_test(component test_app_state LIBS layer_app layer_hal)
     add_level_test(component test_app_vec LIBS layer_app layer_hal)
     # 調整用のファームウェアの、1 ms ごとの記録（マイコンに依存しない部分）

@@ -13,7 +13,7 @@
 本書は、C 言語版と同じ仕様の汎用インバータ模擬ソフトウェアを Rust で実装した `embedded-inverter-blueprint-rs` について、構造と振る舞いを定義する。
 対象は Cargo Workspace の次のクレートである。
 
-- `inv_app`（制御周期の割り込みを扱う `control_task`（4.3 節）と、ベクトル制御の `vector`（`VectorApp`）を含む）
+- `inv_app`（制御方式に共通の本体 `inverter_core`（`InverterCore`）と、制御周期の割り込みを扱う `control_task`（4.3 節）と、ベクトル制御の `vector`（`VectorApp`）を含む）
 - `inv_middleware`（ベクトル制御 `vector`（7.5 節）、インバータの入出力 `inverter_io`、設定値の検査 `param` を含む）
 - `inv_hal`（HAL のトレイト）
 - `inv_hal_sim`（PC 用の模擬インバータ）
@@ -132,8 +132,9 @@ flowchart TB
 ```mermaid
 flowchart TB
     subgraph L1["Application 層 inv_app"]
-        APP["InverterApp<br/>Stop / Run / Fault"]
+        APP["InverterApp<br/>V/f 制御の制御周期"]
         AVEC["VectorApp<br/>ベクトル制御の制御周期"]
+        CORE["InverterCore<br/>Stop / Run / Fault・保護"]
         TASK["ControlTask<br/>割り込みとの共有"]
     end
     subgraph L2["Middleware 層 inv_middleware"]
@@ -153,6 +154,9 @@ flowchart TB
         REG["inv_hardware_stm32<br/>レジスタ・CPU の周辺回路"]
     end
     TASK --> APP
+    APP --> CORE
+    AVEC --> CORE
+    CORE --> VF
     APP --> VF
     APP --> IO
     AVEC --> VEC
@@ -170,7 +174,7 @@ flowchart TB
 
 | クレート | `[dependencies]` | `no_std` | 責務 |
 |---|---|---|---|
-| `inv_app` | `inv_middleware`, `inv_library`, `critical-section` | ✅ | 状態遷移と制御周期処理の統括（V/f 制御の `InverterApp`、ベクトル制御の `vector::VectorApp`）。`ControlConfig`・`VecConfig` を再エクスポートする |
+| `inv_app` | `inv_middleware`, `inv_library`, `critical-section` | ✅ | 状態遷移と保護（制御方式に共通の `InverterCore`）と、制御周期処理の統括（V/f 制御の `InverterApp`、ベクトル制御の `vector::VectorApp`）。`ControlConfig`・`VecConfig` を再エクスポートする |
 | `inv_middleware` | `inv_hal`, `inv_library` | ✅ | 加減速ランプ・V/f 演算・過電流判定・ベクトル制御（副作用のない純粋ロジック）と、HAL を呼ぶ `inverter_io` |
 | `inv_hal` | なし | ✅ | `trait HalInverter`・`trait HalVectorInverter` の定義 |
 | `inv_hal_sim` | `inv_hal`, `inv_hardware_sim` | — | PC 用の模擬インバータ（HAL の実装） |
@@ -325,10 +329,7 @@ classDiagram
     class InverterApp~P: InverterPort~ {
         <<struct / inv_app>>
         -P io
-        -ControlVf vf
-        -OcFilter oc_filter
-        -InverterState state
-        -bool run_cmd
+        -InverterCore~ControlVf~ core
         -f64 current_a
         -f64 voltage_v
         +new(io: P, cfg: ControlConfig) Self
@@ -336,7 +337,7 @@ classDiagram
         +stop()
         +reset_fault()
         +tick(dt_s: f64)
-        -handle_run(dt_s: f64)
+        -output(freq_hz: f64)
         -shutdown_output()
         +state() InverterState
         +freq_hz() f64
@@ -344,6 +345,27 @@ classDiagram
         +current_a() f64
         +io() &P
         +io_mut() &mut P
+    }
+    class InverterCore~R: Ramp~ {
+        <<struct / inv_app（非公開）>>
+        +R ramp
+        +OcFilter oc_filter
+        -InverterState state
+        -bool run_cmd
+        +new(ramp: R) Self
+        +start(target_hz)
+        +stop()
+        +reset_fault()
+        +protect(overcurrent: bool, hw_tripped: bool) bool
+        +step(dt_s) RunStep
+        +is_stopped() bool
+    }
+    class RunStep {
+        <<enum / inv_app（非公開）>>
+        Idle
+        Start(周波数)
+        Output(周波数)
+        Shutdown
     }
     class InverterState {
         <<enum / inv_app>>
@@ -429,9 +451,11 @@ classDiagram
         +load_ohm() f64
         +step(dt_s: f64)
     }
-    InverterApp *-- ControlVf : 所有
-    InverterApp *-- OcFilter : 所有
-    InverterApp --> InverterState : state
+    InverterApp *-- InverterCore : 所有
+    InverterCore *-- ControlVf : ramp
+    InverterCore *-- OcFilter : 所有
+    InverterCore --> InverterState : state
+    InverterCore ..> RunStep : 戻り値
     InverterApp *-- InverterPort : P を所有（ムーブ）
     InverterIo ..|> InverterPort : impl
     InverterIo *-- HalInverter : H を所有（ムーブ）
@@ -446,9 +470,10 @@ classDiagram
 |---|---|
 | `HalInverter` | `&self` と `&mut self` の使い分けで、読み出し（電流の計測）と状態の変更（PWM・遮断）を型の上で区別する |
 | `InverterApp<P>`・`InverterIo<H>` | 入出力と HAL をムーブで受け取って所有する。シミュレーションでは、main が `io_mut().hal_mut()` で模擬モータを進める。Rust の借用規則により、アプリが入出力を使っている最中に外から書き換えることはできない |
+| `InverterCore<R>` | 制御方式に共通の状態遷移・保護・運転指令。`InverterApp` と `VectorApp` が 1 つずつ所有する。V/f 制御は `f64`、ベクトル制御は `f32` で計算するので、ランプをトレイト `Ramp` で差し替える。入出力は呼ばず、この周期に行うことを `RunStep` で返す（ADR-12） |
 | `InverterState` | `match` で全状態を網羅しないとコンパイルエラーになる。そのため C 版の `"UNKNOWN"` のような範囲外の値は存在しない |
 | `ControlVf` | フィールドは非公開。テストも公開 API だけで状態を作る（C 版のテストは構造体のフィールドに直接書き込んでいる） |
-| `OcFilter` | 過電流の判定が連続した周期の数を持ち、`OC_TRIP_COUNT`（3）回続いたら `update` が `true` を返す。`InverterApp` と `VectorApp` が 1 つずつ所有する（ADR-10） |
+| `OcFilter` | 過電流の判定が連続した周期の数を持ち、`OC_TRIP_COUNT`（3）回続いたら `update` が `true` を返す。`InverterCore` が 1 つ所有する（ADR-10） |
 | `inv_library` | `f64::abs` や `f32::sin` は `std` 側の機能なので、`no_std` でも使えるよう自前で実装し、共通の部品にまとめる |
 
 ## 6. 状態遷移図
@@ -466,7 +491,7 @@ stateDiagram-v2
 
     note right of Run
         Stop から遷移した周期にも
-        handle_run を実行する
+        ランプと電圧の指令を行う
     end note
     note right of Fault
         start は無視（SPEC-PROT-006）
@@ -493,6 +518,8 @@ stateDiagram-v2
 
 ### 7.1 制御周期処理 `InverterApp::tick`
 
+状態・運転指令・過電流の連続の数・ランプの処理は、`InverterCore` の `protect` と `step` が行う。図の `vf`・`oc_filter` は `InverterCore` が持つ。
+
 ```mermaid
 flowchart TD
     S((開始)) --> A["input = self.io.measure()<br/>（電流・ハードウェア遮断の記録）"]
@@ -508,7 +535,7 @@ flowchart TD
     D -- No --> E
     D -- Yes --> D2["state = Run"]
     D2 --> R
-    C -- Run --> R["handle_run: freq = vf.ramp_step(dt)"]
+    C -- Run --> R["freq = vf.ramp_step(dt)"]
     C -- Fault --> E
     R --> G{"!run_cmd かつ freq ≤ 0.0 ?"}
     G -- Yes --> H1["state = Stop"]
@@ -561,7 +588,7 @@ flowchart TD
 
 ### 7.4 ベクトル制御の制御周期 `VectorApp::tick`
 
-`sim_inv --control vector` で使う。状態遷移・停止・保護の流れは 7.1 節と同じで、違いは計測（三相の電流と角度）と、電圧の求め方（速度制御 → 電流制御）である。
+`sim_inv --control vector` で使う。状態遷移・停止・保護は 7.1 節と同じ `InverterCore` が行い、違いは計測（三相の電流と角度）と、電圧の求め方（速度制御 → 電流制御）である。
 
 ```mermaid
 flowchart TD
@@ -611,7 +638,7 @@ flowchart LR
 
 ## 8. シーケンス図
 
-Application 層は、HAL を `InverterIo`（Middleware 層）を通して呼ぶ。図では 1 本の線にまとめ、HAL の関数名で示す。
+Application 層は、HAL を `InverterIo`（Middleware 層）を通して呼ぶ。図では 1 本の線にまとめ、HAL の関数名で示す。状態遷移・保護・ランプの処理は `InverterCore` を通して行うが、図では呼び出し元の `InverterApp`・`VectorApp` にまとめて示す。
 
 ### 8.1 起動と依存性注入（所有権のムーブ）
 
@@ -888,7 +915,7 @@ xychart-beta
 embedded-inverter-blueprint-rs/
 ├── Cargo.toml                  # Workspace と共通 lint（unsafe_code = forbid, missing_docs = warn）
 ├── crates/
-│   ├── 01_app/         inv_app         src/lib.rs（状態遷移 ＋ FakeHal を使うテスト）, src/control_task.rs（割り込みとの共有）
+│   ├── 01_app/         inv_app         src/inverter_core.rs（制御方式に共通の状態遷移と保護）, src/lib.rs（V/f 制御 ＋ FakeHal を使うテスト）, src/vector.rs（ベクトル制御）, src/control_task.rs（割り込みとの共有）
 │   ├── 02_middleware/  inv_middleware  src/lib.rs, src/vector.rs（ベクトル制御）, src/inverter_io.rs（HAL の呼び出し）, src/param.rs（設定値の検査）
 │   ├── 03_hal/         inv_hal         src/lib.rs（トレイト）
 │   ├── 03_hal_sim/     inv_hal_sim     src/lib.rs（模擬インバータ）
@@ -937,6 +964,7 @@ embedded-inverter-blueprint-rs/
 
 - **ほかのマイコンへの移植**: `inv_hal_stm32` に、そのマイコンの PWM・端子・ADC・遮断の記録を渡すボードのクレート（`03_hal_*`）を作る。Application 層と Middleware 層は変更しない。
 - **HAL の電圧指令に周波数を加える**: C 言語版と同じ引数にすると `set_frequency` が要らなくなり、渡し忘れもなくなる。`inv_middleware` の `inverter_io` と HAL 層の変更が必要である。
+- **制御方式の追加**: `inv_app` に制御方式のモジュールを足し、`InverterCore` を持たせる。その方式が書くのは、計測・過電流かどうかの判定・電圧の計算・入出力の呼び出しだけで、状態遷移と保護は書き直さない。複数の制御方式で使う計算は Middleware 層に置く。
 
 ## 13. 設計判断の記録
 
@@ -953,3 +981,4 @@ embedded-inverter-blueprint-rs/
 | ADR-9 | ベクトル制御は 100 µs ごとに計算し、CSV は V/f 制御と同じ 10 ms ごとに 1 行出す | 電流制御の帯域（kp ÷ L = 1200 rad/s ≒ 190 Hz）の約 50 倍の頻度で計算しつつ、CSV の行数・時刻の列を V/f 制御と揃える | CSV も 100 µs ごとに出す: 行が 100 倍になり、波形を見るツールと期待値の扱いが変わる |
 | ADR-10 | 過電流は 3 周期連続で超えたときだけトリップし、判定器（`OcFilter`）を Middleware 層に置く | 1 周期だけの計測ノイズで Fault にならない。`InverterApp` と `VectorApp` が同じ判定器を使え、`no_std` の純粋ロジックとして単体でテストできる。C 言語版と同じ振る舞いにし、CSV を一致させる。待つのは 2 周期だけで、速い過電流はハードウェアの遮断が受け持つ | 1 回で遮断する（従来）: ノイズで止まる。計測値の移動平均: 大きな過電流でも遮断が遅れ、NaN を扱いにくい |
 | ADR-11 | Application 層は HAL を直接使わず、Middleware 層のトレイト `InverterPort`・`VecInverterPort` を使う。main は Hardware 層を直接使わず、HAL 層の実装を通す | 層がすぐ下の層だけを使い、C 言語版と同じ構成になる。`inv_app` の `[dependencies]` から `inv_hal` がなくなるので、層を飛ばすとコンパイルエラーになる | `InverterApp<H: HalInverter>` のまま（従来）: トレイトは 1 組減るが、Application 層が 2 つ下の層を知ることになる |
+| ADR-12 | 状態遷移・保護・運転指令を、制御方式に共通の本体（`InverterCore`）にまとめる。本体は入出力を呼ばず、電圧の指令とゲートの遮断が要ることを戻り値で伝える | 制御方式ごとに保護を書き直すと、直し漏れで安全機能に差が出る（REQ-VEC-04）。制御方式を増やすときも、計測と電圧の計算だけを書けばよい。入出力を持たないので、HAL を使わずに単体でテストできる | 制御方式ごとに状態遷移を持つ（従来）: `InverterApp` と `VectorApp` に同じ処理が 2 つあった。本体が入出力も呼ぶ: V/f 制御（電圧と周波数）とベクトル制御（三相の電圧）で指令の形が違うので、先に形を揃える必要がある |

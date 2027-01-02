@@ -69,10 +69,10 @@ TEST(SimCommandApplyTest, AppliesCommandsToAppAndMotor)
 
     c = {SIM_CMD_RUN, 30.0};
     sim_command_apply(&c, &app, &motor);
-    EXPECT_TRUE(app.run_cmd);
+    EXPECT_TRUE(app_get_run_cmd(&app));
     c = {SIM_CMD_STOP, 0.0};
     sim_command_apply(&c, &app, &motor);
-    EXPECT_FALSE(app.run_cmd);
+    EXPECT_FALSE(app_get_run_cmd(&app));
 
     c = {SIM_CMD_QUIT, 0.0};
     sim_command_apply(&c, &app, &motor);
@@ -146,10 +146,10 @@ TEST(SimCommandApplyTest, AppliesCommandsToVectorAppAndPmsm)
 
     c = {SIM_CMD_RUN, 30.0};
     sim_command_apply_vec(&c, &vapp, &pmsm);
-    EXPECT_TRUE(vapp.run_cmd);
+    EXPECT_TRUE(vec_app_get_run_cmd(&vapp));
     c = {SIM_CMD_STOP, 0.0};
     sim_command_apply_vec(&c, &vapp, &pmsm);
-    EXPECT_FALSE(vapp.run_cmd);
+    EXPECT_FALSE(vec_app_get_run_cmd(&vapp));
     c = {SIM_CMD_QUIT, 0.0};
     sim_command_apply_vec(&c, &vapp, &pmsm);
     EXPECT_EQ(vec_app_get_state(&vapp), INV_STATE_STOP);
